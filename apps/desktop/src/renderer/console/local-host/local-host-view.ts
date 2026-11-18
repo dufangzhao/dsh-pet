@@ -134,7 +134,7 @@ const PHASE_LABEL: Readonly<Record<QQSourceView['phase'], string>> = {
   failed: '连接失败',
 };
 
-function nativeLabel(phase: QQSourceView['phase']): string {
+export function nativeLabel(phase: QQSourceView['phase']): string {
   return PHASE_LABEL[phase];
 }
 

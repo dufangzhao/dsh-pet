@@ -30,6 +30,15 @@ The client connection generation changes on reconnect, including reconnects to t
 
 React's reserved `key` is component identity, never a regular secret/form prop. Pass ordinary props such as `secretValue` for data.
 
+### First-time OneBot setup in the desktop pet and Settings
+
+Both windows use `window.petQQSetup` for `getState()`, `updateProgress({selection,deferred,expectedRevision})`, `prepare({expectedRevision})` and `saveAccount({hostId,bootId,expectedProgressRevision,expectedConfigRevision,accountId})`. `onChanged` carries a reread hint. The fixed method table and channel names live in the [setup contract](../../../packages/contracts/src/qq-setup.ts).
+
+- Main persists only the choice (`napcat`, `snowluma`, `existing` or `null`) and deferral. `installed` describes the OneBot source in the authenticated host or its installed dependency tree. `autoPrompt` governs the first invitation. A stopped host with existing source data requires explicit entry.
+- Use `revision` to order snapshots and `progressRevision` for choice CAS. Reading, choosing and deferring have zero launch effects. An explicit `prepare` with a current, active choice can start or attach the local host.
+- An account draft owns its original host, boot, Config and progress revisions. Main changes only `accountId` on the saved OneBot settings. Settings manages credentials, permissions and enablement through its existing native form. `reverseUrl` is empty for an automatic port or wildcard listener.
+- A successful account write is evidenced by a host reread. Login needs evidence from the chosen QQ session. Show a QR only when that session supplies a valid code. An unsupported setup step gives its reason and the manual route.
+
 ### Exact identities and visible materials
 
 Policy list replacement is scoped by all `QQAccountRef` fields. Updating A preserves B even when the same sender/group number appears under both accounts. Actor aliases include scene/sender and group where applicable. Lists, group overrides and fact rows use complete tuple keys; fact identity includes audience and fact key.
@@ -44,6 +53,9 @@ A `text-document` explanation is not its body. Read actual UTF-8 material bytes 
 
 | Condition | Required client behavior |
 | --- | --- |
+| QQ setup frame or request mismatch | `permission-denied` for sender identity, `invalid-input` for extra or invalid fields |
+| Setup choice or Config changed during editing | `conflict`. Reread and keep the draft's original baseline until the user reviews it |
+| Setup targets a replaced host boot or attempts preparation without an active choice | `stale-owner` for the replaced source, `not-ready` for missing choice or deferral |
 | Older connection/source/op completes | No state adoption, no write through a replacement transport, no download side effect |
 | Dirty judge, external policy-only update | Preserve the original two CAS baselines; require explicit review rather than overwrite the new budget |
 | Typed A secret, clean view follows B | Invalidate secret; zero credential writes to B |
@@ -66,6 +78,8 @@ A `text-document` explanation is not its body. Read actual UTF-8 material bytes 
 - [Independent UI canary](../../../qa/companion-qq-review-ui-5519.test.mjs): real React writable-key rendering, coupled CAS, independent editing domains, stale-source completion, typed-secret retarget and bounded streaming. It is a targeted regression, not real QQ acceptance.
 - [Real service DOM](../../../plugins/text-client/tests/browser/qq-service.browser.mjs): actual save/refetch/conflict/recovery, complete source controls and public/private same-key facts.
 - [Real material DOM](../../../plugins/text-client/tests/browser/qq-materials.browser.mjs): use an actual service-issued owner grant fixture, click full text and compare it with the stored body rather than the notice; compare downloaded binary SHA.
+- [Pet/Settings setup](../../../apps/desktop/src/main/qq-setup.test.ts) exercises both trusted frames, no launch on selection or deferral, stale-choice rejection and a fresh controller reading the same disk record. [Host composition](../../../apps/desktop/src/local-host/composition.test.ts) saves an account, reads the same settings via an authenticated client, edits them from Settings and checks the pet projection. The source stays disabled until the user enables it.
+- [Setup DOM, both windows](../../../apps/desktop/tests/browser/qq-onboarding.browser.mjs): built pet and console bundles against one fake Main/host. Real clicks and typing cover the first invitation, zero launch before an explicit start, resuming from the pet menu, the Settings request, and a stale pet draft that cannot overwrite an account saved in Settings. Not Electron or real QQ.
 - [Desktop readonly DOM](../../../apps/desktop/tests/browser/qq-status.browser.mjs) and [production Electron probe](../../../qa/probes/companion-qq-desktop.mjs): fixed bridge/current connection and readonly source facts. The probe's shell spy verifies the exact opener call, not the operating system browser.
 - Keep checks of duplicate React tuple keys source-backed unless an actual reconciliation/mutation scenario proves the behavior; static markup alone does not prove key identity.
 

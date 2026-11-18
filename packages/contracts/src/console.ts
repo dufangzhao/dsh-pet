@@ -94,7 +94,7 @@ export interface ConsoleBridge {
   restoreBuiltin(request: ConsoleBuiltinRestoreRequest): Promise<Result<ConsoleSecurityChange>>;
 }
 export type SettingsDestination =
-  'start' | 'persona' | 'appearance' | 'conversation' | 'voice' | 'plugins' | 'about';
+  'start' | 'persona' | 'appearance' | 'conversation' | 'voice' | 'qq' | 'plugins' | 'about';
 export interface SettingsOpenRequest {
   readonly view: SettingsDestination;
 }
@@ -107,7 +107,7 @@ export function isSettingsOpenRequest(value: unknown): value is SettingsOpenRequ
   const row = value as Record<string, unknown>;
   return (
     Object.keys(row).join(',') === 'view' &&
-    ['start', 'persona', 'appearance', 'conversation', 'voice', 'plugins', 'about'].includes(
+    ['start', 'persona', 'appearance', 'conversation', 'voice', 'qq', 'plugins', 'about'].includes(
       row['view'] as string,
     )
   );

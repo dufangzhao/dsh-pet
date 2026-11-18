@@ -68,6 +68,7 @@ export function LocalHostCard({
   return (
     <Card
       title="QQ 客户端接入"
+      id="qq-manual"
       testId="local-host-card"
       action={<Status tone={HOST_TONE[facts.phase]}>{hostLabel(facts)}</Status>}
     >

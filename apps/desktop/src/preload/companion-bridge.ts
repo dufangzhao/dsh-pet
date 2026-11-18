@@ -1,6 +1,9 @@
 import {
   DESKTOP_COMPANION_IPC,
   DESKTOP_LOCAL_HOST_IPC,
+  QQ_SETUP_IPC,
+  type QQSetupBridge,
+  type QQSetupState,
   DESKTOP_PRESENTATION_IPC,
   makeError,
   type DesktopCompanionBridge,
@@ -58,6 +61,18 @@ export function createDesktopLocalHostBridge(
     version: 1,
     onChanged: subscription(listen),
   }) as unknown as DesktopLocalHostBridge;
+}
+export function createQQSetupBridge(
+  invoke: Invoke,
+  listen: (listener: () => void) => () => void,
+): QQSetupBridge {
+  return Object.freeze({
+    getState: call<QQSetupState>(invoke, QQ_SETUP_IPC.getState, 0),
+    updateProgress: call<null>(invoke, QQ_SETUP_IPC.updateProgress, 1),
+    prepare: call<null>(invoke, QQ_SETUP_IPC.prepare, 1),
+    saveAccount: call<null>(invoke, QQ_SETUP_IPC.saveAccount, 1),
+    onChanged: subscription(listen),
+  });
 }
 export function createDesktopPresentationBridge(
   invoke: Invoke,

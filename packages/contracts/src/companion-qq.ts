@@ -12,6 +12,7 @@ import {
   hasQQNativeReplyBasis,
   isCompanionRecordId,
   isQQExternalId,
+  isOneBotId,
   isQQAccountRef,
   sameQQAccount,
   isCompanionPrincipal,
@@ -531,10 +532,7 @@ export function isQQSourceSettings(value: unknown): value is QQSourceSettings {
   const base = ['protocol', 'accountId', 'channelMode', 'mediaProfile', 'mode'];
   if (
     v['protocol'] !== 'onebot-v11' ||
-    !(
-      v['accountId'] === '' ||
-      (typeof v['accountId'] === 'string' && /^[1-9][0-9]{0,19}$/.test(v['accountId']))
-    ) ||
+    !(v['accountId'] === '' || isOneBotId(v['accountId'])) ||
     v['channelMode'] !== 'universal' ||
     v['mediaProfile'] !== 'snowluma-v11'
   )

@@ -9,6 +9,7 @@ export interface PetMenuProps {
   chatOpen?: boolean;
   chatDisabled?: boolean;
   onChat?(): void;
+  onQQSetup?(): void;
   /** 本机呈现的明暗；undefined 表示这条通道不可用。 */
   appearance?: 'light' | 'dark';
   onToggleAppearance?(): void;
@@ -128,6 +129,7 @@ export function PetMenu({
   chatOpen,
   chatDisabled = false,
   onChat,
+  onQQSetup,
   appearance,
   onToggleAppearance,
   soundEnabled,
@@ -269,6 +271,11 @@ export function PetMenu({
           <MenuIcon name={soundEnabled === false ? 'sound-off' : 'sound'} />
         </button>
       </div>
+      {onQQSetup ? (
+        <button type="button" className="pet-menu__button" onClick={onQQSetup}>
+          QQ 接入向导
+        </button>
+      ) : null}
       <div className="pet-menu__more" id={moreId} hidden={!moreOpen}>
         {canStop && onStop !== undefined ? (
           <button

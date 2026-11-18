@@ -1,7 +1,5 @@
-import { createRequire } from 'node:module';
-import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { validateManifest } from '@pet/contracts/validation';
+import { sourcePackage } from './source-package.js';
 import { KernelFault } from '@pet/host-kernel';
 import {
   createLocalPluginKernel,
@@ -21,16 +19,6 @@ import {
 } from '../../../../packages/local-host/src/owned-process.js';
 import type { startLocalHostDaemon } from './daemon.js';
 
-const root = createRequire(import.meta.url);
-const installed = createRequire(root.resolve('@pet/local-host'));
-async function sourcePackage(specifier: string) {
-  const directory = await realpath(path.resolve(path.dirname(installed.resolve(specifier)), '..'));
-  const manifest = validateManifest(
-    JSON.parse(await readFile(path.join(directory, 'plugin.json'), 'utf8')) as unknown,
-  );
-  if (!manifest.ok) throw new KernelFault('invalid-input');
-  return { directory, manifest: manifest.value, preset: 'deny' as const };
-}
 /** One actual coreless kernel and its private sources/link. Package directories are the imported physical factories. */
 export function createProductionLocalHost(options: {
   readonly dataDirectory: string;

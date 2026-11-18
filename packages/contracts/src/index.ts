@@ -56,6 +56,7 @@ export * from './local-host-process.js';
 export * from './local-host-qq.js';
 export * from './local-host-console.js';
 export * from './desktop-local-host.js';
+export * from './qq-setup.js';
 export type {
   ResponsesConnectionSettings,
   CompanionModelCredentialView,

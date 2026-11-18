@@ -9,7 +9,7 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron';
 import path from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { lstatSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   PET_IPC,
@@ -20,6 +20,7 @@ import {
   SPEECH_FEATURE_PLUGIN_ID,
   DESKTOP_COMPANION_IPC,
   DESKTOP_LOCAL_HOST_IPC,
+  QQ_SETUP_IPC,
   DESKTOP_VOICE_IPC,
   VOICE_CAPTURE_PLUGIN_ID,
   DESKTOP_PRESENTATION_IPC,
@@ -28,7 +29,15 @@ import {
   type DesktopPresentationPreferences,
   type PetSnapshot,
 } from '@pet/contracts';
-import { createSafeStorageCipher, KernelFault, type SecretCipher } from '@pet/host-kernel';
+import {
+  createSafeStorageCipher,
+  FileConfigStore,
+  KernelFault,
+  type SecretCipher,
+} from '@pet/host-kernel';
+import { hasOneBotSource } from '../local-host/source-package.js';
+import { QQSetupController } from './qq-setup.js';
+import { handleQQSetupRequest } from './qq-setup-request.js';
 import { DesktopHost } from './desktop-host.js';
 import { DesktopCompanionController } from './companion-client-controller.js';
 import { DesktopLocalHostController } from './local-host-controller.js';
@@ -381,10 +390,22 @@ const startup = app
               : {}),
           },
         }),
-      changed: () => broadcast(DESKTOP_LOCAL_HOST_IPC.changed),
+      changed: () => {
+        broadcast(DESKTOP_LOCAL_HOST_IPC.changed);
+        broadcast(QQ_SETUP_IPC.changed);
+      },
     });
     await localPlugins.initialize();
     const activeLocalPlugins = localPlugins;
+    const qqSetup = new QQSetupController({
+      store: new FileConfigStore(path.join(app.getPath('userData'), 'host-settings')),
+      host: activeLocalPlugins,
+      packageInstalled: await hasOneBotSource(),
+      freshProfile: () =>
+        lstatSync(path.join(localPluginProfile, 'plugin-data'), { throwIfNoEntry: false }) ===
+        undefined,
+      changed: () => broadcast(QQ_SETUP_IPC.changed),
+    });
     const activeCompanion = companion;
     const activeLocal = local;
     const securityChanged = () => {
@@ -413,6 +434,10 @@ const startup = app
         if (localRoles.includes(pluginId)) await ledger.record(pluginId, enabled);
       },
     );
+    for (const action of ['getState', 'updateProgress', 'prepare', 'saveAccount'] as const)
+      ipcMain.handle(QQ_SETUP_IPC[action], (event, ...args: unknown[]) =>
+        handleQQSetupRequest(requestSource(event), action, args, qqSetup),
+      );
     for (const [action, channel] of Object.entries(DESKTOP_LOCAL_HOST_IPC))
       if (action !== 'changed')
         ipcMain.handle(channel, (event, ...args: unknown[]) =>

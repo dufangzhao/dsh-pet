@@ -38,6 +38,7 @@ it.each<SettingsDestination>([
   'appearance',
   'conversation',
   'voice',
+  'qq',
   'plugins',
   'about',
 ])('accepts the existing %s destination', async (view) => {

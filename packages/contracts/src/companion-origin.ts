@@ -278,10 +278,11 @@ export function isQQExternalId(value: unknown): value is string {
 function revision(value: unknown): boolean {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
-function qqId(account: QQAccountRef, value: unknown): value is string {
-  return (
-    isQQExternalId(value) && (account.protocol !== 'onebot-v11' || /^[1-9][0-9]{0,19}$/.test(value))
-  );
+export function isOneBotId(value: unknown): value is string {
+  return typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
+}
+function qqId(account: Pick<QQAccountRef, 'protocol'>, value: unknown): value is string {
+  return account.protocol === 'onebot-v11' ? isOneBotId(value) : isQQExternalId(value);
 }
 export function isQQAccountRef(value: unknown): value is QQAccountRef {
   const v = record(value);
@@ -292,8 +293,7 @@ export function isQQAccountRef(value: unknown): value is QQAccountRef {
     v['instanceId'] === 'default' &&
     typeof v['sourcePluginId'] === 'string' &&
     new RegExp(PLUGIN_ID_PATTERN).test(v['sourcePluginId']) &&
-    isQQExternalId(v['accountId']) &&
-    (v['protocol'] !== 'onebot-v11' || /^[1-9][0-9]{0,19}$/.test(v['accountId']))
+    qqId({ protocol: v['protocol'] }, v['accountId'])
   );
 }
 export function sameQQAccount(a: QQAccountRef, b: QQAccountRef): boolean {

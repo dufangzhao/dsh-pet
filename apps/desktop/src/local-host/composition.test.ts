@@ -2,7 +2,11 @@ import { mkdtemp, lstat, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { makeError } from '@pet/contracts';
+import { MemoryConfigStore } from '@pet/host-kernel';
 import { QQAgentLink } from '@pet/local-host';
+import { DesktopLocalHostController } from '../main/local-host-controller.js';
+import { QQSetupController } from '../main/qq-setup.js';
 import { attachLocalManagement } from '../../../../packages/local-host/src/management.js';
 import { openPrivateDirectory } from '../../../../packages/local-host/src/rendezvous.js';
 import { createProductionLocalHost } from './composition.js';
@@ -46,6 +50,78 @@ async function fixture() {
   const target = { hostId: client.identity.hostId, bootId: client.identity.bootId };
   return { client, daemon, target };
 }
+it(
+  'reads back the account saved by the setup bubble from the same source that settings manages',
+  async () => {
+    const { client, target } = await fixture();
+    const start = vi.fn(async () => client);
+    const host = new DesktopLocalHostController({
+      start,
+      attach: async () => client,
+      changed() {},
+      companion: {
+        handoffCurrentAgent: async () => ({ ok: false, error: makeError('unavailable') }),
+      },
+    });
+    cleanup.push(() => host.close());
+    const setup = new QQSetupController({
+      host,
+      packageInstalled: true,
+      freshProfile: () => true,
+      store: new MemoryConfigStore(),
+      changed() {},
+    });
+    await setup.updateProgress({ selection: 'existing', deferred: false, expectedRevision: 0 });
+    expect(start).not.toHaveBeenCalled();
+    await setup.prepare({ expectedRevision: 1 });
+    const first = (await setup.getState()).source;
+    if (!first) throw new Error('Missing authenticated OneBot source');
+    const input = {
+      ...target,
+      accountId: '12345',
+      expectedConfigRevision: first.configRevision,
+      expectedProgressRevision: 1,
+    };
+    await expect(setup.saveAccount({ ...input, bootId: 'old-boot' })).rejects.toMatchObject({
+      error: { code: 'stale-owner' },
+    });
+    await setup.saveAccount(input);
+    const saved = await setup.getState();
+    expect(saved.source).toMatchObject({
+      ...target,
+      accountId: '12345',
+      reverseUrl: first.reverseUrl,
+      configRevision: first.configRevision + 1,
+      appliedRevision: null,
+      phase: 'disabled',
+    });
+    await expect(setup.saveAccount(input)).rejects.toMatchObject({ error: { code: 'conflict' } });
+    const readback = await client.view(target);
+    if (!readback.ok) throw new Error('Unable to read back source');
+    const row = readback.value.sources.find((source) => source.protocol === 'onebot-v11');
+    if (row?.settings.protocol !== 'onebot-v11') throw new Error('Missing OneBot settings');
+    expect(row.settings.accountId).toBe('12345');
+    expect(row.desiredEnabled).toBe(false);
+    expect(row.credential.available).toBe(false);
+    const edit = await host.saveSource({
+      ...target,
+      protocol: 'onebot-v11',
+      expectedRevision: row.configRevision,
+      settings: { ...row.settings, accountId: '67890', listenPort: 0 },
+    });
+    expect(edit).toMatchObject({ ok: true, value: { error: null } });
+    expect((await setup.getState()).source).toMatchObject({ accountId: '67890', reverseUrl: '' });
+    const oldProfile = new QQSetupController({
+      host,
+      store: new MemoryConfigStore(),
+      packageInstalled: true,
+      freshProfile: () => false,
+      changed() {},
+    });
+    expect((await oldProfile.getState()).autoPrompt).toBe(false);
+  },
+  nativeTimeout,
+);
 it(
   'composes actual QQ sources AgentLink execution and management without granting source trust or starting another Core',
   async () => {

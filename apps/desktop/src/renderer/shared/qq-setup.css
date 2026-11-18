@@ -1,0 +1,81 @@
+.qq-setup {
+  display: grid;
+  gap: 0.55em;
+  font-size: inherit;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.pet-qq-guide {
+  padding: 12px 14px;
+  text-align: left;
+  font-size: var(--pet-bubble-font, 13px);
+}
+.qq-setup p {
+  margin: 0;
+}
+.qq-setup__question {
+  font-weight: 600;
+}
+.qq-setup__actions,
+.qq-setup__heading,
+.qq-setup__account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+.qq-setup__heading {
+  justify-content: space-between;
+}
+.qq-setup__account label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 140px;
+}
+.qq-setup__account input {
+  min-width: 0;
+  width: 100%;
+  user-select: text;
+}
+.qq-setup button,
+.qq-setup input {
+  border: 1px solid var(--pet-popover-line, var(--line));
+  border-radius: 8px;
+  background: var(--pet-popover-field, var(--surface));
+  color: inherit;
+  padding: 4px 8px;
+  min-height: 30px;
+  font: inherit;
+}
+.qq-setup button {
+  width: fit-content;
+  cursor: pointer;
+}
+.qq-setup button:hover:enabled {
+  border-color: currentColor;
+}
+.qq-setup button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.qq-setup :focus-visible {
+  outline: 2px solid var(--pet-popover-focus, currentColor);
+  outline-offset: 1px;
+}
+.qq-setup .qq-setup__link {
+  color: var(--pet-popover-muted, var(--ink-quiet));
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 2px 0;
+}
+.qq-setup__foot {
+  justify-content: space-between;
+}
+.qq-setup__facts {
+  color: var(--pet-popover-muted, var(--ink-quiet));
+}
+.qq-setup code {
+  user-select: all;
+}
