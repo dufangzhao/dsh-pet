@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 1
+- **Total Sessions**: 2
 - **Last Active**: 2026-11-18
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~48 | Active |
+| `journal-1.md` | ~89 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 2 | 2026-11-18 | 项目导览、Windows 状态查询与 QQ 私聊验收 | `8083451`, `18850c1`, `75c1497` | `main` |
 | 1 | 2026-11-18 | Windows 服务验收与 GitHub 交接 | `570a5e4`, `6e58ac1`, `181aafe`, `fdba45d` | `main` |
 <!-- @@@/auto:session-history -->
 

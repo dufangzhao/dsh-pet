@@ -46,3 +46,44 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 2: 项目导览、Windows 状态查询与 QQ 私聊验收
+
+**Date**: 2026-11-18
+**Task**: 项目导览、Windows 状态查询与 QQ 私聊验收
+**Branch**: `main`
+
+### Summary
+
+交付离线项目导览和只读状态查询。在 Windows 默认 Node v26.13.0 下，用本机受控 OneBot 协议端验证了同一条私聊在桥接重连前后只产生一次回复。
+
+### Main Changes
+
+- [离线导览](../../../docs/project-overview.html)把 Windows 本机文字 Agent、桌宠与浏览器的共享会话，以及 Linux Agent 的文件任务对应到各自的验收记录。
+- [启动器](../../../apps/companion-service/local.mjs)先判断 PID 是否存活，仅在运行时读取已有令牌。首次查询保持数据目录原样，运行中缺令牌时报告文件错误。
+- 补齐首次好友私聊的验收步骤，用同一个标记核对服务输入、协议回执与好友端收到的回复。[首次实测私聊文字](../../../docs/40-qq-platform-entry.md#首次实测私聊文字)
+- 桥接测试按桌面宿主的顺序先创建私有目录，再初始化插件数据。Windows 用例的总时限设为 120 秒，发送和重放分别等待实际投递结果和本次重放的新回执。[重连回归](../../../apps/companion-service/src/qq-local-host.test.ts)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8083451` | fix(service): make local status read-only |
+| `18850c1` | docs: add project overview and QQ acceptance steps |
+| `75c1497` | test(service): verify QQ private delivery across Windows reconnects |
+
+### Testing
+
+- 新开的 Windows 命令行和项目内 `pnpm exec node -v` 均返回 `v26.13.0`。npm 为 `11.16.0`，pnpm 为 `11.24.0`。
+- 状态查询 3/3、OneBot 协议 13/13 通过。服务包类型检查和改动测试文件的 ESLint、Prettier 检查通过。
+- 分段计时中，测试环境在 28.5 秒就绪，注入私聊后 13.1 秒出现首次 `send_private_msg`。重连后重放原事件，5.6 秒后收到 `duplicate`。单次 Windows 原生进程身份复核约需 5 秒。
+- 最终无计时代码的重连回归用时 63.2 秒。首次私聊投递为 `accepted`，测试协议端返回消息 ID `80001`。重放回执匹配原输入 ID 和消息 ID，模型调用和原生发送各一次。本次定向执行选中 1 例，同文件其余 4 例由过滤器跳过。
+
+### Status
+
+Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收范围，真实 QQ 好友收件待实测。
+
+### Next Steps
+
+- 准备获准使用的机器人账号、OneBot 协议端和一位名单内的测试好友，按首次私聊步骤记录好友端收到的条数与正文。
