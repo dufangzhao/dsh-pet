@@ -1,6 +1,6 @@
 # QQ 接入
 
-QQ 官方机器人和 OneBot 是同一个 Agent 的两个可独立启停入口。它们沿用服务的人设、State、任务和权限，不另建一套聊天代理。Web 管理配置与投递；桌面只显示状态，并提供「打开 Web 管理」。
+QQ 官方机器人和 OneBot 是同一个 Agent 的两个可独立启停入口，共用服务的人设、State、任务和权限。通过桌面设置台的「QQ 客户端接入」管理本地协议来源，再在 Web 管理服务端名单、参与策略与投递。使用独立本地宿主时，协议凭据由宿主保管。见[本地宿主与桥接说明](../.trellis/tasks/11-13-local-plugin-host-qq-bridge/progress.md)。
 
 当前实现选定 **QQ 官方生产 WebSocket** 和 **OneBot v11 反向 Universal WebSocket，SnowLuma 文件流扩展**。受控验收使用本地协议端、实际 Core/SQLite、编解码器和隔离执行容器；它不代表某个真实 QQ 账号、已安装 SnowLuma 版本或收件设备已经验证。首次上线仍需核对实际版本、账号权限和接收对象。
 
@@ -31,6 +31,16 @@ QQ 官方机器人和 OneBot 是同一个 Agent 的两个可独立启停入口�
 `127.0.0.1` 只适合同机访问；绑定全部网卡时，应向协议端提供实际可达的服务主机地址，不能把 `0.0.0.0` 当作连接地址。端点提示只描述配置，不证明网络或鉴权已通。当前不提供 forward/split 通道、任意扩展协议回退，或临时私聊会话自动转好友私聊。
 
 文件传输依赖选定的 SnowLuma 扩展，不能推断任意 OneBot v11 实现都兼容。反向连接、流式文件动作及实际版本的核对依据见[协议研究](../.trellis/tasks/archive/2026-11/11-12-qq-platform-entry/research/onebot-environment.md)。
+
+## 首次实测私聊文字
+
+首例选 OneBot v11 好友私聊。Windows 本地宿主接入反向 Universal WebSocket，测试 Agent 选择该宿主。将一位同意配合的好友加入这个机器人来源的私聊名单，关闭「额外发送语音」。
+
+1. 好友在与机器人的私聊里发一次 `请只回复 Q7K3`。每次实测换一个标记，便于对齐两端记录。
+2. 按标记找到服务端已完成的 `person-private` 输入，对应文字投递应为 `accepted`。在 OneBot 协议端核对 `send_private_msg` 的回执，`echo` 与本次请求匹配，`status=ok`、`retcode=0`，且 `data.message_id` 有效。
+3. 好友在同一个 QQ 窗口确认恰好收到一条对应回复，正文与服务端记录一致。记下客户端版本、本轮标记、回执和收件端观察结果。
+
+[协议回执用例](../plugins/qq-onebot/src/wire.test.ts)覆盖应答匹配与错误状态。[桥接回归](../apps/companion-service/src/qq-local-host.test.ts)覆盖受控协议端重连后重复上报同一输入，原生发送次数仍为一次。
 
 ## 身份、名单与公开记忆
 

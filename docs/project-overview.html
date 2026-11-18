@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN" data-register="blueprint">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>dsh-pet 项目导览 · 架构、进度与路线</title>
+  <style>
+    :root { --ink:#132836; --muted:#4b606b; --accent:#005f74; --line:#bfccce; --soft:#e8f3f1; --paper:#f8faf7; --mono:"IBM Plex Mono",Consolas,monospace; }
+    * { box-sizing:border-box; }
+    html { scroll-padding-top:1rem; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.65 "Source Sans 3","Microsoft YaHei UI","PingFang SC",sans-serif; }
+    main, .mast, footer { width:min(1120px,calc(100% - 64px)); margin-inline:auto; }
+    a { color:var(--accent); text-decoration-thickness:1px; text-underline-offset:3px; }
+    a:hover { text-decoration-thickness:2px; }
+    :focus-visible { outline:3px solid #006cbc; outline-offset:4px; }
+    .skip { position:absolute; left:1rem; top:-8rem; background:white; padding:.4rem 1rem; }
+    .skip:focus { top:1rem; z-index:2; }
+    .mast, nav, .meta, .foot { display:flex; align-items:center; flex-wrap:wrap; }
+    .mast { min-height:65px; justify-content:space-between; gap:10px 26px; padding:12px 0; border-bottom:1px solid var(--line); }
+    .brand { font:700 18px var(--mono); letter-spacing:-.045em; }
+    nav { gap:8px 23px; font-size:14px; }
+    nav a { color:var(--ink); text-decoration:none; }
+    nav a:hover { text-decoration:underline; }
+    header { padding:clamp(35px,5vw,70px) 0 24px; }
+    .kicker, .zone-label, .step, .fig-label, .meta { color:var(--accent); font:600 13px/1.55 var(--mono); }
+    .kicker, h1, h2, h3, p, figure, dl, dd { margin:0; }
+    h1, h2, h3 { line-height:1.25; text-wrap:balance; }
+    h1 { margin:10px 0 14px; font-size:clamp(34px,5.4vw,69px); font-weight:720; letter-spacing:-.045em; }
+    h2 { margin:8px 0 14px; font-size:clamp(25px,3vw,39px); letter-spacing:-.035em; }
+    h3 { font-size:20px; }
+    .lead { max-width:48em; color:var(--muted); font-size:clamp(16px,1.6vw,20px); }
+    .lead strong { color:var(--ink); }
+    .map { display:grid; grid-template-columns:minmax(0,1fr) 78px minmax(0,1.08fr) 78px minmax(0,1fr); align-items:center; padding:clamp(16px,3vw,35px); background:#f0f4f1; border:1px solid var(--line); }
+    .zone { min-width:0; padding:16px; border:1px dashed #879d9f; background:var(--paper); }
+    .zone-label { display:block; margin-bottom:10px; }
+    .node { display:block; padding:8px 0; line-height:1.45; }
+    .node + .node { border-top:1px solid var(--line); }
+    .node b { display:block; font-size:17px; }
+    .node small, .core small { display:block; margin-top:3px; color:var(--muted); font-size:14px; }
+    .core { background:#124656; color:white; border:1px solid #124656; padding:20px; }
+    .core .zone-label, .core small { color:#d1ebe6; }
+    .core h3 { margin-bottom:6px; font-size:clamp(23px,2.4vw,30px); }
+    .core hr { margin:16px 0; border:0; border-top:1px solid #61838a; }
+    .wire { color:var(--accent); text-align:center; font-size:12px; }
+    .wire b { display:block; font:400 29px/1.1 var(--mono); }
+    figcaption { margin-top:10px; color:var(--muted); font-size:14px; }
+    .fig-label { margin-right:9px; }
+    section { margin-top:clamp(42px,6vw,74px); }
+    .intro { max-width:54em; margin-bottom:18px; color:var(--muted); }
+    .proof { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid var(--line); }
+    .proof article { padding:19px 24px 21px 0; }
+    .proof article + article { border-left:1px solid var(--line); padding-left:24px; }
+    .tally { display:block; color:var(--accent); font:600 clamp(32px,4.3vw,52px)/1.15 var(--mono); letter-spacing:-.065em; }
+    .tally small { font:400 17px var(--mono); letter-spacing:0; }
+    .proof h3 { margin:7px 0; }
+    .proof p, dd, .road p { color:var(--muted); }
+    .ledger { margin:22px 0 0; }
+    .ledger > div { display:grid; grid-template-columns:170px minmax(0,1fr); gap:14px; padding:13px 0; border-bottom:1px solid var(--line); }
+    dt { font-weight:700; }
+    details { margin-top:14px; border-block:1px solid var(--line); }
+    summary { padding:12px 0; font-weight:650; cursor:pointer; }
+    details ul { margin:0 0 14px; padding-left:1.25em; }
+    li + li { margin-top:5px; }
+    .road { list-style:none; padding:0; margin:16px 0 0; }
+    .road li { display:grid; grid-template-columns:140px 1fr; gap:10px 16px; padding:17px 0; border-top:1px solid var(--line); }
+    .road h3 { margin-bottom:5px; }
+    .road .current { background:var(--soft); padding-inline:15px; }
+    .refs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 26px; padding:0; list-style:none; }
+    .refs li { margin:0; }
+    .foot { margin:42px 0 22px; border-top:1px solid var(--line); padding-top:14px; justify-content:space-between; gap:10px; color:var(--muted); font-size:13px; }
+    code { font-family:var(--mono); font-size:.9em; overflow-wrap:anywhere; }
+    @media(max-width:780px) {
+      main,.mast,footer { width:calc(100% - 36px); }
+      .map { grid-template-columns:1fr; }
+      .zone { padding:12px 15px; }
+      .wire { padding:4px; display:flex; align-items:center; justify-content:center; gap:6px; }
+      .wire b { transform:rotate(90deg); font-size:21px; }
+      .proof article { padding-right:12px; }
+      .proof article + article { padding-left:12px; }
+      .ledger > div { grid-template-columns:125px minmax(0,1fr); }
+    }
+    @media(max-width:560px) {
+      .mast { align-items:flex-start; }
+      nav { gap:6px 15px; }
+      .proof { display:block; }
+      .proof article, .proof article + article { padding:13px 0; border-left:0; }
+      .proof article + article { border-top:1px solid var(--line); }
+      .tally { float:right; margin-left:12px; font-size:30px; }
+      .ledger > div, .road li, .refs { grid-template-columns:1fr; gap:5px; }
+      .refs { gap:10px; }
+      .road .current { padding-inline:12px; }
+    }
+    @media print { body { background:white; } nav,.skip,.foot a { display:none; } section { margin-top:22px; } article,.road li,.zone { break-inside:avoid; } }
+  </style>
+</head>
+<body id="top">
+  <a class="skip" href="#main">跳到正文</a>
+  <div class="mast"><span class="brand">dsh-pet</span><nav aria-label="项目导览"><a href="#architecture">架构</a><a href="#progress">进度</a><a href="#roadmap">路线</a><a href="#sources">依据</a></nav></div>
+  <main id="main">
+    <header>
+      <p class="kicker">项目导览 · 2026 年 11 月 18 日</p>
+      <h1>关掉桌宠，还能接着聊</h1>
+      <p class="lead">桌宠、设置台和浏览器连接<strong>同一个持续运行的 Agent</strong>。Windows 实测中，桌宠退出后，用户在 Edge 继续提问，重开桌宠仍能看到两次问答。</p>
+    </header>
+    <figure id="architecture" aria-label="桌面入口、Agent 和能力插件的分工">
+      <div class="map">
+        <div class="zone"><span class="zone-label">交互入口</span><div class="node"><b>桌宠、设置台、网页</b><small>提交消息，看回复和工作进度</small></div><div class="node"><b>QQ 本地宿主</b><small>独立进程连接官方 QQ 或 OneBot，保管协议凭据</small></div></div>
+        <div class="wire"><span>鉴权接入</span><b aria-hidden="true">→</b></div>
+        <div class="zone core"><span class="zone-label">持续运行的服务</span><h3>Companion Agent</h3><small>接收输入，按权限调度插件，记录结果</small><hr><small>前台由 Cortico 驱动推理。长任务独立执行，客户端可以断开再连接。</small></div>
+        <div class="wire"><span>调用能力</span><b aria-hidden="true">→</b></div>
+        <div class="zone"><span class="zone-label">按需启用的能力</span><div class="node"><b>SQLite · 状态</b><small>单一写入者保存历史、事实与工作回执</small></div><div class="node"><b>Magpie · 模型</b><small>分别配置文字、语音识别与声音合成</small></div><div class="node"><b>Linux / Docker · 执行</b><small>在隔离环境做文件工作，交回产物</small></div></div>
+      </div>
+      <figcaption><span class="fig-label">运行边界</span>桌面掌管设备和本地接入，服务掌管 Agent 的身份、记忆和任务。原生 Windows 服务支持文字对话，文件执行与 QQ 媒体编解码需要 Linux 能力。</figcaption>
+    </figure>
+    <details>
+      <summary>展开技术栈与源码入口</summary>
+      <ul>
+        <li>Electron 45 与 React 19 承载桌宠和设置台。原生操作经主进程与受限桥接，网页用 HTTP 命令和 SSE 事件同步状态。 <a href="36-shared-desktop-agent.md">共享桌面设计</a></li>
+        <li>pnpm 工作区使用 TypeScript 6。服务声明 Node 26.13+，通过插件宿主装配 Cortico、模型连接、State4 SQLite 和执行提供者。 <a href="../apps/companion-service/src/service.ts">服务装配</a> · <a href="../packages/companion-runtime/src/plugin-host.ts">插件宿主</a></li>
+        <li>本地宿主负责接入授权与协议收发，经认证桥接交给服务。公共契约、插件 SDK、权限及任务生命周期由共享包提供。 <a href="../packages/local-host/src/kernel.ts">本地宿主</a> · <a href="../packages/contracts/src/companion.ts">对外契约</a></li>
+      </ul>
+    </details>
+    <section id="progress" aria-labelledby="progress-title">
+      <p class="kicker">进度与验收</p><h2 id="progress-title">文字已跨端跑通，文件工作有独立验收</h2>
+      <p class="intro">以下是重建的 Windows x64 便携包 preview.11 的三组实测记录。每个分数对应一组具体检查。</p>
+      <div class="proof">
+        <article><span class="tally">5<small> / 5</small></span><h3>本地宿主生命周期</h3><p>授权启动、退出图形界面、重新连接同一宿主，再显式停止。使用受控协议端。</p></article>
+        <article><span class="tally">7<small> / 7</small></span><h3>桌宠与 Edge 接续对话</h3><p>Windows 本机 Agent 经本地 Magpie 取得真实回复。重连后两端显示相同消息 ID。</p></article>
+        <article><span class="tally">5<small> / 5</small></span><h3>后台任务与产物</h3><p>Windows 客户端连接 Docker Desktop 上的 Linux Agent。取消一项工作后，另一项继续完成；浏览器下载与原生保存的文件逐字节相同。</p></article>
+      </div>
+      <dl class="ledger">
+        <div><dt>人设与记忆</dt><dd>服务保存人设和可编辑的事实，已按身份限制可见范围。跨私聊与公共群聊共享哪些记忆，仍需逐场景验收。 <a href="37-persona-and-memory.md">人设与记忆</a></dd></div>
+        <div><dt>共享语音</dt><dd>已有结束录音后转写并发送、桌宠朗读正式回复两条路径。公开样本的真实识别和一次真实短句合成已有记录，Windows 物理麦克风与扬声器联测待做。 <a href="../qa/fixtures/companion-voice-input/acceptance.md">识别记录</a> · <a href="../qa/fixtures/companion-speech-output/acceptance.md">合成记录</a></dd></div>
+        <div><dt>QQ 双协议</dt><dd>官方机器人和 OneBot 已完成受控收发、重连与去重。桌面可管理本地协议接入，Web 管理服务端名单和投递。真实账号及指定收件人的确认仍待安排。 <a href="../.trellis/tasks/11-13-local-plugin-host-qq-bridge/progress.md">桥接进度</a></dd></div>
+        <div><dt>Trellis 总体进度</dt><dd>统一架构父任务列出的 8 个子任务中，7 个已归档。本地宿主与 QQ 桥仍在进行，原 preview.9 ZIP 的复验等待原件。设置页迁移另列为预览任务，等待视觉确认。Windows 全量测试还留有平台差异。 <a href="../.trellis/tasks/11-06-unified-companion-architecture/task.json">父任务</a> · <a href="41-windows-development-handoff.md">Windows 交接</a></dd></div>
+      </dl>
+    </section>
+    <section id="roadmap" aria-labelledby="roadmap-title">
+      <p class="kicker">从当前版本继续</p><h2 id="roadmap-title">先验证真实使用，再扩展能力</h2>
+      <ol class="road">
+        <li class="current"><span class="step">本轮已完成</span><div><h3>首次启动前也能安全查状态</h3><p><code>status</code> 现在只读。首次查询显示“已停止”，数据目录仍未创建。进程在运行时，它使用已有令牌读取状态，令牌缺失则报告文件错误。Windows 临时目录中的三项命令行回归全部通过。 <a href="../qa/probes/companion-service-local-status.test.mjs">回归用例</a></p></div></li>
+        <li><span class="step">近期 · Windows / QQ</span><div><h3>从一位测试收件人开始</h3><p>先用获授权的 QQ 账号和一位测试收件人验证私聊文字，对照同一条回复的协议回执和收件端显示。随后核对重连后的记录，再测试文件和语音。语音编解码使用固定的 Linux 镜像。 <a href="40-qq-platform-entry.md">私聊验收步骤</a></p></div></li>
+        <li><span class="step">随后 · 真机语音</span><div><h3>量出说话、应答与打断的时间</h3><p>在指定的麦克风、扬声器和模型路由上先跑一次完整对话。后续实时语音单独立项，记录首个有效输出与打断至静音的 p50 / p95，再定延迟目标。</p></div></li>
+        <li><span class="step">后续 · 父任务目标</span><div><h3>验证记忆边界、媒体作业和引擎替换</h3><p>用私聊与群聊用例检查记忆披露。让一个图片或视频作业在聊天期间完成并返回正确对象。最后接入第二个真实 Agent 引擎，复用相同验收场景。</p></div></li>
+      </ol>
+    </section>
+    <section id="sources" aria-labelledby="sources-title"><p class="kicker">仓库内的原始依据</p><h2 id="sources-title">回到决策和实测记录</h2><ul class="refs">
+      <li><a href="adr/0015-independent-continuous-agent-runtime.md">ADR-0015 · Agent、会话与工作归属</a></li><li><a href="adr/0016-cloud-service-and-pluggable-features.md">ADR-0016 · 服务部署与功能插件</a></li>
+      <li><a href="../.trellis/tasks/11-06-unified-companion-architecture/implement.md">Trellis · 分阶段目标与验收条件</a></li><li><a href="../.trellis/tasks/archive/2026-11/11-16-windows-service-deployment/evidence/windows-service-acceptance.md">Windows · 打包、共享对话与文件验收</a></li>
+      <li><a href="42-windows-agent-service.md">Windows · 本地服务启停与可用能力</a></li><li><a href="../.trellis/tasks/11-01-minimal-settings-migration/prd.md">设置页 · 独立预览范围</a></li>
+    </ul></section>
+  </main>
+  <footer><div class="foot"><span>快照基线 <code>main @ 9cd107b</code> · 原始依据随项目仓库提供</span><a href="#top">回到顶部 ↑</a></div></footer>
+</body>
+</html>

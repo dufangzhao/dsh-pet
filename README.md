@@ -1,5 +1,7 @@
 # AI 桌宠项目（暂定名）
 
+第一次了解本项目，可以从[项目导览 · 架构、进度与路线（离线网页）](docs/project-overview.html)读起。
+
 2026-11-07：已新增[独立文字 Agent 服务](docs/35-text-agent-foundation.md)，落实[持续 Agent 运行时](docs/adr/0015-independent-continuous-agent-runtime.md)与[云端服务/可插拔功能](docs/adr/0016-cloud-service-and-pluggable-features.md)的首段基础：持久状态、真实 Cortico、独立 Docker 工作和可替换文字客户端。后续语音、Live2D 与平台接入沿用这些边界；[验收记录](qa/companion-acceptance.md)区分已运行证据和后续范围。现有桌面入口及数据独立保留，不自动迁入新服务。
 
 当前采用 DSH 式统一插件宿主：Cortico 负责智能体与统一日常记录，五个设置页面、人设、外观和语音能力通过插件组合。桌宠气泡与设置台使用同一份配置与记录；没有 Key 时可体验明确标注的离线脚本。当前使用与扩展说明统一见[插件式桌宠指南](docs/34-plugin-pet-guide.md)，历史 Demo 交付记录保留在[原验证记录](qa/demo-status.md)。前端由 DeepSeek max 实现，主会话负责后端、集成与验收。
@@ -10,7 +12,7 @@
 
 Linux 服务端使用 Node 26.13.0+。完成依赖安装后运行 `pnpm companion:build`，配置独立的 `COMPANION_DATA_DIR` 和 `COMPANION_TOKEN`，再运行 `pnpm companion:start`。默认监听 `http://127.0.0.1:4120`；默认脚本模式有明确标记。真实模型、Docker 镜像、数据恢复与云端运行方法见[文字服务指南](docs/35-text-agent-foundation.md)。
 
-QQ 官方机器人与 OneBot 双入口的配置、身份名单、可选语音和投递说明见[QQ 接入指南](docs/40-qq-platform-entry.md)。它们默认停用，沿用同一 Agent 的持久状态与工作；桌面只读状态，完整管理在 Web。
+QQ 官方机器人与 OneBot 双入口的配置、身份名单、可选语音和投递说明见[QQ 接入指南](docs/40-qq-platform-entry.md)。两个入口默认停用，沿用同一 Agent 的持久状态与工作。桌面设置台管理本地协议接入，Web 管理服务端名单和投递。
 
 ## 打开现有桌面 Demo
 

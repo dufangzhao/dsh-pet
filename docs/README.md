@@ -1,5 +1,7 @@
 # 开发文档导航
 
+[项目导览（离线网页）](project-overview.html)用一张图说明桌宠、浏览器与 Agent 的分工，并链接各阶段的验收记录和后续目标。
+
 新文字基础服务见[独立文字 Agent 指南](35-text-agent-foundation.md)和[验收记录](../qa/companion-acceptance.md)；既有桌面仍以[插件桌宠指南](34-plugin-pet-guide.md)、[桌宠MVP说明](plugin-pet-mvp.md)及源码为准。本轮文字优先范围已在2026-11-07明确批准实施，落实[独立持续 Agent](adr/0015-independent-continuous-agent-runtime.md)及[可部署云端的可插拔服务](adr/0016-cloud-service-and-pluggable-features.md)。长期路线保留在 [Trellis 父任务](../.trellis/tasks/11-06-unified-companion-architecture/prd.md)，不等于所有后续语音、平台与界面均已实现。
 
 下表保留各阶段文档及历史决定；其中“可开工”“下一阶段”等标记应按原任务日期理解，不能代替当前任务状态。
@@ -25,7 +27,7 @@
 | [共享桌面 Agent](36-shared-desktop-agent.md) | 桌宠与设置台连接同一服务 | 原生连接与个人界面 |
 | [人设与主动记忆](37-persona-and-memory.md) | 人设、事实编辑与明确写入 | 持久配置与范围化事实 |
 | [共享语音输入](38-shared-voice-input.md) / [语音输出](39-shared-speech-output.md) | ASR、独立声音提供者与桌宠播放 | 各自的运行和验证边界 |
-| [QQ 接入](40-qq-platform-entry.md) | 双协议、名单/主体、主动判断、四类媒体、投递与部署 | 完整 Web 管理与桌面只读入口；受控验收不等于真实账号验证 |
+| [QQ 接入](40-qq-platform-entry.md) | 双协议、名单/主体、主动判断、四类媒体、投递与部署 | 桌面管理本地接入，Web 管理服务端名单与投递。受控验收已完成，真实账号待验 |
 | [Windows 开发交接](41-windows-development-handoff.md) | 新 Windows 开发机的安装、PowerShell 启动、服务连接和当前复测 | 本机重装 Windows 依赖，源码与私有服务数据分开交接 |
 | [ADR-0003](adr/0003-mit-license.md) | 本项目MIT与第三方材料边界 | 已采纳 |
 | [总体架构草案](05-architecture-overview.md) | 职责分层、能力工作流与验证项 | 方向已定，技术未冻结 |
