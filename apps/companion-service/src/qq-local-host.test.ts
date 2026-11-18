@@ -475,8 +475,9 @@ async function fixture() {
     onebot = paths['qq-onebot'],
     link = paths['local-agent-link'];
   if (!official || !onebot || !link) throw new Error('Missing plugin package');
+  const profile = await openPrivateDirectory(path.join(root, 'local'));
   const kernel: LocalPluginKernel = (owned.kernel = await createLocalPluginKernel({
-    dataDirectory: path.join(root, 'local'),
+    dataDirectory: path.join(profile.path, 'plugin-data'),
     official: {
       ...official,
       preset: 'allow',
@@ -614,7 +615,6 @@ async function fixture() {
     },
   }));
   await sources.initialize();
-  const profile = await openPrivateDirectory(path.join(root, 'local'));
   const process = await captureCurrentOwnedProcess(profile);
   const ownedProcess: OwnedProcessProvider = {
     identity: () => ownedProcessIdentity(process),
@@ -814,11 +814,8 @@ async function fixture() {
     peer,
     payload,
     calls,
-    receipts,
     waitReceipt: (match: (receipt: QQInputReceipt) => boolean, timeoutMs = 15000) =>
       new Promise<QQInputReceipt>((resolve, reject) => {
-        const existing = receipts.find(match);
-        if (existing) return resolve(existing);
         const waiter = {
           match,
           resolve: (receipt: QQInputReceipt) => {
@@ -912,42 +909,56 @@ async function accessFor(
   };
 }
 
-it('authenticates the actual local source and reaches real Core once across a bridge reconnect', async () => {
-  const f = await fixture();
-  const raw = nativeMessage(501),
-    input = await completed(f, raw);
-  expect(input.origin.audience.kind).toBe('person-private');
-  expect(f.nativeModel).toHaveBeenCalled();
-  const access = await accessFor(f, input);
-  await vi.waitFor(() => expect(f.nativeSends()).toBe(1), { timeout: 5000 });
-  const calls = f.nativeModel.mock.calls.length;
-  const before = await f.agent.view();
-  await f.agent.disconnect(before.revision, before.credentialVersion);
-  await access.check();
-  await f.agent.connect(before.revision, before.credentialVersion);
-  await f.agent.syncSources();
-  f.peer.send(JSON.stringify(raw));
-  await vi.waitFor(() =>
-    expect(f.receipts.filter((item) => item.inputId === input.id).length).toBeGreaterThan(1),
-  );
-  expect(f.nativeModel.mock.calls.length).toBe(calls);
-  expect(f.nativeSends()).toBe(1);
-  const snapshot = await fetch(`${f.service.url}/api/snapshot`, {
-    headers: { Authorization: `Bearer ${token}` },
-  }).then((response) => response.json());
-  expect(snapshot).toMatchObject({
-    ok: true,
-    value: { agent: { id: (await f.service.runtime.snapshot()).agent.id } },
-  });
-  expect(
-    f.kernel.host.manager
-      .list()
-      .some((plugin) => /state-sqlite|agent-cortico|harness/.test(plugin.owner.pluginId)),
-  ).toBe(false);
-  expect((await f.service.localHost.view()).sources[0]?.processIdentity).toEqual(
-    f.ownedProcess.identity(),
-  );
-}, 30000);
+// Windows verifies the private profile and process identity at each bridge boundary.
+const reconnectTimeout = process.platform === 'win32' ? 120_000 : 30_000;
+it(
+  'authenticates the actual local source and reaches real Core once across a bridge reconnect',
+  async () => {
+    const f = await fixture();
+    const delivery = vi.spyOn(f.service.delivery, 'onTerminal');
+    const raw = nativeMessage(501),
+      input = await completed(f, raw);
+    expect(input.origin.audience.kind).toBe('person-private');
+    expect(f.nativeModel).toHaveBeenCalledTimes(1);
+    const access = await accessFor(f, input);
+    // Observe the delivery started by the service before disconnecting its bridge.
+    const sent = await delivery.mock.results[0]?.value;
+    expect(sent).toMatchObject({ phase: 'terminal', outcome: 'accepted' });
+    expect(sent?.parts[0]?.send?.receipt?.messageId).toBe('80001');
+    expect(f.calls.find((call) => call.action === 'send_private_msg')?.params['user_id']).toBe(
+      '10002',
+    );
+    expect(f.nativeSends()).toBe(1);
+    const before = await f.agent.view();
+    await f.agent.disconnect(before.revision, before.credentialVersion);
+    await access.check();
+    await f.agent.connect(before.revision, before.credentialVersion);
+    await f.agent.syncSources();
+    const duplicate = f.waitReceipt(
+      (item) => item.state === 'duplicate' && item.inputId === input.id,
+    );
+    f.peer.send(JSON.stringify(raw));
+    expect((await duplicate).messageId).toBe(input.messageId);
+    expect(f.nativeModel).toHaveBeenCalledTimes(1);
+    expect(f.nativeSends()).toBe(1);
+    const snapshot = await fetch(`${f.service.url}/api/snapshot`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((response) => response.json());
+    expect(snapshot).toMatchObject({
+      ok: true,
+      value: { agent: { id: (await f.service.runtime.snapshot()).agent.id } },
+    });
+    expect(
+      f.kernel.host.manager
+        .list()
+        .some((plugin) => /state-sqlite|agent-cortico|harness/.test(plugin.owner.pluginId)),
+    ).toBe(false);
+    expect((await f.service.localHost.view()).sources[0]?.processIdentity).toEqual(
+      f.ownedProcess.identity(),
+    );
+  },
+  reconnectTimeout,
+);
 
 it('moves real native file bytes through the task byteplane without exporting the private locator', async () => {
   const f = await fixture(),
