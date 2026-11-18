@@ -119,13 +119,13 @@ async function start() {
 }
 
 async function status() {
-  const token = ensureToken();
   const pid = readPid();
   if (!pid || !alive(pid)) {
     console.log(`Stopped (no live pid at ${pidPath}).`);
     process.exitCode = 1;
     return;
   }
+  const token = readFileSync(tokenPath, 'utf8').trim();
   const view = await snapshot(token);
   const rejected = view.plugins.filter((plugin) => plugin.state === 'rejected');
   console.log(`Running: ${baseUrl} (pid ${pid})`);

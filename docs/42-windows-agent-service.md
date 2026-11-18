@@ -45,8 +45,12 @@ node apps/companion-service/local.mjs stop
 
 Defaults: port `4120`, data directory `<repo>/.companion-data/agent`, host `127.0.0.1`.
 The launcher creates `operator-token` (mode 0600) on first start and reuses it. It writes
-`service.pid`, `service.log`, and `stop.request` beside the token. `status` prints the
-agent state and the plugins that are unavailable on this host.
+`service.pid`, `service.log`, and `stop.request` beside the token.
+
+`status` is read-only. Before first start it prints `Stopped`, exits with code 1, and
+leaves the data directory absent. With a live PID it reads the existing `operator-token`
+and prints the agent state and any unavailable plugins. A missing token is reported as a
+file error (exit 1).
 
 Environment overrides are the same as the service: `COMPANION_DATA_DIR`, `COMPANION_PORT`,
 `COMPANION_HOST`, `COMPANION_MODE`, `COMPANION_MODEL`, `COMPANION_MODEL_BASE_URL`,

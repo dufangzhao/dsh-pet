@@ -6,6 +6,7 @@ Use this spec for `packages/companion-runtime`, `apps/companion-service`, and th
 
 ## 2. Signatures
 
+- `node apps/companion-service/local.mjs status` checks for a live PID before reading `operator-token`. Keep `ensureToken()` in `start()` so a query never initializes the data root or replaces a missing credential. See the [CLI output and exit codes](../../../docs/42-windows-agent-service.md#run) and the [isolated CLI regression tests](../../../qa/probes/companion-service-local-status.test.mjs).
 - `createCompanionService(options): Promise<CompanionService>` returns `{url,runtime,host,models,close()}` with an explicit data root/operator token; `models` follows the [model connection contract](model-connections.md).
 - `CompanionPluginHost.create({dataDirectory,plugins})` mounts ordinary `PluginDefinition`s under existing `PluginManager`, `TaskSupervisor`, `PermissionKernel` and `ConfigService`.
 - `runtime.message(command)`, `startTask(command, signal?)`, `stopTask(taskId,commandId)` return `CompanionCommandReceipt`. Persona/memory owner methods, private projection ports and legacy readonly retry semantics are maintained in [persona-memory.md](persona-memory.md#2-signatures); `remember(command)` is not a new blind-write API.
