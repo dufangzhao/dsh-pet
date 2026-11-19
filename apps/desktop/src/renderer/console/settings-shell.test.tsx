@@ -132,7 +132,22 @@ describe('极简外壳分组', () => {
     expect(items.find((item) => item.id === 'tts')?.icon).toBe('volume');
   });
 
-  it('旧深链落到现存的页：voice→asr，local-host→qq', () => {
+  it('同名贡献 ID 按插件实例和代际区分，空投影没有 QQ 栏位', () => {
+    const owner = { pluginId: 'example.settings', instanceId: 'default', generation: 1 };
+    const entry = { owner, id: 'setup', section: 'general', view: 'schema', bubble: true } as const;
+    const items = consoleNavItems([
+      { ...entry, title: '偏好' },
+      { ...entry, owner: { ...owner, instanceId: 'secondary' }, title: '另一实例' },
+      { ...entry, owner: { ...owner, generation: 2 }, title: '更新代际' },
+    ]).slice(-3);
+    expect(items.map((item) => item.group)).toEqual(['plugins', 'plugins', 'plugins']);
+    expect(new Set(items.map((item) => item.id)).size).toBe(3);
+    expect(
+      consoleNavItems().some((item) => item.id === 'qq' || item.id.startsWith('plugin:')),
+    ).toBe(false);
+  });
+
+  it('旧深链将 voice 映射到 asr，将 local-host 映射到待解析的 QQ 贡献', () => {
     expect(resolveConsoleView('voice')).toBe('asr');
     expect(resolveConsoleView('local-host')).toBe('qq');
     expect(resolveConsoleView('asr')).toBe('asr');

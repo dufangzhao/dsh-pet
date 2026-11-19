@@ -1,4 +1,10 @@
-import { makeError, type ConfigInspection, type ConfigSave, type Result } from '@pet/contracts';
+import {
+  makeError,
+  type ConfigInspection,
+  type ConfigSave,
+  type OwnerRef,
+  type Result,
+} from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
 import { ownerFrom, exactKeys, record } from '@pet/host-kernel';
 import type { DesktopHost } from './desktop-host.js';
@@ -14,6 +20,7 @@ export async function handleConsoleConfigRequest(
   action: 'inspect' | 'save',
   args: readonly unknown[],
   host: Pick<DesktopHost, 'manager' | 'configs'>,
+  sectionLifetime?: (owner: OwnerRef) => AbortSignal | null,
 ): Promise<Result<ConfigInspection | ConfigSave>> {
   if (!isTrustedPetSource(source)) return fail('permission-denied');
   if (args.length !== 1) return fail('invalid-input');
@@ -38,15 +45,20 @@ export async function handleConsoleConfigRequest(
     if (plugin.state === 'rejected') return fail('not-ready');
     const ownerSignal = host.manager.ownerSignal(owner);
     if (!ownerSignal || ownerSignal.aborted) return fail('stale-owner');
+    const surfaceSignal = sectionLifetime?.(owner);
+    if (sectionLifetime && !surfaceSignal) return fail('permission-denied');
+    const signals = [ownerSignal];
+    const runtimeSignal = host.manager.signal(owner);
+    if (runtimeSignal && !runtimeSignal.aborted) signals.push(runtimeSignal);
+    if (surfaceSignal) signals.push(surfaceSignal);
+    const signal = AbortSignal.any(signals);
     if (action === 'inspect') {
       const result = await host.configs.inspect(identity);
-      return ownerSignal.aborted ? fail('stale-owner') : result;
+      return ownerSignal.aborted ||
+        (sectionLifetime && (signal.aborted || sectionLifetime(owner) !== surfaceSignal))
+        ? fail('stale-owner')
+        : result;
     }
-    const runtimeSignal = host.manager.signal(owner);
-    const signal =
-      runtimeSignal && !runtimeSignal.aborted
-        ? AbortSignal.any([ownerSignal, runtimeSignal])
-        : ownerSignal;
     return await host.configs.save(
       identity,
       request['data'],

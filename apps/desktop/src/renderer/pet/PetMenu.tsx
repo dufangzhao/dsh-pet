@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 
 import { PET_COPY } from './copy.js';
+import type { PetPluginShortcut } from './PetPluginSettings.js';
 
 export interface PetMenuProps {
   name: string | null;
@@ -9,7 +10,7 @@ export interface PetMenuProps {
   chatOpen?: boolean;
   chatDisabled?: boolean;
   onChat?(): void;
-  onQQSetup?(): void;
+  pluginShortcuts?: readonly PetPluginShortcut[];
   /** 本机呈现的明暗；undefined 表示这条通道不可用。 */
   appearance?: 'light' | 'dark';
   onToggleAppearance?(): void;
@@ -129,7 +130,7 @@ export function PetMenu({
   chatOpen,
   chatDisabled = false,
   onChat,
-  onQQSetup,
+  pluginShortcuts = [],
   appearance,
   onToggleAppearance,
   soundEnabled,
@@ -271,11 +272,11 @@ export function PetMenu({
           <MenuIcon name={soundEnabled === false ? 'sound-off' : 'sound'} />
         </button>
       </div>
-      {onQQSetup ? (
-        <button type="button" className="pet-menu__button" onClick={onQQSetup}>
-          QQ 接入向导
+      {pluginShortcuts.map(({ id, label, menuLabel, open }) => (
+        <button type="button" key={id} className="pet-menu__button" onClick={open}>
+          {menuLabel ?? label}
         </button>
-      ) : null}
+      ))}
       <div className="pet-menu__more" id={moreId} hidden={!moreOpen}>
         {canStop && onStop !== undefined ? (
           <button

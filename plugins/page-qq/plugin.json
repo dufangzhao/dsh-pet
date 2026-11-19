@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "pet.page-qq",
+  "version": "0.1.0",
+  "displayName": { "zh-CN": "QQ 接入设置", "en": "QQ settings" },
+  "description": { "zh-CN": "在设置页和对话气泡中配置 QQ 接入。" },
+  "license": "MIT",
+  "host": "^1.0.0",
+  "platforms": ["linux-x64", "win32-x64"],
+  "entries": { "runtime": "dist/index.mjs" },
+  "contributes": [
+    {
+      "id": "setup",
+      "kind": "settings",
+      "section": "qq",
+      "title": { "zh-CN": "QQ 接入", "en": "QQ connection" },
+      "bubble": true
+    }
+  ]
+}

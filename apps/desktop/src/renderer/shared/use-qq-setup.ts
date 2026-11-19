@@ -16,91 +16,118 @@ export const QQ_CLIENT_LABELS = {
 
 export const QQ_CLIENT_CHOICES = Object.keys(QQ_CLIENT_LABELS) as QQClientChoice[];
 
-export function useQQSetup() {
-  const bridge = typeof window === 'undefined' ? undefined : window.petQQSetup;
+interface SetupSession {
+  bridge: QQSetupBridge;
+  key: string | null | undefined;
+  latest: QQSetupState | null;
+  readNumber: number;
+  writing: boolean;
+}
+
+export function useQQSetup(contributionKey?: string | null) {
+  const bridge =
+    typeof window === 'undefined' || contributionKey === null ? undefined : window.petQQSetup;
+  const sessionRef = useRef<SetupSession | null>(null);
   const [state, setState] = useState<QQSetupState | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const writing = useRef(false);
-  const latest = useRef<QQSetupState | null>(null);
-  const readNumber = useRef(0);
-  const mounted = useRef(false);
 
-  const refresh = useCallback(async (): Promise<QQSetupState | null> => {
-    if (!bridge) return null;
-    const id = ++readNumber.current;
+  const refresh = useCallback(async (session: SetupSession): Promise<QQSetupState | null> => {
+    const id = ++session.readNumber;
     try {
-      const result = await bridge.getState();
-      if (!mounted.current) return null;
+      const result = await session.bridge.getState();
+      if (sessionRef.current !== session) return null;
       if (!result.ok) {
-        if (id === readNumber.current) setReadError(errorMessage(result.error));
+        if (id === session.readNumber) setReadError(errorMessage(result.error));
         return null;
       }
-      if (id === readNumber.current) setReadError(null);
-      if (!latest.current || result.value.revision >= latest.current.revision) {
-        latest.current = result.value;
+      if (id === session.readNumber) setReadError(null);
+      if (
+        !session.latest ||
+        result.value.revision > session.latest.revision ||
+        (result.value.revision === session.latest.revision && id === session.readNumber)
+      ) {
+        session.latest = result.value;
         setState(result.value);
       }
-      return latest.current;
+      return session.latest;
     } catch {
-      if (mounted.current && id === readNumber.current) setReadError('无法读取本机 QQ 接入进度。');
+      if (sessionRef.current === session && id === session.readNumber) {
+        setReadError('无法读取本机 QQ 接入进度。');
+      }
       return null;
     }
-  }, [bridge]);
+  }, []);
 
   useEffect(() => {
-    mounted.current = true;
-    const off = bridge?.onChanged(() => void refresh());
-    void refresh();
-    return () => {
-      mounted.current = false;
-      off?.();
+    setState(null);
+    setReadError(null);
+    setActionError(null);
+    setBusy(false);
+    if (!bridge) return;
+    const session: SetupSession = {
+      bridge,
+      key: contributionKey,
+      latest: null,
+      readNumber: 0,
+      writing: false,
     };
-  }, [bridge, refresh]);
+    sessionRef.current = session;
+    const off = bridge.onChanged(() => void refresh(session));
+    void refresh(session);
+    return () => {
+      sessionRef.current = null;
+      off();
+    };
+  }, [bridge, contributionKey, refresh]);
+
+  const session = sessionRef.current;
+  const current = session?.bridge === bridge && session?.key === contributionKey ? session : null;
 
   async function run(action: (api: QQSetupBridge) => Promise<Result<null>>, failure?: string) {
-    if (!bridge || writing.current) return null;
-    writing.current = true;
+    if (!current || sessionRef.current !== current || current.writing) return null;
+    current.writing = true;
     setBusy(true);
     setActionError(null);
     try {
-      const result = await action(bridge);
-      if (!mounted.current) return null;
+      const result = await action(current.bridge);
+      if (sessionRef.current !== current) return null;
       if (!result.ok) {
         const detail = errorMessage(result.error);
         setActionError(failure ? `${failure} ${detail}` : detail);
       }
-      const actual = await refresh();
+      const actual = await refresh(current);
       return result.ok ? actual : null;
     } catch {
-      if (mounted.current) {
+      if (sessionRef.current === current) {
         const detail = '操作结果无法确认，请核对本机配置。';
         setActionError(failure ? `${failure} ${detail}` : detail);
-        await refresh();
+        await refresh(current);
       }
       return null;
     } finally {
-      writing.current = false;
-      if (mounted.current) setBusy(false);
+      current.writing = false;
+      if (sessionRef.current === current) setBusy(false);
     }
   }
 
   function progress(selection: QQClientChoice | null, deferred = false) {
-    if (!state) return Promise.resolve(null);
+    if (!current || !state) return Promise.resolve(null);
     return run((api) =>
       api.updateProgress({ selection, deferred, expectedRevision: state.progressRevision }),
     );
   }
   return {
     available: !!bridge,
-    state,
-    busy,
-    error: readError ?? actionError,
-    readError,
+    state: current ? state : null,
+    busy: !!current && busy,
+    error: current ? (readError ?? actionError) : null,
+    readError: current ? readError : null,
     refresh: () => {
+      if (!current || sessionRef.current !== current) return Promise.resolve(null);
       setActionError(null);
-      return refresh();
+      return refresh(current);
     },
     run,
     progress,

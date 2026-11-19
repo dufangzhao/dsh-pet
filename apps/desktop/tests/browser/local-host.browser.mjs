@@ -25,8 +25,13 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { installQQSettings, qqSettingsNav } from './qq-settings.fixture.mjs';
+
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-const dist = path.join(root, 'apps/desktop/dist/renderer/console');
+const dist = path.join(
+  process.env.TC_RENDERER_DIST ?? path.join(root, 'apps/desktop/dist/renderer'),
+  'console',
+);
 
 const executablePath =
   process.env.TC_BROWSER ??
@@ -468,10 +473,9 @@ await page.addInitScript(() => {
   };
 });
 
+await installQQSettings(page);
 await page.goto(`${origin}/`);
-// 本机宿主并进了 QQ 页：先点 nav-qq，再断言原来那套选择器。
-await page.waitForSelector('[data-testid="nav-qq"]', { timeout: 15_000 });
-await page.click('[data-testid="nav-qq"]');
+await qqSettingsNav(page).click({ timeout: 15_000 });
 await page.waitForSelector('[data-testid="local-host-card"]', { timeout: 15_000 });
 
 try {

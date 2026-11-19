@@ -58,6 +58,7 @@ async function launch() {
     if (process.env[name] !== undefined) env[name] = process.env[name];
   }
   const app = await _electron.launch({
+    chromiumSandbox: true,
     executablePath: packagedExecutable ?? require('electron'),
     args: packagedExecutable
       ? [`--user-data-dir=${path.join(root, '.cache', `pet-demo-acceptance-windows-${id}`)}`, '--show-settings']
@@ -72,13 +73,11 @@ async function launch() {
   await page.waitForFunction(() => !!window.petLocalHost);
   return app;
 }
-// 本机接入不是独立页：它是 QQ 页里的第二张 Card，必须先真的点进 QQ 页。
-// 页标题是 h2.page__title；h1 是标题栏品牌名，不能拿来判页。
 async function openQqPage() {
-  const button = page.getByTestId('nav-qq');
+  const button = page.getByRole('navigation').getByRole('button', { name: 'QQ 接入', exact: true });
   await button.click();
   await expect(button).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.page__title')).toHaveText('QQ');
+  await expect(page.getByRole('heading', { name: 'QQ 接入', level: 2, exact: true })).toBeVisible();
   await expect(page.getByTestId('local-host-section')).toBeVisible();
 }
 async function noSecrets(folder) {

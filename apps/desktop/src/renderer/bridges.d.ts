@@ -3,6 +3,7 @@ import type {
   DesktopCompanionBridge,
   DesktopLocalHostBridge,
   QQSetupBridge,
+  PluginSettingsBridge,
   DesktopPresentationBridge,
   ConsoleBridge,
   DemoBridge,
@@ -20,6 +21,7 @@ declare global {
     /** 独立本地宿主的管理面；缺失表示这台机器没有本地宿主桥。 */
     readonly petLocalHost?: DesktopLocalHostBridge;
     readonly petQQSetup?: QQSetupBridge;
+    readonly petPluginSettings?: PluginSettingsBridge;
     readonly petDemo?: DemoBridge;
     readonly petSettings?: SettingsLauncher;
     /**

@@ -31,7 +31,7 @@
  * 隐藏窗口不回报，旧的计时也不能替新的一次记事件。
  */
 import { PET_PREFERENCE_DEFAULTS, type PetBounds, type PetSnapshot } from '@pet/contracts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { PetAvatar } from './PetAvatar.js';
 import { PetBubble } from './PetBubble.js';
@@ -62,8 +62,13 @@ import { classifyGesture, type PetGesture } from './pet-gesture.js';
 import { readBridge, usePetBridge } from './use-pet-bridge.js';
 import { newCommandId } from '../shared/commands.js';
 import { useCompanion } from '../shared/use-companion.js';
-import { QQSetupSteps } from '../shared/qq-setup-steps.js';
 import { useQQSetup } from '../shared/use-qq-setup.js';
+import { pluginSectionKey, usePluginSettings } from '../shared/use-plugin-settings.js';
+import {
+  PetPluginSettings,
+  type PetPluginPanel,
+  type PetPluginShortcut,
+} from './PetPluginSettings.js';
 import { useLocalPresentation } from '../shared/use-local-presentation.js';
 import {
   clipBubbleText,
@@ -367,11 +372,26 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const presentation = useLocalPresentation();
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const qq = useQQSetup();
-  // null follows the first invitation. Opening or closing the guide is local to this window.
-  const [qqOpen, setQQOpen] = useState<boolean | null>(null);
-  const qqVisible = !menuOpen && (qqOpen ?? (!chatOpen && qq.state?.autoPrompt === true));
-  const qqRef = useRef<HTMLElement>(null);
+  const { bridge: pluginBridge, sections: pluginSections } = usePluginSettings();
+  const qqSection = pluginSections?.find(
+    (section) => section.bubble && section.view === 'qq-setup',
+  );
+  const qqKey = qqSection ? pluginSectionKey(qqSection) : null;
+  const qq = useQQSetup(qqKey);
+  const schemaSections =
+    pluginSections?.filter((section) => section.bubble && section.view === 'schema') ?? [];
+  // A null selection follows the first QQ invitation. An explicit close stays local to this window.
+  const [pluginPanel, setPluginPanel] = useState<PetPluginPanel | false | null>(null);
+  const requestedPanel = pluginPanel ?? (!chatOpen && qq.state?.autoPrompt === true ? qqKey : null);
+  const panelAvailable =
+    requestedPanel === 'list'
+      ? schemaSections.length > 0
+      : requestedPanel === qqKey
+        ? qqKey !== null && qq.available
+        : schemaSections.some((section) => pluginSectionKey(section) === requestedPanel);
+  const visiblePluginPanel = !menuOpen && panelAvailable ? requestedPanel || null : null;
+  const pluginRef = useRef<HTMLElement>(null);
+  const pluginFocusPending = useRef(false);
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
   const hoverExitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -468,8 +488,8 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     });
     const bubble = popoverHitShape(bubbleRef.current);
     if (bubble) shapes.push(bubble);
-    const guide = popoverHitShape(qqRef.current);
-    if (guide) shapes.push(guide);
+    const pluginPanel = popoverHitShape(pluginRef.current);
+    if (pluginPanel) shapes.push(pluginPanel);
     return shapes;
   }, [figure]);
 
@@ -607,7 +627,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
    */
   const geometry =
     geometryKey(figure, size) +
-    `:${composing}:${chatPresence.present}:${toolsVisible}:${menuOpen}:${qqVisible}:${bubbleText ?? ''}` +
+    `:${composing}:${chatPresence.present}:${toolsVisible}:${menuOpen}:${visiblePluginPanel ?? ''}:${bubbleText ?? ''}` +
     // 连接状态与待确认条目也会改变面板高度：它们变了必须重算命中区。
     `:${serviceState?.phase ?? 'none'}:${serviceState?.pending.length ?? 0}:` +
     (serviceState?.snapshot?.tasks.map((task) => task.id + ':' + task.status).join(',') ?? '');
@@ -752,7 +772,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       const active = typeof document === 'undefined' ? null : document.activeElement;
       setChatOpen(false);
       setMenuOpen(false);
-      setQQOpen(false);
+      setPluginPanel(false);
       setFocused(false);
       setHovered(false);
       (active as HTMLElement | null)?.blur?.();
@@ -823,32 +843,50 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   };
 
   const openChat = (): void => {
-    setQQOpen(false);
+    setPluginPanel(false);
     setMenuOpen(false);
     setChatOpen(true);
   };
   const restoreAvatarFocus = (): void => {
     avatarRef.current?.focus();
   };
-  const qqEntry =
-    qq.available && (qq.state?.installed || qq.readError)
-      ? {
-          onQQSetup: () => {
-            setMenuOpen(false);
-            setQQOpen(true);
-            requestAnimationFrame(() => {
-              const guide = qqRef.current;
-              if (guide && !guide.contains(document.activeElement)) guide.focus();
-            });
-          },
-        }
-      : {};
-  const closeQQSetup = (): void => {
-    setQQOpen(false);
-    if (chatOpen)
-      requestAnimationFrame(() => composerRef.current?.querySelector('textarea')?.focus());
-    else restoreAvatarFocus();
+  const openPluginPanel = (panel: PetPluginPanel): void => {
+    pluginFocusPending.current = true;
+    setMenuOpen(false);
+    setPluginPanel(panel);
   };
+  const restorePluginFocus = useCallback((): void => {
+    if (chatOpen) composerRef.current?.querySelector('textarea')?.focus();
+    else avatarRef.current?.focus();
+  }, [chatOpen]);
+  const closePluginPanel = (): void => {
+    pluginFocusPending.current = true;
+    setPluginPanel(false);
+  };
+  useLayoutEffect(() => {
+    if (!pluginFocusPending.current) return;
+    pluginFocusPending.current = false;
+    // Move focus as soon as the surfaces update, before the next keyboard action.
+    if (visiblePluginPanel === null) restorePluginFocus();
+    else if (!pluginRef.current?.contains(document.activeElement)) pluginRef.current?.focus();
+  }, [visiblePluginPanel, restorePluginFocus]);
+  useEffect(() => {
+    if (!pluginPanel || panelAvailable) return;
+    setPluginPanel(false);
+    if (!menuOpen && document.activeElement === document.body) restorePluginFocus();
+  }, [pluginPanel, panelAvailable, menuOpen, restorePluginFocus]);
+  const pluginShortcuts: PetPluginShortcut[] = [];
+  if (qqKey !== null && qq.available) {
+    pluginShortcuts.push({
+      id: 'qq',
+      label: '配置 QQ 接入',
+      menuLabel: 'QQ 接入向导',
+      open: () => openPluginPanel(qqKey),
+    });
+  }
+  if (schemaSections.length > 0) {
+    pluginShortcuts.push({ id: 'plugins', label: '插件设置', open: () => openPluginPanel('list') });
+  }
   const closeChat = (): void => {
     setChatOpen(false);
     restoreAvatarFocus();
@@ -1002,26 +1040,21 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
         ) : null}
       </div>
       <div className="pet-root__content" id="pet-chat-surface">
-        {qqVisible ? (
-          <div className="pet-dialog-wrap">
-            <section
-              ref={qqRef}
-              className="pet-popover pet-qq-guide"
-              aria-label="QQ 接入向导"
-              tabIndex={-1}
-              data-pet-surface
-              onClickCapture={() => setQQOpen(true)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.stopPropagation();
-                  closeQQSetup();
-                }
-              }}
-            >
-              <QQSetupSteps setup={qq} onDismiss={closeQQSetup} />
-            </section>
-          </div>
-        ) : bubbleAllowed && bubbleText !== null ? (
+        <PetPluginSettings
+          panel={visiblePluginPanel}
+          sections={schemaSections}
+          bridge={pluginBridge ?? null}
+          qq={qq}
+          qqKey={qqKey}
+          register={pluginRef}
+          onOpen={openPluginPanel}
+          onInteract={() => {
+            if (pluginPanel === null && visiblePluginPanel !== null)
+              setPluginPanel(visiblePluginPanel);
+          }}
+          onClose={closePluginPanel}
+        />
+        {visiblePluginPanel === null && bubbleAllowed && bubbleText !== null ? (
           <PetBubble
             key={bubbleKind + ':' + bubbleText}
             state={bubbleKind === 'error' ? 'error' : state}
@@ -1044,7 +1077,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
           <div
             className="pet-root__compose"
             ref={composerRef}
-            hidden={qqVisible}
+            hidden={visiblePluginPanel !== null}
             data-closing={chatPresence.closing}
             inert={chatPresence.closing}
             aria-hidden={chatPresence.closing}
@@ -1056,7 +1089,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
               blockedReason={blockedReason}
               onSend={send}
               onClose={closeChat}
-              {...qqEntry}
+              pluginShortcuts={pluginShortcuts}
             />
           </div>
         ) : null}
@@ -1069,7 +1102,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             connectionLabel={connection?.label ?? null}
             chatOpen={chatOpen}
             chatDisabled={!companion.available}
-            {...qqEntry}
+            pluginShortcuts={pluginShortcuts}
             onChat={() => {
               openChat();
               setMenuOpen(false);

@@ -7,7 +7,9 @@ import {
   CordisRuntimeDriver,
 } from '@pet/host-kernel';
 import type { PluginManifest } from '@pet/contracts';
+import settingsManifest from '../../../../plugins/ui-settings/plugin.json' with { type: 'json' };
 import { handleConsoleConfigRequest } from './console-config-request.js';
+import { handlePluginSettingsRequest } from './plugin-settings-request.js';
 const source = {
   senderId: 7,
   expectedId: 7,
@@ -16,7 +18,8 @@ const source = {
   expectedUrl: 'file:///console/index.html',
 };
 const id = { pluginId: 'test.settings', instanceId: 'default' };
-function setup() {
+const surfaceId = { pluginId: settingsManifest.id, instanceId: 'default' };
+function setup(bubble?: boolean) {
   const manifest: PluginManifest = {
     schemaVersion: 1,
     id: id.pluginId,
@@ -27,6 +30,15 @@ function setup() {
     host: '^1.0.0',
     platforms: ['win32-x64'],
     entries: { runtime: 'index.js' },
+    contributes: [
+      {
+        kind: 'settings',
+        id: 'options',
+        section: 'options',
+        title: { en: 'Options' },
+        ...(bubble ? { bubble } : {}),
+      },
+    ],
     permissions: [{ kind: 'credentials', keys: ['service-key'] }],
     config: {
       version: 1,
@@ -42,19 +54,166 @@ function setup() {
     },
   };
   const manager = new PluginManager({
-    driver: new CordisRuntimeDriver(async () => ({ activate() {} })),
+    driver: new CordisRuntimeDriver(async ({ manifest }) => ({
+      activate(ctx) {
+        for (const item of manifest.contributes ?? []) ctx.contribute(item.id);
+      },
+    })),
+    trust: async () => true,
+    readiness: async () => null,
     hostApiVersion: '1.0.0',
     platform: 'win32-x64',
   });
   expect(
     manager.install(manifest, { origin: 'user', directory: path.resolve('settings-fixture') }).ok,
   ).toBe(true);
+  expect(
+    manager.install(settingsManifest, {
+      origin: 'builtin',
+      directory: path.resolve('plugins/ui-settings'),
+    }).ok,
+  ).toBe(true);
   const store = new MemoryConfigStore(),
     configs = new ConfigService(store);
   configs.register(id, manifest);
   const owner = manager.get(id)!.owner;
-  return { host: { manager, configs }, owner, store };
+  return { host: { manager, configs, getPackage: () => null }, owner, store };
 }
+const consoleSource = { ...source, role: 'console' } as const;
+const petSource = {
+  ...source,
+  role: 'pet',
+  frameUrl: 'file:///pet/index.html',
+  expectedUrl: 'file:///pet/index.html',
+} as const;
+
+it('publishes enabled plugin settings, shares revisions across windows and retires the form on disable', async () => {
+  const { host } = setup(true);
+  const sections = () => handlePluginSettingsRequest(petSource, 'listSections', [], host);
+  try {
+    expect(await sections()).toEqual({ ok: true, value: [] });
+    expect((await host.manager.enable(id)).ok).toBe(true);
+    expect(await sections()).toEqual({ ok: true, value: [] });
+    expect((await host.manager.enable(surfaceId)).ok).toBe(true);
+    const owner = host.manager.get(id)!.owner;
+    expect(await sections()).toEqual({
+      ok: true,
+      value: [
+        {
+          owner,
+          id: 'options',
+          section: 'options',
+          title: 'Options',
+          view: 'schema',
+          bubble: true,
+        },
+      ],
+    });
+    const initial = { owner, expectedRevision: 0, data: { name: 'from pet' } };
+    expect(
+      await handlePluginSettingsRequest(petSource, 'saveConfig', [initial], host),
+    ).toMatchObject({ ok: true, value: { snapshot: { revision: 1 } } });
+    expect(
+      await handlePluginSettingsRequest(consoleSource, 'inspectConfig', [owner], host),
+    ).toMatchObject({ ok: true, value: { snapshot: { revision: 1, data: initial.data } } });
+    const updated = { ...initial, expectedRevision: 1, data: { name: 'from settings' } };
+    expect(
+      await handlePluginSettingsRequest(consoleSource, 'saveConfig', [updated], host),
+    ).toMatchObject({ ok: true, value: { snapshot: { revision: 2 } } });
+    expect(
+      await handlePluginSettingsRequest(petSource, 'saveConfig', [initial], host),
+    ).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    const latest = { ok: true, value: { snapshot: { revision: 2, data: updated.data } } };
+    expect(
+      await handlePluginSettingsRequest(petSource, 'inspectConfig', [owner], host),
+    ).toMatchObject(latest);
+    await host.manager.disable(id);
+    expect(await sections()).toEqual({ ok: true, value: [] });
+    expect(
+      (
+        await handlePluginSettingsRequest(
+          petSource,
+          'saveConfig',
+          [{ ...initial, expectedRevision: 2 }],
+          host,
+        )
+      ).ok,
+    ).toBe(false);
+    await host.manager.enable(id);
+    expect(
+      await handlePluginSettingsRequest(consoleSource, 'inspectConfig', [owner], host),
+    ).toMatchObject({ ok: false, error: { code: 'stale-owner' } });
+    expect(
+      await handlePluginSettingsRequest(
+        petSource,
+        'inspectConfig',
+        [host.manager.get(id)!.owner],
+        host,
+      ),
+    ).toMatchObject(latest);
+  } finally {
+    await host.manager.shutdown();
+  }
+});
+
+it('withdraws both windows and cancels a pending write when the settings UI stops', async () => {
+  const { host, store } = setup(true);
+  try {
+    await host.manager.enable(surfaceId);
+    await host.manager.enable(id);
+    const owner = host.manager.get(id)!.owner;
+    vi.spyOn(store, 'read').mockImplementationOnce(async () => {
+      expect((await host.manager.disable(surfaceId)).ok).toBe(true);
+      return null;
+    });
+    const save = await handlePluginSettingsRequest(
+      petSource,
+      'saveConfig',
+      [{ owner, expectedRevision: 0, data: { name: 'draft' } }],
+      host,
+    );
+    expect(save).toMatchObject({ ok: false, error: { code: 'cancelled' } });
+    expect(await store.read(id)).toBeNull();
+    for (const window of [consoleSource, petSource]) {
+      expect(await handlePluginSettingsRequest(window, 'listSections', [], host)).toEqual({
+        ok: true,
+        value: [],
+      });
+    }
+    expect(host.manager.isLive(owner)).toBe(true);
+    expect((await host.manager.enable(surfaceId)).ok).toBe(true);
+    expect(
+      await handlePluginSettingsRequest(petSource, 'inspectConfig', [owner], host),
+    ).toMatchObject({ ok: true, value: { snapshot: null } });
+  } finally {
+    await host.manager.shutdown();
+  }
+});
+
+it('keeps a settings-only contribution out of the pet configuration bridge', async () => {
+  const { host } = setup();
+  try {
+    await host.manager.enable(surfaceId);
+    await host.manager.enable(id);
+    const owner = host.manager.get(id)!.owner;
+    expect(
+      await handlePluginSettingsRequest(consoleSource, 'listSections', [], host),
+    ).toMatchObject({ ok: true, value: [{ owner, bubble: false }] });
+    expect(await handlePluginSettingsRequest(petSource, 'listSections', [], host)).toEqual({
+      ok: true,
+      value: [],
+    });
+    expect(
+      await handlePluginSettingsRequest(petSource, 'inspectConfig', [owner], host),
+    ).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
+    expect(
+      (await handlePluginSettingsRequest(consoleSource, 'inspectConfig', [owner], host)).ok,
+    ).toBe(true);
+  } finally {
+    await host.manager.shutdown();
+  }
+});
+
 it('uses the current disabled owner for pure inspection and a single Result on first save', async () => {
   const { host, owner, store } = setup();
   expect(host.manager.isLive(owner)).toBe(false);

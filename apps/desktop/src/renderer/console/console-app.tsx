@@ -6,7 +6,7 @@
  * 切页只清掉一次性回执，不碰任何页面自己的草稿。
  */
 import type { ConsolePlugin, ConsolePluginAction, ConsoleSecurityChange } from '@pet/contracts';
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useState, type JSX } from 'react';
 
 import { Dialog, Toast, useToastStore } from '@pet/ui-kit';
 
@@ -32,10 +32,15 @@ import { ModelPage } from './pages/model.js';
 import { PermissionsPage } from './pages/permissions.js';
 import { PersonaPage } from './pages/persona.js';
 import { PetPage } from './pages/pet.js';
-import { QQHostEntry } from './local-host/qq-host-entry.js';
-import { PluginConfigPanel } from './pages/plugin-config.js';
+import { PluginConfigPanel, PluginConfigSections } from './pages/plugin-config.js';
 import { PluginsPage } from './pages/plugins.js';
-import { QQPage } from './pages/qq.js';
+import { QQSettingsPage } from './pages/qq.js';
+import {
+  pluginOwnerKey,
+  pluginSectionKey,
+  usePluginSettings,
+  type PluginSectionKey,
+} from '../shared/use-plugin-settings.js';
 import { StartPage } from './pages/start.js';
 import { AsrPage } from './pages/voice-settings.js';
 import { TtsPage } from './pages/tts-settings.js';
@@ -89,23 +94,34 @@ const RECOVERY_TITLES: Readonly<Record<string, string>> = {
 };
 
 const RECOVERY_SUMMARY: Readonly<Record<string, string>> = {
-  plugins: '配置 QQ 接入，管理插件安装和启停。',
+  plugins: '管理插件的安装和启停。',
   permissions: '信任确认、请求审批与本机数据的去向。',
   about: '版本与许可。',
 };
 
 const RECOVERY_VIEWS = ['plugins', 'permissions', 'about'] as const;
 type RecoveryView = (typeof RECOVERY_VIEWS)[number];
-type Selection = ConsoleView | RecoveryView;
+type CoreView = ConsoleView | RecoveryView;
+type Selection = CoreView | PluginSectionKey | 'qq';
 
 export function ConsoleApp(): JSX.Element {
+  const { bridge: settingsBridge, sections } = usePluginSettings();
   const [view, setView] = useState<Selection>('start');
+  const selectedSection = sections?.find((section) =>
+    view === 'qq' ? section.view === 'qq-setup' : pluginSectionKey(section) === view,
+  );
+  const sectionKey = selectedSection ? pluginSectionKey(selectedSection) : null;
+  const coreView = isCoreView(view) ? view : 'plugins';
+  useEffect(() => {
+    if (isCoreView(view) || sections === null) return;
+    const next = sectionKey ?? 'plugins';
+    if (next !== view) setView((current) => (current === view ? next : current));
+  }, [view, sections, sectionKey]);
   const [configuring, setConfiguring] = useState<ConsolePlugin | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     plugin: ConsolePlugin;
     action: 'disable' | 'uninstall';
   } | null>(null);
-  const dirtyRef = useRef(false);
   const toasts = useToastStore();
   const companion = useCompanion();
   // 语音 owner 挂在外壳上：换页不打断录音，页面只拿视图。
@@ -131,23 +147,19 @@ export function ConsoleApp(): JSX.Element {
       // 换页只清掉一次性回执；各页的草稿留在它们自己那里。
       companion.clearNotice();
       setConfiguring(null);
-      setView(isSelection(next) ? next : 'start');
+      const section = sections?.find((item) => pluginSectionKey(item) === next);
+      setView(section ? pluginSectionKey(section) : isCoreView(next) ? next : 'start');
     },
-    [companion],
+    [companion, sections],
   );
 
   useEffect(
     () =>
       window.petSettings?.onNavigate((request) => {
-        if (request.view === 'plugins') {
-          setConfiguring(null);
-          setView('plugins');
-        } else if (request.view === 'about') setView('about');
-        else {
-          // 旧深链（voice、local-host）在这里落到现在真正存在的页，不留死页。
-          const next = resolveConsoleView(request.view);
-          if (next !== null) setView(next);
-        }
+        const next = isCoreView(request.view) ? request.view : resolveConsoleView(request.view);
+        if (next === null) return;
+        setConfiguring(null);
+        setView(next);
       }),
     [],
   );
@@ -190,7 +202,14 @@ export function ConsoleApp(): JSX.Element {
   };
 
   const pendingApprovals = securityState.security?.pending.length ?? 0;
-  const items = [...consoleNavItems(), ...RECOVERY_ITEMS];
+  const items = [...consoleNavItems(sections ?? []), ...RECOVERY_ITEMS];
+  const summary = selectedSection
+    ? selectedSection.view === 'qq-setup'
+      ? '服务里的 QQ 通道，以及这台机器上接入的 QQ 客户端。'
+      : undefined
+    : isRecovery(coreView)
+      ? RECOVERY_SUMMARY[coreView]
+      : CONSOLE_VIEW_SUMMARY[coreView];
   const connection = companion.state === null ? null : connectionView(companion.state);
   const notice =
     pendingApprovals === 0 ? undefined : (
@@ -201,17 +220,17 @@ export function ConsoleApp(): JSX.Element {
     <>
       <SettingsShell
         items={items}
-        selected={view}
+        selected={sectionKey ?? coreView}
         onSelect={select}
         brand={COPY.appName}
         title={
           configuring?.name ??
-          (isRecovery(view) ? (RECOVERY_TITLES[view] ?? COPY.appName) : viewTitle(view))
+          selectedSection?.title ??
+          (isRecovery(coreView)
+            ? (RECOVERY_TITLES[coreView] ?? COPY.appName)
+            : consoleViewLabel(coreView))
         }
-        summary={
-          (isRecovery(view) ? RECOVERY_SUMMARY[view] : (CONSOLE_VIEW_SUMMARY[view] ?? '')) ||
-          undefined
-        }
+        summary={summary || undefined}
         notice={notice}
         footer={
           <div className="pb-run">
@@ -249,6 +268,11 @@ export function ConsoleApp(): JSX.Element {
             {presentationError}
           </p>
         ) : null}
+        <PluginConfigSections
+          sections={sections}
+          selected={configuring === null ? sectionKey : null}
+          bridge={settingsBridge ?? null}
+        />
         {renderBody()}
       </SettingsShell>
 
@@ -284,21 +308,23 @@ export function ConsoleApp(): JSX.Element {
     </>
   );
 
-  function renderBody(): JSX.Element {
+  function renderBody(): JSX.Element | null {
     if (configuring !== null) {
       return (
         <PluginConfigPanel
-          key={ownerKeyOf(configuring)}
+          key={pluginOwnerKey(configuring.owner)}
           owner={configuring.owner}
           backLabel={COPY.backToRecovery}
           onBack={() => setConfiguring(null)}
-          onDirtyChange={(dirty) => {
-            dirtyRef.current = dirty;
-          }}
         />
       );
     }
-    switch (view) {
+    if (selectedSection) {
+      return selectedSection.view === 'qq-setup' ? (
+        <QQSettingsPage key={sectionKey} companion={companion} />
+      ) : null;
+    }
+    switch (coreView) {
       case 'start':
         return (
           <StartPage
@@ -325,8 +351,6 @@ export function ConsoleApp(): JSX.Element {
         return <PetPage companion={companion} presentation={presentation} notify={notify} />;
       case 'model':
         return <ModelPage companion={companion} />;
-      case 'qq':
-        return <QQPage companion={companion} />;
       case 'asr':
         return (
           <AsrPage
@@ -367,16 +391,13 @@ export function ConsoleApp(): JSX.Element {
         return <AboutPage {...shared} />;
       default:
         return (
-          <>
-            <QQHostEntry onOpenDetails={() => select('qq')} />
-            <PluginsPage
-              {...shared}
-              onOpenConfig={setConfiguring}
-              onOpenPermissions={() => setView('permissions')}
-              pending={pluginActions.pending}
-              onAction={requestPluginAction}
-            />
-          </>
+          <PluginsPage
+            {...shared}
+            onOpenConfig={setConfiguring}
+            onOpenPermissions={() => setView('permissions')}
+            pending={pluginActions.pending}
+            onAction={requestPluginAction}
+          />
         );
     }
   }
@@ -386,14 +407,6 @@ function isRecovery(value: string): value is RecoveryView {
   return (RECOVERY_VIEWS as readonly string[]).includes(value);
 }
 
-function isSelection(value: string): value is Selection {
+function isCoreView(value: string): value is CoreView {
   return isConsoleView(value) || isRecovery(value);
-}
-
-function viewTitle(view: Selection): string {
-  return isConsoleView(view) ? consoleViewLabel(view) : COPY.appName;
-}
-
-function ownerKeyOf(plugin: ConsolePlugin): string {
-  return plugin.owner.pluginId + '/' + plugin.owner.instanceId;
 }

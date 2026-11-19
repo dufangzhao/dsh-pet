@@ -1,0 +1,111 @@
+/* The settings form uses the same controls as the console, in the pet palette and width. */
+.pet-plugin-settings {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: var(--pet-bubble-font, 13px);
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.pet-plugin-settings :is(.pet-plugin-settings__toolbar, .card__foot, .field-row, .config-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.pet-plugin-settings__toolbar {
+  justify-content: space-between;
+}
+
+.pet-plugin-settings
+  :is(
+    .pet-plugin-settings__list,
+    .plugin-config-section:not([hidden]),
+    .card__body,
+    .config-form,
+    .config-form__body,
+    .config-group__body,
+    .field
+  ) {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pet-plugin-settings__list {
+  padding: 0;
+  list-style: none;
+}
+
+.pet-plugin-settings :is(h2, .field__label, legend) {
+  font-weight: 600;
+}
+
+.pet-plugin-settings .card__title {
+  margin: 4px 0 6px;
+}
+
+.pet-plugin-settings :is(button, input:not([type='checkbox']), select) {
+  min-height: 30px;
+  border: 1px solid var(--pet-control-line);
+  border-radius: 8px;
+  background: var(--pet-popover-field);
+  color: inherit;
+  padding: 4px 8px;
+  font: inherit;
+}
+
+.pet-plugin-settings button:enabled {
+  cursor: pointer;
+}
+
+.pet-plugin-settings button:hover:enabled {
+  border-color: currentColor;
+}
+
+.pet-plugin-settings .btn--primary {
+  background: var(--pet-popover-button);
+  color: var(--pet-popover-on-button);
+  border-color: transparent;
+}
+
+.pet-plugin-settings :is(.pet-plugin-settings__list button, input:not([type='checkbox']), select) {
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+
+.pet-plugin-settings input {
+  user-select: text;
+  accent-color: var(--pet-popover-button);
+}
+
+.pet-plugin-settings :is(button, input, select):disabled {
+  opacity: 0.65;
+}
+
+.pet-plugin-settings :focus-visible {
+  outline: 2px solid var(--pet-popover-focus);
+  outline-offset: 1px;
+}
+
+.pet-plugin-settings :is(.row__desc, .config-count) {
+  color: var(--pet-popover-muted);
+}
+
+.pet-plugin-settings :is(.status--danger, .field__error) {
+  color: var(--pet-error);
+}
+
+.pet-plugin-settings .switch input {
+  margin-inline: 4px;
+}
+
+.pet-plugin-settings .config-group {
+  min-width: 0;
+  border-inline-start: 1px solid var(--pet-popover-line);
+  padding-inline-start: 8px;
+}

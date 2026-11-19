@@ -5,14 +5,32 @@
  * 这台机器上常驻、替本机 QQ 保持连接的那个进程。两者权威在不同地方，所以分成两张
  * Card，谁也不由谁推出谁。
  */
-import type { JSX } from 'react';
+import { useRef, type JSX } from 'react';
 
 import type { DesktopLocalHostBridge } from '@pet/contracts';
 
 import type { CompanionView } from '../../shared/use-companion.js';
 import { LocalHostSection } from '../local-host/local-host-section.js';
+import { QQHostEntry } from '../local-host/qq-host-entry.js';
 import { readLocalHostBridge } from '../local-host/read-bridge.js';
 import { QQStatusCard, qqOf } from './qq-status.js';
+
+export function QQSettingsPage({ companion }: { companion: CompanionView }): JSX.Element {
+  const details = useRef<HTMLElement>(null);
+  return (
+    <>
+      <QQHostEntry onOpenDetails={() => details.current?.focus()} />
+      <section
+        className="qq-settings-details"
+        tabIndex={-1}
+        aria-label="本机宿主与 Agent 设置"
+        ref={details}
+      >
+        <QQPage companion={companion} />
+      </section>
+    </>
+  );
+}
 
 export function QQPage({
   companion,

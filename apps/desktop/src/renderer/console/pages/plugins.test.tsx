@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { ConsolePlugin, ConsolePluginAction, ConsoleSnapshot } from '@pet/contracts';
-import { makeError } from '@pet/contracts';
+import { makeError, QQ_SETTINGS_PLUGIN_ID } from '@pet/contracts';
 
 import { PluginsPage } from './plugins.js';
 
@@ -289,6 +289,23 @@ describe('按功能模块分组', () => {
     expect(html).not.toContain('plugins-grid');
     expect(html).not.toContain('plugin-filter-');
     expect(html).toContain('data-testid="plugin-search"');
+  });
+
+  it.each([false, true])('QQ 接入设置归入 QQ 接入模块并提供开关：%s', (active) => {
+    const html = page([
+      plugin({
+        owner: { pluginId: QQ_SETTINGS_PLUGIN_ID, instanceId: 'default', generation: 1 },
+        name: 'QQ 接入设置',
+        state: active ? 'active' : 'disabled',
+        desiredActive: active,
+        origin: 'builtin',
+      }),
+    ]);
+    expect(html).toContain('data-testid="plugin-module-qq"');
+    expect(html).not.toContain('data-testid="plugin-module-other"');
+    const toggle = tagOf(html, 'plugin-toggle-' + QQ_SETTINGS_PLUGIN_ID);
+    expect(toggle).not.toContain('disabled');
+    expect(toggle.includes('checked')).toBe(active);
   });
 
   it('内部组成件默认折在组内，仍可启用/停用', () => {

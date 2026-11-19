@@ -21,6 +21,9 @@ import {
   DESKTOP_COMPANION_IPC,
   DESKTOP_LOCAL_HOST_IPC,
   QQ_SETUP_IPC,
+  QQ_SETTINGS_PLUGIN_ID,
+  SETTINGS_UI_PLUGIN_ID,
+  PLUGIN_SETTINGS_IPC,
   DESKTOP_VOICE_IPC,
   VOICE_CAPTURE_PLUGIN_ID,
   DESKTOP_PRESENTATION_IPC,
@@ -38,6 +41,7 @@ import {
 import { hasOneBotSource } from '../local-host/source-package.js';
 import { QQSetupController } from './qq-setup.js';
 import { handleQQSetupRequest } from './qq-setup-request.js';
+import { handlePluginSettingsRequest, pluginSettingsSurface } from './plugin-settings-request.js';
 import { DesktopHost } from './desktop-host.js';
 import { DesktopCompanionController } from './companion-client-controller.js';
 import { DesktopLocalHostController } from './local-host-controller.js';
@@ -224,6 +228,8 @@ if (!app.isPackaged) {
 }
 if (!app.requestSingleInstanceLock()) app.exit(0);
 const localRoles = [
+  SETTINGS_UI_PLUGIN_ID,
+  QQ_SETTINGS_PLUGIN_ID,
   DESKTOP_COMPANION_PLUGIN_ID,
   VOICE_CAPTURE_PLUGIN_ID,
   SPEECH_FEATURE_PLUGIN_ID,
@@ -278,8 +284,19 @@ const startup = app
       },
       adapters: mvpReadiness(path.resolve(here, '../../../../.cache/asr-models'), true),
       onChanged: () => {
+        broadcast(PLUGIN_SETTINGS_IPC.changed);
         refreshSpeech();
         void local?.refresh();
+      },
+      onConfigCommitted: (pluginId) => {
+        if (
+          host?.manager
+            .contributions()
+            .some(
+              (item) => item.owner.pluginId === pluginId && item.declaration.kind === 'settings',
+            )
+        )
+          broadcast(PLUGIN_SETTINGS_IPC.changed);
       },
       media: {
         input: (_reference, writer) => writer.cancel(),
@@ -411,6 +428,7 @@ const startup = app
     const activeLocal = local;
     const securityChanged = () => {
       broadcast(CONSOLE_IPC.securityChanged);
+      broadcast(PLUGIN_SETTINGS_IPC.changed);
       refreshSpeech();
       syncPet();
     };
@@ -435,6 +453,10 @@ const startup = app
         if (localRoles.includes(pluginId)) await ledger.record(pluginId, enabled);
       },
     );
+    for (const action of ['listSections', 'inspectConfig', 'saveConfig'] as const)
+      ipcMain.handle(PLUGIN_SETTINGS_IPC[action], (event, ...args: unknown[]) =>
+        handlePluginSettingsRequest(requestSource(event), action, args, activeHost),
+      );
     for (const action of [
       'getState',
       'updateProgress',
@@ -443,9 +465,13 @@ const startup = app
       'saveManagementUrl',
       'openManagement',
     ] as const)
-      ipcMain.handle(QQ_SETUP_IPC[action], (event, ...args: unknown[]) =>
-        handleQQSetupRequest(requestSource(event), action, args, qqSetup),
-      );
+      ipcMain.handle(QQ_SETUP_IPC[action], (event, ...args: unknown[]) => {
+        const source = requestSource(event);
+        const available = pluginSettingsSurface(activeHost, source.role)?.sections.some(
+          (section) => section.view === 'qq-setup',
+        );
+        return handleQQSetupRequest(source, action, args, available ? qqSetup : null);
+      });
     for (const [action, channel] of Object.entries(DESKTOP_LOCAL_HOST_IPC))
       if (action !== 'changed')
         ipcMain.handle(channel, (event, ...args: unknown[]) =>

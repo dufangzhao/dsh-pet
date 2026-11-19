@@ -8,6 +8,7 @@ import {
   DESKTOP_COMPANION_IPC,
   DESKTOP_LOCAL_HOST_IPC,
   QQ_SETUP_IPC,
+  PLUGIN_SETTINGS_IPC,
   DESKTOP_VOICE_IPC,
   DESKTOP_SPEECH_IPC,
   DESKTOP_PRESENTATION_IPC,
@@ -26,6 +27,7 @@ import {
   createDesktopCompanionBridge,
   createDesktopLocalHostBridge,
   createQQSetupBridge,
+  createPluginSettingsBridge,
   createDesktopPresentationBridge,
 } from './companion-bridge.js';
 import { createPresentationBridge } from './presentation-bridge.js';
@@ -83,6 +85,13 @@ contextBridge.exposeInMainWorld(
   createDesktopLocalHostBridge(
     (channel, ...args) => ipcRenderer.invoke(channel, ...args),
     (listener) => changed(DESKTOP_LOCAL_HOST_IPC.changed, listener),
+  ),
+);
+contextBridge.exposeInMainWorld(
+  'petPluginSettings',
+  createPluginSettingsBridge(
+    (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    (listener) => changed(PLUGIN_SETTINGS_IPC.changed, listener),
   ),
 );
 contextBridge.exposeInMainWorld(

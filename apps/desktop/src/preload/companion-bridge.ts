@@ -1,6 +1,11 @@
 import {
   DESKTOP_COMPANION_IPC,
   DESKTOP_LOCAL_HOST_IPC,
+  PLUGIN_SETTINGS_IPC,
+  type PluginSettingsSection,
+  type PluginSettingsBridge,
+  type ConfigInspection,
+  type ConfigSave,
   QQ_SETUP_IPC,
   type QQSetupBridge,
   type QQSetupState,
@@ -61,6 +66,21 @@ export function createDesktopLocalHostBridge(
     version: 1,
     onChanged: subscription(listen),
   }) as unknown as DesktopLocalHostBridge;
+}
+export function createPluginSettingsBridge(
+  invoke: Invoke,
+  listen: (listener: () => void) => () => void,
+): PluginSettingsBridge {
+  return Object.freeze({
+    listSections: call<readonly PluginSettingsSection[]>(
+      invoke,
+      PLUGIN_SETTINGS_IPC.listSections,
+      0,
+    ),
+    inspectConfig: call<ConfigInspection>(invoke, PLUGIN_SETTINGS_IPC.inspectConfig, 1),
+    saveConfig: call<ConfigSave>(invoke, PLUGIN_SETTINGS_IPC.saveConfig, 1),
+    onChanged: subscription(listen),
+  });
 }
 export function createQQSetupBridge(
   invoke: Invoke,

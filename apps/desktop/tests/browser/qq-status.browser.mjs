@@ -19,8 +19,13 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { installQQSettings, qqSettingsNav } from './qq-settings.fixture.mjs';
+
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-const dist = path.join(root, 'apps/desktop/dist/renderer/console');
+const dist = path.join(
+  process.env.TC_RENDERER_DIST ?? path.join(root, 'apps/desktop/dist/renderer'),
+  'console',
+);
 
 const executablePath =
   process.env.TC_BROWSER ??
@@ -192,10 +197,9 @@ await page.addInitScript(() => {
   };
 });
 
+await installQQSettings(page);
 await page.goto(`${origin}/`);
-// QQ 现在有独立页签，先进入它再等原来的按钮。
-await page.waitForSelector('[data-testid="nav-qq"]', { timeout: 15_000 });
-await page.click('[data-testid="nav-qq"]');
+await qqSettingsNav(page).click({ timeout: 15_000 });
 await page.waitForSelector('[data-testid="qq-open-web"]', { timeout: 15_000 });
 
 try {

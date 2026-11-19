@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { canSubmitDraft, draftAfterSubmit, isSubmitEnter } from './compose-rules.js';
 import { PET_COPY } from './copy.js';
+import type { PetPluginShortcut } from './PetPluginSettings.js';
 
 export interface PetComposerProps {
   canSend: boolean;
@@ -10,7 +11,7 @@ export interface PetComposerProps {
   /** 现在不能发的原因；有值时写在输入框下面，而不是只靠 tooltip。 */
   blockedReason?: string | null;
   onClose?(): void;
-  onQQSetup?(): void;
+  pluginShortcuts?: readonly PetPluginShortcut[];
 }
 
 export function PetComposer({
@@ -19,7 +20,7 @@ export function PetComposer({
   onSend,
   blockedReason = null,
   onClose,
-  onQQSetup,
+  pluginShortcuts = [],
 }: PetComposerProps): React.JSX.Element {
   const [text, setText] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -122,10 +123,14 @@ export function PetComposer({
           {blockedReason}
         </p>
       )}
-      {onQQSetup ? (
-        <button type="button" className="pet-composer__setup" onClick={onQQSetup}>
-          配置 QQ 接入
-        </button>
+      {pluginShortcuts.length ? (
+        <div className="pet-composer__shortcuts">
+          {pluginShortcuts.map(({ id, label, open }) => (
+            <button type="button" key={id} className="pet-composer__setup" onClick={open}>
+              {label}
+            </button>
+          ))}
+        </div>
       ) : null}
       {onClose ? (
         <button

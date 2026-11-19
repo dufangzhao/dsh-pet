@@ -1,5 +1,5 @@
 import type { ConsolePlugin, ConsolePluginAction, ConsoleSnapshot } from '@pet/contracts';
-import { errorMessage } from '@pet/contracts';
+import { errorMessage, QQ_SETTINGS_PLUGIN_ID, SETTINGS_UI_PLUGIN_ID } from '@pet/contracts';
 import { useEffect, useRef, useState, type JSX } from 'react';
 
 import { ConsoleStatus } from '../console-status.js';
@@ -74,6 +74,7 @@ const MODULES: readonly PluginModule[] = [
     title: 'QQ 接入',
     note: '服务端与这台机器各自连 QQ 的那一层。',
     plugins: [
+      QQ_SETTINGS_PLUGIN_ID,
       'pet.qq-official',
       'pet.qq-onebot',
       'pet.shared-qq',
@@ -93,6 +94,7 @@ const MODULES: readonly PluginModule[] = [
     title: '桌面呈现',
     note: '桌宠本体的样子，以及设置台里那几页。',
     plugins: [
+      SETTINGS_UI_PLUGIN_ID,
       'pet.profile',
       'pet.avatar-default',
       'pet.page-start',

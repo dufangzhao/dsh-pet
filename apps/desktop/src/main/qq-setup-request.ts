@@ -21,10 +21,11 @@ export async function handleQQSetupRequest(
   source: DemoRequestSource,
   action: Action,
   args: readonly unknown[],
-  controller: Pick<QQSetupController, Action>,
+  controller: Pick<QQSetupController, Action> | null,
 ): Promise<Result<QQSetupState | null>> {
   if (!isTrustedPetSource(source))
     return { ok: false, error: makeError('permission-denied', false) };
+  if (!controller) return { ok: false, error: makeError('not-ready', false) };
   try {
     if (action === 'getState')
       return args.length === 0 ? { ok: true, value: await controller.getState() } : invalid();

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "pet.ui-settings",
+  "version": "0.1.0",
+  "displayName": { "zh-CN": "插件设置界面", "en": "Plugin settings UI" },
+  "description": { "zh-CN": "在设置侧栏和聊天气泡中显示已启用插件的设置。" },
+  "license": "MIT",
+  "host": "^1.0.0",
+  "platforms": ["linux-x64", "win32-x64"],
+  "entries": { "runtime": "dist/index.mjs" },
+  "contributes": [
+    {
+      "id": "sidebar",
+      "kind": "settings-surface",
+      "surface": "sidebar",
+      "title": { "zh-CN": "设置侧栏", "en": "Settings sidebar" }
+    },
+    {
+      "id": "bubble",
+      "kind": "settings-surface",
+      "surface": "bubble",
+      "title": { "zh-CN": "聊天中的插件设置", "en": "Settings in chat" }
+    }
+  ]
+}

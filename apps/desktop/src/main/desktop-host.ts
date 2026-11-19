@@ -103,6 +103,7 @@ export class DesktopHost {
       stopFor(owner: OwnerRef): Promise<void>;
     };
     onChanged?: () => void;
+    onConfigCommitted?: (pluginId: string) => void;
     workerEntry: string;
     builtinDirectory: string;
     userDirectory: string;
@@ -213,6 +214,8 @@ export class DesktopHost {
         if (result.ok) {
           try {
             reference.configurationCommit?.(args[0].pluginId, result.value.snapshot.revision);
+            if (result.value.snapshot.revision !== args[2])
+              options.onConfigCommitted?.(args[0].pluginId);
           } catch {
             /* A committed Config cannot be reported as uncommitted. Observer records its own fault. */
           }

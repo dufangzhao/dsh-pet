@@ -10,6 +10,7 @@
  * - 设置 → 插件在 Agent 离线且未选客户端时也可启停本机宿主。
  * - 管理页地址按客户端保存，过期修订不能写入地址或打开其他实例。
  * - 桌宠和设置共用宿主配置，手配冲突保留原草稿，页面重载后读回已保存项。
+ * - 插件管理启停 QQ 设置贡献，通用表单跨窗口读写并保护草稿。
  *
  * 浏览器运行真实 renderer，Main/preload、宿主进程与 QQ 使用测试替身。
  *
@@ -25,9 +26,12 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { qqSettings, qqSettingsNav } from './qq-settings.fixture.mjs';
+
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-const consoleDist = path.join(root, 'apps/desktop/dist/renderer/console');
-const petDist = path.join(root, 'apps/desktop/dist/renderer/pet');
+const rendererDist = process.env.TC_RENDERER_DIST ?? path.join(root, 'apps/desktop/dist/renderer');
+const consoleDist = path.join(rendererDist, 'console');
+const petDist = path.join(rendererDist, 'pet');
 
 const executablePath =
   process.env.TC_BROWSER ??
@@ -81,6 +85,31 @@ try {
 }
 
 const ONE_BOT = 'pet.qq-onebot';
+const QQ_PLUGIN_NAME = 'QQ 接入设置';
+const sampleSettings = {
+  owner: { pluginId: 'example.preferences', instanceId: 'default', generation: 1 },
+  id: qqSettings.id,
+  section: 'general',
+  title: '示例偏好',
+  view: 'schema',
+  bubble: true,
+};
+const consoleOnlySettings = {
+  ...sampleSettings,
+  owner: { ...sampleSettings.owner, instanceId: 'console' },
+  title: '仅在设置中编辑',
+  bubble: false,
+};
+const configDefinition = {
+  version: 1,
+  schema: {
+    type: 'object',
+    required: ['greeting'],
+    properties: { greeting: { type: 'string', title: '问候语', minLength: 1 } },
+  },
+  defaults: { greeting: '初始问候' },
+  fields: [{ pointer: '/greeting', type: 'string', apply: 'immediate' }],
+};
 const ok = (value) => ({ ok: true, value });
 const fail = (code) => ({
   ok: false,
@@ -127,9 +156,109 @@ const world = {
   rejectSave: false,
   beforePetSetupRead: null,
   records: [],
+  sections: [qqSettings],
+  qqOwner: qqSettings.owner,
+  config: null,
+  configWrites: [],
+  beforeListReply: null,
+  beforeConfigReply: null,
+  beforeConfigSaveReply: null,
 };
 
 const pages = [];
+
+async function notifyPluginSettings() {
+  await Promise.all(pages.map((page) => page.evaluate(() => window.__pluginSettingsChanged())));
+}
+
+async function callPluginSettings(label, method, input) {
+  // Capture reads before delaying the reply so race tests can deliver genuinely stale results.
+  const sections = world.sections.filter((item) => label !== 'pet' || item.bubble);
+  if (method === 'listSections') {
+    await world.beforeListReply?.(label);
+    return ok(sections);
+  }
+  const owner = method === 'inspectConfig' ? input : input.owner;
+  const section = sections.find(
+    (item) =>
+      item.view === 'schema' &&
+      item.owner.pluginId === owner.pluginId &&
+      item.owner.instanceId === owner.instanceId &&
+      item.owner.generation === owner.generation,
+  );
+  if (section === undefined) return fail('stale-owner');
+  const snapshot = world.config;
+  if (method === 'inspectConfig') {
+    await world.beforeConfigReply?.(label);
+    return ok({ definition: configDefinition, snapshot });
+  }
+  if (method !== 'saveConfig') throw new Error(`unknown settings method ${method}`);
+  world.configWrites.push(input);
+  if (input.expectedRevision !== (snapshot?.revision ?? 0)) return fail('conflict');
+  const next = {
+    pluginId: owner.pluginId,
+    instanceId: owner.instanceId,
+    schemaVersion: configDefinition.version,
+    revision: input.expectedRevision + 1,
+    data: input.data,
+  };
+  world.config = next;
+  await notifyPluginSettings();
+  await world.beforeConfigSaveReply?.(label);
+  return ok({ snapshot: next, changeMode: 'immediate' });
+}
+
+function consoleSnapshot() {
+  const active = world.sections.some((section) => section.view === 'qq-setup');
+  return {
+    version: 1,
+    app: { name: 'AI 桌宠', version: '0.0.0', electron: '45', node: '24', platform: 'win32-x64' },
+    host: {
+      version: 1,
+      runtime: 'ready',
+      installedPlugins: 1,
+      activePlugins: Number(active),
+      unreadyPlugins: 0,
+      pendingRestartPlugins: 0,
+      runningTasks: 0,
+      pendingWork: 0,
+    },
+    plugins: [
+      {
+        owner: world.qqOwner,
+        name: QQ_PLUGIN_NAME,
+        version: '0.1.0',
+        state: active ? 'active' : 'disabled',
+        desiredActive: active,
+        origin: 'builtin',
+        protected: false,
+        permissions: [],
+      },
+    ],
+    contributions: [],
+  };
+}
+
+async function runQQPluginAction({ owner, action }) {
+  const current = world.qqOwner;
+  if (
+    owner.pluginId !== current.pluginId ||
+    owner.instanceId !== current.instanceId ||
+    owner.generation !== current.generation
+  ) {
+    return fail('stale-owner');
+  }
+  if (action === 'disable') {
+    world.sections = world.sections.filter((section) => section.view !== 'qq-setup');
+  } else if (action === 'enable') {
+    world.qqOwner = { ...current, generation: current.generation + 1 };
+    world.sections = [...world.sections, { ...qqSettings, owner: world.qqOwner }];
+  } else {
+    return fail('invalid-input');
+  }
+  await notifyPluginSettings();
+  return ok({ snapshot: consoleSnapshot(), operationError: null });
+}
 
 const notify = () => {
   const calls = pages.map((page) => page.evaluate(() => window.__changed()).catch(() => undefined));
@@ -365,8 +494,13 @@ const setupApi = {
   },
 };
 
-async function installStubs(page, label) {
+async function installStubs(page, label, hasPluginSettings = true) {
   await page.exposeFunction('__bridgeCall', async (surface, method, input) => {
+    if (surface === 'plugins') return callPluginSettings(label, method, input);
+    if (surface === 'console' && label === 'console') {
+      if (method === 'getSnapshot') return ok(consoleSnapshot());
+      if (method === 'runPluginAction') return runQQPluginAction(input);
+    }
     if (surface === 'host') return hostApi[method](input);
     if (surface === 'setup') {
       if (label === 'pet' && method === 'getState') await world.beforePetSetupRead?.();
@@ -379,64 +513,105 @@ async function installStubs(page, label) {
     await consolePage.evaluate((target) => window.__navigateSettings(target), request);
     return ok(null);
   });
-  await page.addInitScript(() => {
-    const qqListeners = new Set();
-    const hostListeners = new Set();
-    const settingsListeners = new Set();
-    window.__navigateSettings = (target) => {
-      for (const listener of settingsListeners) listener(target);
-    };
-    window.__testReads = 0;
-    window.__changed = () => {
-      for (const listener of [...qqListeners]) listener();
-      for (const listener of [...hostListeners]) listener();
-    };
-    window.petQQSetup = {
-      getState: async () => {
-        window.__testReads += 1;
-        return window.__bridgeCall('setup', 'getState', null);
-      },
-      updateProgress: (input) => window.__bridgeCall('setup', 'updateProgress', input),
-      prepare: (input) => window.__bridgeCall('setup', 'prepare', input),
-      saveAccount: (input) => window.__bridgeCall('setup', 'saveAccount', input),
-      saveManagementUrl: (input) => window.__bridgeCall('setup', 'saveManagementUrl', input),
-      openManagement: (input) => window.__bridgeCall('setup', 'openManagement', input),
-      onChanged: (listener) => {
-        qqListeners.add(listener);
-        return () => qqListeners.delete(listener);
-      },
-    };
-    window.petLocalHost = {
-      version: 1,
-      getState: () => window.__bridgeCall('host', 'getState', null),
-      start: () => window.__bridgeCall('host', 'start', null),
-      stop: (input) => window.__bridgeCall('host', 'stop', input),
-      reviewSource: (input) => window.__bridgeCall('host', 'reviewSource', input),
-      confirmSourceTrust: (input) => window.__bridgeCall('host', 'confirmSourceTrust', input),
-      setSourcePreset: (input) => window.__bridgeCall('host', 'setSourcePreset', input),
-      saveSource: (input) => window.__bridgeCall('host', 'saveSource', input),
-      setSourceEnabled: (input) => window.__bridgeCall('host', 'setSourceEnabled', input),
-      setSourceCredential: (input) => window.__bridgeCall('host', 'setSourceCredential', input),
-      linkCurrentAgent: (input) => window.__bridgeCall('host', 'linkCurrentAgent', input),
-      setAgentEnabled: (input) => window.__bridgeCall('host', 'setAgentEnabled', input),
-      setAgentCredential: (input) => window.__bridgeCall('host', 'setAgentCredential', input),
-      onChanged: (listener) => {
-        hostListeners.add(listener);
-        return () => hostListeners.delete(listener);
-      },
-    };
-    window.petSettings = {
-      open: (request) => window.__openSettings(request ?? null),
-      onNavigate: (listener) => {
-        settingsListeners.add(listener);
-        return () => settingsListeners.delete(listener);
-      },
-    };
-  });
+  await page.addInitScript(
+    ({ label, hasPluginSettings }) => {
+      const qqListeners = new Set();
+      const hostListeners = new Set();
+      const settingsListeners = new Set();
+      const pluginListeners = new Set();
+      window.__configReadReplies = 0;
+      window.__pluginListReplies = 0;
+      window.__pluginSettingsChanged = () => {
+        for (const listener of [...pluginListeners]) listener();
+      };
+      if (hasPluginSettings) {
+        window.petPluginSettings = {
+          listSections: async () => {
+            const result = await window.__bridgeCall('plugins', 'listSections', null);
+            window.__pluginListReplies += 1;
+            return result;
+          },
+          inspectConfig: async (owner) => {
+            const result = await window.__bridgeCall('plugins', 'inspectConfig', owner);
+            window.__configReadReplies += 1;
+            return result;
+          },
+          saveConfig: (input) => window.__bridgeCall('plugins', 'saveConfig', input),
+          onChanged: (listener) => {
+            pluginListeners.add(listener);
+            return () => pluginListeners.delete(listener);
+          },
+        };
+      }
+      if (label === 'console') {
+        window.petConsole = {
+          version: 1,
+          getSnapshot: () => window.__bridgeCall('console', 'getSnapshot', null),
+          runPluginAction: (input) => window.__bridgeCall('console', 'runPluginAction', input),
+          getSecurity: async () => ({
+            ok: true,
+            value: { sessionOnly: true, availableBuiltins: [], plugins: [], pending: [] },
+          }),
+          onSecurityChanged: () => () => {},
+        };
+      }
+      window.__navigateSettings = (target) => {
+        for (const listener of settingsListeners) listener(target);
+      };
+      window.__testReads = 0;
+      window.__changed = () => {
+        for (const listener of [...qqListeners]) listener();
+        for (const listener of [...hostListeners]) listener();
+      };
+      window.petQQSetup = {
+        getState: async () => {
+          window.__testReads += 1;
+          return window.__bridgeCall('setup', 'getState', null);
+        },
+        updateProgress: (input) => window.__bridgeCall('setup', 'updateProgress', input),
+        prepare: (input) => window.__bridgeCall('setup', 'prepare', input),
+        saveAccount: (input) => window.__bridgeCall('setup', 'saveAccount', input),
+        saveManagementUrl: (input) => window.__bridgeCall('setup', 'saveManagementUrl', input),
+        openManagement: (input) => window.__bridgeCall('setup', 'openManagement', input),
+        onChanged: (listener) => {
+          qqListeners.add(listener);
+          return () => qqListeners.delete(listener);
+        },
+      };
+      window.petLocalHost = {
+        version: 1,
+        getState: () => window.__bridgeCall('host', 'getState', null),
+        start: () => window.__bridgeCall('host', 'start', null),
+        stop: (input) => window.__bridgeCall('host', 'stop', input),
+        reviewSource: (input) => window.__bridgeCall('host', 'reviewSource', input),
+        confirmSourceTrust: (input) => window.__bridgeCall('host', 'confirmSourceTrust', input),
+        setSourcePreset: (input) => window.__bridgeCall('host', 'setSourcePreset', input),
+        saveSource: (input) => window.__bridgeCall('host', 'saveSource', input),
+        setSourceEnabled: (input) => window.__bridgeCall('host', 'setSourceEnabled', input),
+        setSourceCredential: (input) => window.__bridgeCall('host', 'setSourceCredential', input),
+        linkCurrentAgent: (input) => window.__bridgeCall('host', 'linkCurrentAgent', input),
+        setAgentEnabled: (input) => window.__bridgeCall('host', 'setAgentEnabled', input),
+        setAgentCredential: (input) => window.__bridgeCall('host', 'setAgentCredential', input),
+        onChanged: (listener) => {
+          hostListeners.add(listener);
+          return () => hostListeners.delete(listener);
+        },
+      };
+      window.petSettings = {
+        open: (request) => window.__openSettings(request ?? null),
+        onNavigate: (listener) => {
+          settingsListeners.add(listener);
+          return () => settingsListeners.delete(listener);
+        },
+      };
+    },
+    { label, hasPluginSettings },
+  );
 }
 
 const context = await browser.newContext({ viewport: { width: 1280, height: 960 } });
 const pet = await context.newPage();
+await pet.setViewportSize({ width: 380, height: 420 });
 const consolePage = await context.newPage();
 pages.push(pet, consolePage);
 const pageErrors = [];
@@ -477,6 +652,17 @@ const manualAccount = manualForm.getByTestId('local-source-account-id');
 const existingUrl = 'http://127.0.0.1:3210/console';
 const napcatUrl = 'http://127.0.0.1:6099/webui';
 const chatDraft = '普通聊天草稿';
+const pluginPanel = pet.getByRole('region', { name: '插件设置', exact: true });
+const petGreeting = pluginPanel.getByRole('textbox', { name: '问候语' });
+const consoleGreeting = consolePage.getByRole('textbox', { name: '问候语' });
+const sampleNav = button(consolePage, sampleSettings.title);
+const qqModule = consolePage.getByTestId('plugin-module-qq');
+const qqToggle = qqModule.getByRole('switch', { name: `启用 ${QQ_PLUGIN_NAME}`, exact: true });
+
+async function openSampleInPet() {
+  await button(pet, '插件设置').click();
+  await button(pluginPanel, sampleSettings.title).click();
+}
 
 async function screenshot(locator, filename) {
   const directory = process.env.TC_QQ_SCREENSHOTS;
@@ -499,8 +685,30 @@ function switchBeforeChangeNotification(selection) {
 }
 
 try {
+  await step('贡献列表返回前没有 QQ 入口，旧深链等待实际贡献', async () => {
+    const list = Promise.withResolvers();
+    const requests = new Set();
+    world.beforeListReply = (page) => {
+      requests.add(page);
+      return list.promise;
+    };
+    try {
+      await Promise.all([pet.goto(`${origin}/pet/`), consolePage.goto(`${origin}/`)]);
+      await expect.poll(() => requests.size).toBe(2);
+      await consolePage.evaluate(() => window.__navigateSettings({ view: 'local-host' }));
+      await expect(qqSettingsNav(consolePage)).toHaveCount(0);
+      await expect(card).toHaveCount(0);
+      await expect(petGuide).toHaveCount(0);
+      assert.equal(await pet.evaluate(() => window.__testReads), 0);
+    } finally {
+      world.beforeListReply = null;
+      list.resolve();
+    }
+    await expect(card).toBeVisible();
+    await expect(qqSettingsNav(consolePage)).toHaveAttribute('aria-current', 'page');
+  });
+
   await step('冷启动先询问客户端，选择和暂缓均不启动宿主', async () => {
-    await Promise.all([pet.goto(`${origin}/pet/`), consolePage.goto(`${origin}/`)]);
     await expect(petGuide).toContainText('想用哪个客户端接入 QQ？');
     await expect(petStart).toHaveCount(0);
     await expect(account).toHaveCount(0);
@@ -537,7 +745,7 @@ try {
   });
 
   await step('气泡仅启动当前选择，过期或失败时停在启动步骤', async () => {
-    await consolePage.getByTestId('nav-plugins').click();
+    await qqSettingsNav(consolePage).click();
     await expect(client).toHaveValue('existing');
     await expect(phase).toHaveText('未运行');
     await expect(guide(consolePage)).toHaveCount(0);
@@ -661,7 +869,7 @@ try {
   });
 
   await step('设置可停止气泡启动的宿主，并在未选客户端且 Agent 离线时启动', async () => {
-    await consolePage.getByTestId('nav-plugins').click();
+    await qqSettingsNav(consolePage).click();
     await expect(client).toHaveValue('existing');
     await expect(address).toHaveValue(existingUrl);
     await button(card, '停止本机接入').click();
@@ -830,7 +1038,7 @@ try {
     await expect(petGuide).toContainText('机器人 QQ 号 67890');
     await expect(petGuide).toContainText(`管理页 ${existingUrl}`);
     await consolePage.setViewportSize({ width: 880, height: 720 });
-    await consolePage.getByTestId('nav-plugins').click();
+    await qqSettingsNav(consolePage).click();
     await expect(client).toHaveValue('existing');
     await expect(address).toHaveValue(existingUrl);
     await button(card, '停止本机接入').click();
@@ -842,6 +1050,185 @@ try {
     assert.deepEqual(world.openedUrls, [napcatUrl, existingUrl]);
     assert.equal(world.starts, 3);
     assert.deepEqual(world.records, []);
+  });
+
+  await step('启用插件后自动加入设置侧栏，气泡只显示已贡献给气泡的项', async () => {
+    await expect(sampleNav).toHaveCount(0);
+    await petGuide.press('Escape');
+    await avatar.press('Enter');
+    await expect(composer).toBeFocused();
+    await composer.fill(chatDraft);
+    await expect(button(pet, '插件设置')).toHaveCount(0);
+    world.sections = [qqSettings, sampleSettings, consoleOnlySettings];
+    await notifyPluginSettings();
+    await expect(qqSettingsNav(consolePage)).toBeVisible();
+    await expect(button(consolePage, consoleOnlySettings.title)).toBeVisible();
+    await sampleNav.click();
+    await expect(consoleGreeting).toHaveValue('初始问候');
+    await button(pet, '插件设置').click();
+    await expect(button(pluginPanel, consoleOnlySettings.title)).toHaveCount(0);
+    await button(pluginPanel, sampleSettings.title).click();
+    await expect(petGreeting).toHaveValue('初始问候');
+    await expect(composer).toBeHidden();
+  });
+
+  await step('气泡提交同一配置，晚到的设置窗口读取不能覆盖新版本', async () => {
+    const delayed = Promise.withResolvers();
+    let held = false;
+    const replies = await consolePage.evaluate(() => window.__configReadReplies);
+    world.beforeConfigReply = (page) => {
+      if (page !== 'console' || held) return;
+      held = true;
+      return delayed.promise;
+    };
+    try {
+      await notifyPluginSettings();
+      await expect.poll(() => held).toBe(true);
+      await petGreeting.fill('气泡先保存');
+      await pluginPanel.getByTestId('config-save').click();
+      await expect(consoleGreeting).toHaveValue('气泡先保存');
+      await expect(pluginPanel.getByRole('status')).toContainText('已保存。');
+      assert.deepEqual(world.configWrites.at(-1), {
+        owner: sampleSettings.owner,
+        expectedRevision: 0,
+        data: { greeting: '气泡先保存' },
+      });
+    } finally {
+      world.beforeConfigReply = null;
+      delayed.resolve();
+    }
+    await consolePage.waitForFunction((count) => window.__configReadReplies >= count + 2, replies);
+    await expect(consoleGreeting).toHaveValue('气泡先保存');
+  });
+
+  await step('关闭后保留气泡草稿，设置保存的提前通知不会冲掉草稿或保存回执', async () => {
+    await petGreeting.fill('气泡未保存的输入');
+    await petGreeting.press('Escape');
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(chatDraft);
+    const reply = Promise.withResolvers();
+    world.beforeConfigSaveReply = () => reply.promise;
+    try {
+      await consoleGreeting.fill('改自设置窗口');
+      await consolePage.getByTestId('config-save').click();
+      await expect(consolePage.getByTestId('config-save')).toHaveText('保存中…');
+      await openSampleInPet();
+      await expect(pluginPanel.getByRole('alert')).toContainText('你的编辑仍保留在这里');
+      await expect(petGreeting).toHaveValue('气泡未保存的输入');
+      await expect(pluginPanel.getByTestId('config-save')).toBeDisabled();
+      assert.deepEqual(world.configWrites.at(-1), {
+        owner: sampleSettings.owner,
+        expectedRevision: 1,
+        data: { greeting: '改自设置窗口' },
+      });
+    } finally {
+      world.beforeConfigSaveReply = null;
+      reply.resolve();
+    }
+    await expect(consolePage.getByText('已保存。生效方式：立即。')).toBeVisible();
+    await expect(consolePage.getByTestId('config-save')).toBeEnabled();
+    await button(pluginPanel, '放弃草稿并重新读取').click();
+    await expect(petGreeting).toHaveValue('改自设置窗口');
+    await expect(pluginPanel.getByRole('alert')).toHaveCount(0);
+  });
+
+  await step('保存遇到尚未广播的更新时使用旧修订并保留草稿', async () => {
+    world.config = { ...world.config, revision: 3, data: { greeting: '另一处已保存' } };
+    await petGreeting.fill('保留这段输入');
+    await pluginPanel.getByTestId('config-save').click();
+    await expect(pluginPanel.getByRole('alert')).toContainText('你的编辑仍保留在这里');
+    await expect(petGreeting).toHaveValue('保留这段输入');
+    assert.equal(world.configWrites.at(-1).expectedRevision, 2);
+    assert.deepEqual(world.config.data, { greeting: '另一处已保存' });
+  });
+
+  await step('从 QQ 接入分组停用插件，两处入口撤回且旧列表不能恢复它们', async () => {
+    const oldList = Promise.withResolvers();
+    const captured = new Set();
+    const listReplies = await Promise.all(
+      pages.map((page) => page.evaluate(() => window.__pluginListReplies)),
+    );
+    world.beforeListReply = (page) => {
+      captured.add(page);
+      return oldList.promise;
+    };
+    try {
+      await notifyPluginSettings();
+      await expect.poll(() => captured.size).toBe(2);
+      world.beforeListReply = null;
+      await consolePage.getByTestId('nav-plugins').click();
+      await expect(qqModule.getByRole('heading', { name: 'QQ 接入', exact: true })).toBeVisible();
+      await expect(qqToggle).toBeChecked();
+      await qqToggle.click();
+      const confirm = consolePage.getByRole('dialog', { name: `停用 ${QQ_PLUGIN_NAME}？` });
+      await expect(confirm).toBeVisible();
+      world.sections = world.sections.filter((section) => section !== sampleSettings);
+      await confirm.getByTestId('plugin-action-confirm').click();
+      await expect(qqToggle).not.toBeChecked();
+      await expect(pluginPanel).toHaveCount(0);
+      await expect(composer).toBeVisible();
+      await expect(composer).toHaveValue(chatDraft);
+      await expect(sampleNav).toHaveCount(0);
+      await expect(qqSettingsNav(consolePage)).toHaveCount(0);
+      await expect(button(pet, '配置 QQ 接入')).toHaveCount(0);
+      await expect(button(pet, '插件设置')).toHaveCount(0);
+    } finally {
+      world.beforeListReply = null;
+      oldList.resolve();
+    }
+    await Promise.all(
+      pages.map((page, index) =>
+        page.waitForFunction(
+          (count) => window.__pluginListReplies >= count + 2,
+          listReplies[index],
+        ),
+      ),
+    );
+    await expect(sampleNav).toHaveCount(0);
+    await expect(qqSettingsNav(consolePage)).toHaveCount(0);
+    await consolePage.evaluate(() => window.__navigateSettings({ view: 'qq' }));
+    await expect(consolePage.getByTestId('nav-plugins')).toHaveAttribute('aria-current', 'page');
+    await expect(card).toHaveCount(0);
+  });
+
+  await step('重新启用后读取真实记录，无旧代际草稿', async () => {
+    world.sections = [
+      { ...sampleSettings, owner: { ...sampleSettings.owner, generation: 2 } },
+      consoleOnlySettings,
+    ];
+    await qqToggle.click();
+    await expect(qqToggle).toBeChecked();
+    await expect(button(pet, '配置 QQ 接入')).toBeVisible();
+    await sampleNav.click();
+    await expect(consoleGreeting).toHaveValue('另一处已保存');
+    await openSampleInPet();
+    await expect(petGreeting).toHaveValue('另一处已保存');
+    await petGreeting.press('Escape');
+    await qqSettingsNav(consolePage).click();
+    await expect(client).toHaveValue('existing');
+    await expect(address).toHaveValue(existingUrl);
+    assert.equal(world.host.settings.accountId, '67890');
+  });
+
+  await step('缺失贡献桥时两个窗口不显示插件入口', async () => {
+    const plainPet = await context.newPage();
+    const plainConsole = await context.newPage();
+    try {
+      await Promise.all([
+        installStubs(plainPet, 'pet', false),
+        installStubs(plainConsole, 'console', false),
+      ]);
+      await Promise.all([plainPet.goto(`${origin}/pet/`), plainConsole.goto(`${origin}/`)]);
+      await plainPet.getByTestId('pet-avatar').press('Enter');
+      await expect(plainPet.getByTestId('pet-composer-input')).toBeFocused();
+      await expect(button(plainPet, '配置 QQ 接入')).toHaveCount(0);
+      await expect(button(plainPet, '插件设置')).toHaveCount(0);
+      await expect(qqSettingsNav(plainConsole)).toHaveCount(0);
+      await expect(button(plainConsole, sampleSettings.title)).toHaveCount(0);
+      assert.equal(await plainPet.evaluate(() => window.__testReads), 0);
+    } finally {
+      await Promise.all([plainPet.close(), plainConsole.close()]);
+    }
   });
 } catch {
   // 失败已记录；上面的步骤依赖前一步的界面，继续跑只会产生噪声。

@@ -50,6 +50,7 @@ const CONTRIBUTION_KIND: Readonly<Record<ContributionKind, string>> = {
   'shortcut-button': '快捷按钮',
   hotkey: '快捷键',
   settings: '设置',
+  'settings-surface': '设置入口',
   panel: '面板',
 };
 

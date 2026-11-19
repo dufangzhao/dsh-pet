@@ -13,6 +13,7 @@ export const CONTRIBUTION_KINDS = [
   'shortcut-button',
   'hotkey',
   'settings',
+  'settings-surface',
   'panel',
 ] as const;
 
@@ -46,6 +47,13 @@ export interface HotkeyContribution extends ContributionBase {
 export interface SettingsContribution extends ContributionBase {
   kind: 'settings';
   section: LocalId;
+  /** Offer this settings form in the pet's conversation as well. */
+  bubble?: boolean;
+}
+
+export interface SettingsSurfaceContribution extends ContributionBase {
+  kind: 'settings-surface';
+  surface: 'sidebar' | 'bubble';
 }
 
 export interface PanelContribution extends ContributionBase {
@@ -58,6 +66,7 @@ export type ContributionDeclaration =
   | ShortcutButtonContribution
   | HotkeyContribution
   | SettingsContribution
+  | SettingsSurfaceContribution
   | PanelContribution;
 
 const localizedTitleSchema: JsonSchema = {
@@ -105,7 +114,8 @@ export const CONTRIBUTION_DECLARATION_SCHEMA: JsonSchema = {
       },
       ['command'],
     ),
-    variant('settings', { section: localIdSchema }),
+    variant('settings', { section: localIdSchema, bubble: { type: 'boolean' } }, ['section']),
+    variant('settings-surface', { surface: { enum: ['sidebar', 'bubble'] } }),
     variant('panel', {
       entry: { type: 'string', minLength: 1, maxLength: 240, pattern: RELATIVE_PATH_PATTERN },
     }),

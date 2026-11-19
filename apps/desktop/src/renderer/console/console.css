@@ -343,6 +343,13 @@ body {
 
 /* ---- 配置表单 ---- */
 
+.plugin-config-section:not([hidden]),
+.qq-settings-details {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
 .config-toolbar {
   display: flex;
   flex-wrap: wrap;
