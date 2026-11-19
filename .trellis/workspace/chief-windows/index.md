@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 2
-- **Last Active**: 2026-11-18
+- **Total Sessions**: 3
+- **Last Active**: 2026-11-19
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~89 | Active |
+| `journal-1.md` | ~127 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 3 | 2026-11-19 | 桌宠主入口、Agent 生命周期与 QQ 插件设置 | `0a7f292`, `8e89f3d`, `c01aed8` | `main` |
 | 2 | 2026-11-18 | 项目导览、Windows 状态查询与 QQ 私聊验收 | `8083451`, `18850c1`, `75c1497` | `main` |
 | 1 | 2026-11-18 | Windows 服务验收与 GitHub 交接 | `570a5e4`, `6e58ac1`, `181aafe`, `fdba45d` | `main` |
 <!-- @@@/auto:session-history -->

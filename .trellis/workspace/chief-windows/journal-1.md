@@ -87,3 +87,41 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 ### Next Steps
 
 - 准备获准使用的机器人账号、OneBot 协议端和一位名单内的测试好友，按首次私聊步骤记录好友端收到的条数与正文。
+
+
+## Session 3: 桌宠主入口、Agent 生命周期与 QQ 插件设置
+
+**Date**: 2026-11-19
+**Task**: 桌宠主入口、Agent 生命周期与 QQ 插件设置
+**Branch**: `main`
+
+### Summary
+
+按桌宠主入口修订架构与需求。QQ 气泡可以把用户带到插件设置，那里可以启停本机宿主、选择客户端并保存其实例管理页。
+
+### Main Changes
+
+- [架构决策](../../../docs/adr/0017-pet-entry-and-agent-lifecycle.md)和[项目导览](../../../docs/project-overview.html)区分了桌宠管理的本机 Agent 与挂载的远端 Agent。QQ 插件拥有配置流程，气泡负责呈现问题并回传操作。
+- [QQ 插件设置](../../../docs/40-qq-platform-entry.md#从桌宠开始接入)可独立启停本机宿主。设置页按客户端保存管理地址，气泡与设置共用选择和账号。切换客户端后会拒绝打开过期地址。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0a7f292` | feat(desktop): guide the first QQ setup from the pet and Settings |
+| `8e89f3d` | docs: define the pet entry point and Agent plugin lifecycle |
+| `c01aed8` | feat(desktop): manage QQ host and client settings from the plugin list |
+
+### Testing
+
+- `c01aed8` 上桌面包的类型检查通过，完整回归通过 122 个测试文件、1150 项用例。
+- Windows Edge 加载构建后的桌宠与设置，两页共用受控主进程接口。[11 项界面检查](../../../apps/desktop/tests/browser/qq-onboarding.browser.mjs)通过，包括切换管理页、冲突时保留原草稿和跨窗口读回账号。主进程及宿主的 30 个定向用例通过。
+- 独立测试 Agent 使用 `scripted` 模式，健康检查为 `ready`，私聊和群名单均为空。两个 QQ 来源均停用，本轮检查的两个 Web 管理端口和 OneBot 监听端口均未开放。
+
+### Status
+
+架构和当前插件设置已提交。QQ 引导仍由桌面直接挂载，通用气泡接口、桌宠自管 Agent 的完整退出和重启、协议端自动部署及真实好友收件仍待验收。
+
+### Next Steps
+
+- 从新版 Windows 桌宠打开所选测试实例的管理页。页面出现有效二维码后，由用户登录独立账号，再按[首次私聊步骤](../../../docs/40-qq-platform-entry.md#首次实测私聊文字)核对回执和好友端的一条回复。
