@@ -14,6 +14,8 @@ Task boards, conversation surfaces, speech input/output, ASR/TTS, Live2D/avatar/
 
 The kernel stabilizes ownership, identity/task correlation, lifecycle, versioned capability access, authorization, tracked execution/cancellation and state-commit/transport boundaries. It need not hardcode a memory database, retrieval algorithm, planner, dashboard, voice pipeline or avatar renderer. Product-owned durable facts remain authoritative through declared storage/state providers; replacing an implementation must preserve or explicitly migrate those facts. Missing an essential provider is an unavailable capability to diagnose, not permission to fabricate continuity.
 
+[ADR-0017](0017-pet-entry-and-agent-lifecycle.md) defines how users select deployment in the desktop pet and which process owns shutdown in each mode.
+
 ## Consequences
 
 - Extend the [one-plugin-model decision](0010-unified-plugin-model.md) across service-side, client-side and coordinated extension parts. Placement describes where code executes, not a second plugin hierarchy. Exact manifest fields and transport are still design work.

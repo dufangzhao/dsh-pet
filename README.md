@@ -1,12 +1,10 @@
 # AI 桌宠项目（暂定名）
 
-第一次了解本项目，可以从[项目导览 · 架构、进度与路线（离线网页）](docs/project-overview.html)读起。
+桌宠是应用主入口。目标体验是从「设置 → 插件」启用 Agent、QQ 和气泡等能力。Agent 插件默认在本机部署，退出整个桌宠应用时一同停止。选择远端挂载后，桌宠退出只断开连接，服务器可继续工作。[项目导览 · 架构、进度与路线](docs/project-overview.html) · [架构决策与验收条件](docs/adr/0017-pet-entry-and-agent-lifecycle.md)
 
-2026-11-07：已新增[独立文字 Agent 服务](docs/35-text-agent-foundation.md)，落实[持续 Agent 运行时](docs/adr/0015-independent-continuous-agent-runtime.md)与[云端服务/可插拔功能](docs/adr/0016-cloud-service-and-pluggable-features.md)的首段基础：持久状态、真实 Cortico、独立 Docker 工作和可替换文字客户端。后续语音、Live2D 与平台接入沿用这些边界；[验收记录](qa/companion-acceptance.md)区分已运行证据和后续范围。现有桌面入口及数据独立保留，不自动迁入新服务。
+现有版本已能从桌宠连接单独启动的文字 Agent，桌宠、设置台和网页可读回同一份记录。默认本地 Agent 随应用启停、从插件栏部署所选 QQ 协议端、通过通用气泡接口提供引导，仍需按目标架构验收。[共享桌面 Agent](docs/36-shared-desktop-agent.md) · [QQ 首次接入进度](.trellis/tasks/11-18-qq-client-onboarding/prd.md)
 
-当前采用 DSH 式统一插件宿主：Cortico 负责智能体与统一日常记录，五个设置页面、人设、外观和语音能力通过插件组合。桌宠气泡与设置台使用同一份配置与记录；没有 Key 时可体验明确标注的离线脚本。当前使用与扩展说明统一见[插件式桌宠指南](docs/34-plugin-pet-guide.md)，历史 Demo 交付记录保留在[原验证记录](qa/demo-status.md)。前端由 DeepSeek max 实现，主会话负责后端、集成与验收。
-
-目标是实用、可定制、交互顺畅的独立桌面助手：用户可按需组合语音、声音、角色、屏幕理解与电脑操作能力，而非仅有聊天/养成的桌宠。已确定能力 + 受控UI贡献点；DSH为可选集成，不是运行前提。
+项目采用统一插件规范，用户可按需组合角色、语音、模型和其他能力。DSH 可作为集成选项。既有桌面 Demo 和独立服务各有使用说明与验证记录。[插件式桌宠指南](docs/34-plugin-pet-guide.md) · [文字 Agent 服务](docs/35-text-agent-foundation.md) · [服务验收](qa/companion-acceptance.md)
 
 ## 启动独立文字服务
 
@@ -26,7 +24,7 @@ QQ 官方机器人与 OneBot 双入口的配置、身份名单、可选语音和
 - [首版需求：跟桌宠语音对话](docs/18-voice-chat-mvp-prd.md)
 - [实现计划与任务拆解](docs/19-implementation-plan.md)
 - [开工提示词](docs/20-implementation-kickoff-prompt.md)
-- [产品需求基线 v0.1](docs/00-product-brief.md)
+- [产品需求基线](docs/00-product-brief.md)
 - [逐题选型与决策清单](docs/01-discovery-plan.md)
 - [Coopanion 设置与交互专项评审](docs/02-coopanion-ui-review.md)
 - [Coopanion 架构与复用核验](docs/04-coopanion-architecture-review.md)

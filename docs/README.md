@@ -1,6 +1,6 @@
 # 开发文档导航
 
-[项目导览（离线网页）](project-overview.html)用一张图说明桌宠、浏览器与 Agent 的分工，并链接各阶段的验收记录和后续目标。
+[项目导览（离线网页）](project-overview.html)展示桌宠主入口、Agent 的两种部署方式，以及 QQ 复用气泡交互的流程。当前产品决策和验收条件见[桌宠主入口与 Agent 生命周期](adr/0017-pet-entry-and-agent-lifecycle.md)。
 
 新文字基础服务见[独立文字 Agent 指南](35-text-agent-foundation.md)和[验收记录](../qa/companion-acceptance.md)；既有桌面仍以[插件桌宠指南](34-plugin-pet-guide.md)、[桌宠MVP说明](plugin-pet-mvp.md)及源码为准。本轮文字优先范围已在2026-11-07明确批准实施，落实[独立持续 Agent](adr/0015-independent-continuous-agent-runtime.md)及[可部署云端的可插拔服务](adr/0016-cloud-service-and-pluggable-features.md)。长期路线保留在 [Trellis 父任务](../.trellis/tasks/11-06-unified-companion-architecture/prd.md)，不等于所有后续语音、平台与界面均已实现。
 
@@ -14,7 +14,7 @@
 
 | 文档 | 用途 | 状态 |
 | --- | --- | --- |
-| [产品需求基线](00-product-brief.md) | 已确认目标、需求来源、候选场景、质量要求与未知项 | v0.13，持续细化 |
+| [产品需求基线](00-product-brief.md) | 已确认目标、需求来源、候选场景、质量要求与未知项 | 持续细化 |
 | [选型访谈清单](01-discovery-plan.md) | 每次一个问题；列选项、优劣、推荐和决策状态 | 访谈完成；剩余事项按规则暂定 |
 | [Coopanion 交互评审](02-coopanion-ui-review.md) | 设置台、角色交互、扩展UI边界与可借鉴原则 | 官方资料/源码/截图静态核查 |
 | [Coopanion架构核验](04-coopanion-architecture-review.md) | 实际链路、插件开发、许可、成熟度与复用差距 | 固定提交静态核验 |
@@ -23,6 +23,7 @@
 | [ADR-0002](adr/0002-standalone-with-optional-dsh.md) | 早期独立桌面应用决定 | 由ADR-0015扩展并取代 |
 | [ADR-0015](adr/0015-independent-continuous-agent-runtime.md) | 独立持续Agent、多Harness、内部Session | 已采纳；文字基础服务已实现 |
 | [ADR-0016](adr/0016-cloud-service-and-pluggable-features.md) | 可部署云端的服务、最小内核、可插拔功能与本地交互 | 已采纳；本轮为文字与真实代码执行 |
+| [ADR-0017](adr/0017-pet-entry-and-agent-lifecycle.md) | 桌宠主入口、本地与远端 Agent 生命周期、QQ 与气泡插件的职责 | 已采纳，产品行为按两种部署分别验收 |
 | [独立文字 Agent 指南](35-text-agent-foundation.md) | 服务启动、模型/执行配置、状态恢复、插件与部署模板 | 当前使用入口，验收见关联记录 |
 | [共享桌面 Agent](36-shared-desktop-agent.md) | 桌宠与设置台连接同一服务 | 原生连接与个人界面 |
 | [人设与主动记忆](37-persona-and-memory.md) | 人设、事实编辑与明确写入 | 持久配置与范围化事实 |

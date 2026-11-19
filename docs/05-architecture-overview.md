@@ -1,6 +1,6 @@
 # 总体架构草案 v0.1
 
-状态：历史架构草案。现有桌面以[桌宠指南](34-plugin-pet-guide.md)为准，新增独立服务见[文字 Agent 指南](35-text-agent-foundation.md)及源码；当前方向由 [ADR-0015](adr/0015-independent-continuous-agent-runtime.md)的独立持续 Agent 和 [ADR-0016](adr/0016-cloud-service-and-pluggable-features.md)的云端服务、精简内核与可插拔功能共同确定。新设计及异步工具事件/计算状态分离统一维护在 [Trellis](../.trellis/tasks/11-06-unified-companion-architecture/design.md)。下文保留历史来源，不是本轮开工依据。
+本文保留早期架构草案。当前应用入口、Agent 部署和插件协作以[桌宠主入口与 Agent 生命周期](adr/0017-pet-entry-and-agent-lifecycle.md)为准。持续 Agent 的身份及工作归属见 [ADR-0015](adr/0015-independent-continuous-agent-runtime.md)，服务与执行环境的设计见 [ADR-0016](adr/0016-cloud-service-and-pluggable-features.md) 和 [Trellis 总体设计](../.trellis/tasks/11-06-unified-companion-architecture/design.md)。
 
 ## 已确认约束
 

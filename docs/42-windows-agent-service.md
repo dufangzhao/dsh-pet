@@ -1,8 +1,6 @@
-# Windows Agent service (local deployment)
+# Windows Agent service (operator-managed deployment)
 
-The companion service now starts and serves the text client on Windows x64. This is a
-local operator deployment, not a Windows service: it survives the terminal that started
-it only because it is detached, and it does not start at boot.
+This guide covers the Windows x64 command-line launcher. The operator starts and stops this detached process explicitly. The product’s default pet-managed local mode has its own shutdown and acceptance criteria. See [Desktop entry and Agent lifecycle](adr/0017-pet-entry-and-agent-lifecycle.md).
 
 ## What blocked Windows before
 
@@ -88,7 +86,7 @@ source with `apps/desktop/package-portable.mjs`. The existing Windows probe now 
 profile instead of the repository desktop build. It passed all five lifecycle checks and
 recorded `packaged: true` and `packageVersion: 0.1.0-preview.11` in its report.
 
-The same build also shared live Magpie replies between the pet, settings and Edge.
+With the operator-managed Agent already running, the same build shared live Magpie replies between the pet, settings and Edge.
 Edge continued the conversation after the desktop exited. Reopening the desktop and
 entering the operator token again recovered the same history. See the
 [Windows acceptance evidence](../.trellis/tasks/archive/2026-11/11-16-windows-service-deployment/evidence/windows-service-acceptance.md#windows-desktop-and-browser-share-a-live-agent).

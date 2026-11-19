@@ -10,7 +10,7 @@ The project runtime owns companion identity, accepted memories, logical work and
 
 The rejected primary-host alternative and its evidence remain in [the research handoff](research/index.md). DSH hosting was technically viable; it was not selected because product-owned lifecycle and broad harness substitution are the priority. Do not continue treating A/B hosting as an open question or implement two production host authorities.
 
-The user selected independently deployable service hosting, including cloud deployment. The service must boot without Electron or local media devices. Electron remains one useful local client for existing native pet/device work; it is not the identity or task owner. Specific cloud platform, packaging and client shells remain implementation choices. Core availability follows the service and its dependencies, not the desktop window.
+The desktop pet is the application entry. Its application core composes plugins and remains available for plugin management when the Agent is offline. The built-in Agent service plugin owns the default local instance from startup through application exit. In remote mode it owns the desktop connection, while the server owns the service lifetime. The service runtime can boot without Electron and owns the selected Agent’s state in either deployment. [ADR-0017](../../../docs/adr/0017-pet-entry-and-agent-lifecycle.md) records the lifecycle and the QQ-to-bubble interaction contract. The cloud design below covers the remote deployment.
 
 ## Minimal kernel and plugin composition
 
