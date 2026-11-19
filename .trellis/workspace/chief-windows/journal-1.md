@@ -125,3 +125,37 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 ### Next Steps
 
 - 从新版 Windows 桌宠打开所选测试实例的管理页。页面出现有效二维码后，由用户登录独立账号，再按[首次私聊步骤](../../../docs/40-qq-platform-entry.md#首次实测私聊文字)核对回执和好友端的一条回复。
+
+
+## Session 4: 在桌宠对话气泡完成 QQ 基础设置
+
+**Date**: 2026-11-19
+**Task**: 在桌宠对话气泡完成 QQ 基础设置
+**Branch**: `main`
+
+### Summary
+
+桌宠在聊天气泡里保存客户端选择、机器人账号和可选管理页地址。Windows 便携版在桌宠与宿主重启后读回同一配置。
+
+### Main Changes
+
+- 气泡逐项收集账号与管理地址，保存后核对读回值。点「完成」会把焦点交还给原聊天草稿。Windows 宿主退出前等待自己发布的发现记录完成清理，重开时可发现新实例。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a779cb6` | fix(desktop): retire local host discovery before exiting |
+| `883e358` | feat(desktop): complete QQ setup in the pet chat bubble |
+
+### Testing
+
+- 桌面类型检查、lint 和格式检查通过。Windows 桌面回归通过 122 个文件、1,151 项用例。14 项[双窗口检查](../../../apps/desktop/tests/browser/qq-onboarding.browser.mjs)和使用同一隔离资料目录的[便携版两次原生启动](../../../qa/probes/qq-bubble-onboarding-windows.mjs)通过，设置窗口始终隐藏。
+
+### Status
+
+气泡基础设置已验收。QQ 客户端部署、真实扫码和好友私聊仍列在[接入任务](../../tasks/11-18-qq-client-onboarding/prd.md)。
+
+### Next Steps
+
+- 所选隔离实例出现有效二维码后，由用户登录测试账号，再核对一条获准的私聊投递及好友收件。
