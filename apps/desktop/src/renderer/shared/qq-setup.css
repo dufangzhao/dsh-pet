@@ -17,8 +17,7 @@
   font-weight: 600;
 }
 .qq-setup__actions,
-.qq-setup__heading,
-.qq-setup__account {
+.qq-setup__heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -27,14 +26,24 @@
 .qq-setup__heading {
   justify-content: space-between;
 }
-.qq-setup__account label {
+.qq-setup__answer,
+.qq-setup__answer label {
   display: grid;
-  gap: 4px;
-  flex: 1 1 140px;
+  gap: 0.55em;
+  min-width: 0;
 }
-.qq-setup__account input {
+.qq-setup__answer label {
+  gap: 4px;
+  font-weight: 600;
+}
+.qq-setup__answer input {
   min-width: 0;
   width: 100%;
+  font-weight: 400;
+  user-select: text;
+}
+.qq-setup__note {
+  color: var(--pet-popover-muted);
   user-select: text;
 }
 .qq-setup button,
@@ -70,6 +79,8 @@
   text-underline-offset: 3px;
   padding: 2px 0;
 }
-.qq-setup__foot {
-  justify-content: space-between;
+.qq-setup .qq-setup__primary {
+  background: var(--pet-popover-button);
+  color: var(--pet-popover-on-button);
+  border-color: transparent;
 }

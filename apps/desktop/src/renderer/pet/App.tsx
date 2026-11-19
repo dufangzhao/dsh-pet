@@ -370,7 +370,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const qq = useQQSetup();
   // null follows the first invitation. Opening or closing the guide is local to this window.
   const [qqOpen, setQQOpen] = useState<boolean | null>(null);
-  const qqVisible = !chatOpen && !menuOpen && (qqOpen ?? qq.state?.autoPrompt ?? false);
+  const qqVisible = !menuOpen && (qqOpen ?? (!chatOpen && qq.state?.autoPrompt === true));
   const qqRef = useRef<HTMLElement>(null);
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
@@ -830,6 +830,25 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const restoreAvatarFocus = (): void => {
     avatarRef.current?.focus();
   };
+  const qqEntry =
+    qq.available && (qq.state?.installed || qq.readError)
+      ? {
+          onQQSetup: () => {
+            setMenuOpen(false);
+            setQQOpen(true);
+            requestAnimationFrame(() => {
+              const guide = qqRef.current;
+              if (guide && !guide.contains(document.activeElement)) guide.focus();
+            });
+          },
+        }
+      : {};
+  const closeQQSetup = (): void => {
+    setQQOpen(false);
+    if (chatOpen)
+      requestAnimationFrame(() => composerRef.current?.querySelector('textarea')?.focus());
+    else restoreAvatarFocus();
+  };
   const closeChat = (): void => {
     setChatOpen(false);
     restoreAvatarFocus();
@@ -995,18 +1014,11 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
                   event.stopPropagation();
-                  setQQOpen(false);
-                  restoreAvatarFocus();
+                  closeQQSetup();
                 }
               }}
             >
-              <QQSetupSteps
-                setup={qq}
-                onDismiss={() => {
-                  setQQOpen(false);
-                  restoreAvatarFocus();
-                }}
-              />
+              <QQSetupSteps setup={qq} onDismiss={closeQQSetup} />
             </section>
           </div>
         ) : bubbleAllowed && bubbleText !== null ? (
@@ -1028,10 +1040,11 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             }}
           />
         ) : null}
-        {chatPresence.present && !qqVisible ? (
+        {chatPresence.present ? (
           <div
             className="pet-root__compose"
             ref={composerRef}
+            hidden={qqVisible}
             data-closing={chatPresence.closing}
             inert={chatPresence.closing}
             aria-hidden={chatPresence.closing}
@@ -1043,6 +1056,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
               blockedReason={blockedReason}
               onSend={send}
               onClose={closeChat}
+              {...qqEntry}
             />
           </div>
         ) : null}
@@ -1055,16 +1069,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             connectionLabel={connection?.label ?? null}
             chatOpen={chatOpen}
             chatDisabled={!companion.available}
-            {...(qq.available && (qq.state?.installed || qq.readError)
-              ? {
-                  onQQSetup: () => {
-                    setChatOpen(false);
-                    setMenuOpen(false);
-                    setQQOpen(true);
-                    requestAnimationFrame(() => qqRef.current?.focus());
-                  },
-                }
-              : {})}
+            {...qqEntry}
             onChat={() => {
               openChat();
               setMenuOpen(false);

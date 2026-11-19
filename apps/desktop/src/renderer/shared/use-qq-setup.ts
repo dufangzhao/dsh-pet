@@ -6,6 +6,7 @@ import {
   type Result,
 } from '@pet/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { parseWebAddress } from '../../web-address.js';
 
 export const QQ_CLIENT_LABELS = {
   napcat: 'NapCat',
@@ -107,3 +108,57 @@ export function useQQSetup() {
 }
 
 export type QQSetupView = ReturnType<typeof useQQSetup>;
+
+export const QQ_CLIENT_HINT = {
+  napcat: 'NapCat 自动部署尚缺经核验的发行包。可接入已安装的实例。',
+  snowluma: 'SnowLuma 自动部署尚缺第三方部署授权。可接入已安装的实例。',
+  existing: '可填写已有客户端的管理页地址。',
+} satisfies Record<QQClientChoice, string>;
+
+interface AddressDraft {
+  revision: number;
+  value: string;
+}
+
+export function useQQManagementAddress(setup: QQSetupView) {
+  const selection = setup.state?.selection;
+  const revision = setup.state?.progressRevision;
+  const saved = setup.state?.managementUrl ?? '';
+  const [drafts, setDrafts] = useState<Partial<Record<QQClientChoice, AddressDraft | null>>>({});
+  const draft = selection && drafts[selection];
+  const value = draft?.value ?? saved;
+  const trimmed = value.trim();
+  const url = trimmed ? (parseWebAddress(trimmed)?.href ?? null) : null;
+  const invalid = trimmed !== '' && url === null;
+  const stale = !!draft && draft.revision !== revision;
+  const blocked = setup.busy || !!setup.readError;
+
+  function edit(next: string) {
+    if (!selection || revision === undefined) return;
+    setDrafts((current) => ({
+      ...current,
+      [selection]:
+        next === saved ? null : { revision: current[selection]?.revision ?? revision, value: next },
+    }));
+  }
+  async function save() {
+    if (!selection || !draft || stale || invalid || blocked) return false;
+    const actual = await setup.run(
+      (api) => api.saveManagementUrl({ expectedRevision: draft.revision, url }),
+      '未能保存管理页地址。',
+    );
+    if (actual?.selection !== selection || actual.managementUrl !== url) return false;
+    setDrafts((current) =>
+      current[selection] === draft ? { ...current, [selection]: null } : current,
+    );
+    return true;
+  }
+  function open() {
+    if (revision === undefined || !saved || draft || blocked) return;
+    return setup.run(
+      (api) => api.openManagement({ expectedRevision: revision }),
+      '未能打开服务设置。',
+    );
+  }
+  return { value, dirty: !!draft, invalid, stale, edit, reset: () => edit(saved), save, open };
+}

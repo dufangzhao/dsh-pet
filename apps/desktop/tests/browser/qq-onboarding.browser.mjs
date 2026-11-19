@@ -5,16 +5,15 @@
  * （与 `QQSetupController` + 本机宿主同语义：进度 CAS、配置修订、显式启动），
  * 然后真实点击、真实输入：
  *
+ * - 气泡内选择客户端、显式启动本机宿主、保存账号、跳过或保存管理页地址。
+ * - 启动和保存失败时停在当前步骤，确认读回后完成设置并回到聊天草稿。
  * - 设置 → 插件在 Agent 离线且未选客户端时也可启停本机宿主。
- * - 管理页地址归当前客户端，过期修订不能写入地址或打开其他实例。
- * - 桌宠气泡只问客户端、机器人账号，并可稍后继续或打开插件设置。
- * - 旧 QQ 页保留手动表单；其提交使桌宠中旧修订的账号草稿过期。
- * - 重新加载后保留选择和已保存的账号。
+ * - 管理页地址按客户端保存，过期修订不能写入地址或打开其他实例。
+ * - 桌宠和设置共用宿主配置，手配冲突保留原草稿，页面重载后读回已保存项。
  *
- * 这不是产品验收：没有真实 Electron/Main/preload，没有真实宿主进程和 QQ。
+ * 浏览器运行真实 renderer，Main/preload、宿主进程与 QQ 使用测试替身。
  *
- * 运行（显式选择）：
- *   TC_BROWSER=<chrome> node apps/desktop/tests/browser/qq-onboarding.browser.mjs
+ *   TC_BROWSER=<edge-or-chrome> node apps/desktop/tests/browser/qq-onboarding.browser.mjs
  *   可通过 TC_QQ_SCREENSHOTS 指定截图目录。
  *
  * 没有浏览器时以退出码 2 明确跳过，不静默通过。
@@ -100,7 +99,8 @@ const world = {
     phase: 'stopped',
     revision: 1,
     hostId: 'host-1',
-    bootId: 'boot-1',
+    bootId: 'boot-0',
+    error: null,
     configRevision: 1,
     appliedRevision: null,
     settings: {
@@ -116,12 +116,16 @@ const world = {
   },
   starts: 0,
   managementUrls: {},
+  prepareRequests: [],
   openRequests: [],
   openedUrls: [],
   saveRequests: [],
   targetsStopped: [],
+  rejectStart: false,
+  rejectAccount: false,
   rejectWeb: false,
   rejectSave: false,
+  beforePetSetupRead: null,
   records: [],
 };
 
@@ -201,7 +205,7 @@ function hostState() {
     revision: world.host.revision,
     phase: world.host.phase,
     view: world.host.phase === 'running' ? hostView() : null,
-    error: null,
+    error: world.host.error,
   };
 }
 
@@ -213,7 +217,12 @@ function setupState() {
     revision: host.revision + progress.progressRevision,
     managementUrl: world.managementUrls[progress.selection] ?? null,
     installed: true,
-    autoPrompt: progress.selection === null && !progress.deferred && !host.settings.accountId,
+    autoPrompt:
+      progress.selection === null &&
+      !progress.deferred &&
+      (live || host.phase === 'stopped') &&
+      !host.settings.accountId &&
+      host.configRevision === 1,
     hostPhase: host.phase,
     source: live
       ? {
@@ -229,21 +238,24 @@ function setupState() {
   };
 }
 
-function saveAccount(accountId) {
-  world.host.settings = { ...world.host.settings, accountId };
-  world.host.configRevision += 1;
-  world.host.appliedRevision = world.host.configRevision;
-  world.host.revision += 1;
-}
-
-/** 本机宿主面：与 `DesktopLocalHostBridge` 同名同形。 */
+/** 本机宿主面与 `DesktopLocalHostBridge` 同名同形。 */
 const hostApi = {
   getState: () => ok(hostState()),
   start: () => {
+    const host = world.host;
+    if (host.phase === 'running') return ok(hostState());
     world.starts += 1;
-    world.host.phase = 'running';
-    world.host.bootId = `boot-${world.starts}`;
-    world.host.revision += 1;
+    host.revision += 1;
+    if (world.rejectStart) {
+      const failure = fail('unavailable');
+      host.phase = 'failed';
+      host.error = failure.error;
+      notify();
+      return failure;
+    }
+    host.phase = 'running';
+    host.bootId = `boot-${world.starts}`;
+    host.error = null;
     notify();
     return ok(hostState());
   },
@@ -300,14 +312,26 @@ const setupApi = {
     notify();
     return ok(null);
   },
+  prepare: (input) => {
+    world.prepareRequests.push(input);
+    const { progress } = world;
+    if (input.expectedRevision !== progress.progressRevision) return fail('conflict');
+    if (!progress.selection || progress.deferred) return fail('not-ready');
+    const started = hostApi.start();
+    if (!started.ok) return started;
+    if (!setupState().source) return fail(started.value.error?.code ?? 'not-ready');
+    return ok(null);
+  },
   saveManagementUrl: (input) => {
     world.saveRequests.push(input);
     const { progress } = world;
     if (input.expectedRevision !== progress.progressRevision) return fail('conflict');
     if (!progress.selection) return fail('not-ready');
     if (world.rejectSave) return fail('unavailable');
-    if (input.url === null) delete world.managementUrls[progress.selection];
-    else world.managementUrls[progress.selection] = new URL(input.url).href;
+    const url = input.url === null ? null : new URL(input.url).href;
+    if ((world.managementUrls[progress.selection] ?? null) === url) return ok(null);
+    if (url === null) delete world.managementUrls[progress.selection];
+    else world.managementUrls[progress.selection] = url;
     world.progress = { ...progress, progressRevision: progress.progressRevision + 1 };
     notify();
     return ok(null);
@@ -324,21 +348,30 @@ const setupApi = {
   saveAccount: (input) => {
     const progress = world.progress;
     const host = world.host;
-    if (!progress.selection || progress.deferred) return fail('not-ready');
-    if (host.phase !== 'running') return fail('not-ready');
-    if (host.hostId !== input.hostId || host.bootId !== input.bootId) return fail('stale-owner');
     if (progress.progressRevision !== input.expectedProgressRevision) return fail('conflict');
+    if (!progress.selection || progress.deferred) return fail('not-ready');
+    if (host.phase !== 'running' || host.hostId !== input.hostId || host.bootId !== input.bootId)
+      return fail('stale-owner');
     if (host.configRevision !== input.expectedConfigRevision) return fail('conflict');
-    saveAccount(input.accountId);
-    notify();
-    return ok(null);
+    if (world.rejectAccount) return fail('unavailable');
+    const saved = hostApi.saveSource({
+      hostId: input.hostId,
+      bootId: input.bootId,
+      protocol: 'onebot-v11',
+      expectedRevision: input.expectedConfigRevision,
+      settings: { ...host.settings, accountId: input.accountId },
+    });
+    return saved.ok ? ok(null) : saved;
   },
 };
 
 async function installStubs(page, label) {
   await page.exposeFunction('__bridgeCall', async (surface, method, input) => {
     if (surface === 'host') return hostApi[method](input);
-    if (surface === 'setup') return setupApi[method](input);
+    if (surface === 'setup') {
+      if (label === 'pet' && method === 'getState') await world.beforePetSetupRead?.();
+      return setupApi[method](input);
+    }
     throw new Error(`unknown surface ${surface}`);
   });
   await page.exposeFunction('__openSettings', async (request) => {
@@ -364,6 +397,7 @@ async function installStubs(page, label) {
         return window.__bridgeCall('setup', 'getState', null);
       },
       updateProgress: (input) => window.__bridgeCall('setup', 'updateProgress', input),
+      prepare: (input) => window.__bridgeCall('setup', 'prepare', input),
       saveAccount: (input) => window.__bridgeCall('setup', 'saveAccount', input),
       saveManagementUrl: (input) => window.__bridgeCall('setup', 'saveManagementUrl', input),
       openManagement: (input) => window.__bridgeCall('setup', 'openManagement', input),
@@ -429,13 +463,20 @@ const client = card.getByRole('combobox', { name: 'QQ 客户端' });
 const address = card.getByLabel('管理页地址（选填）');
 const saveAddress = button(card, '保存地址');
 const openService = button(card, '打开服务设置');
+const phase = card.getByTestId('qq-host-phase');
 const petGuide = pet.getByRole('region', { name: 'QQ 接入向导' });
 const avatar = pet.getByTestId('pet-avatar');
-const account = guide(pet).getByLabel('机器人的 QQ 号是多少？');
+const composer = pet.getByTestId('pet-composer-input');
+const petStart = button(petGuide, '启动本机接入');
+const account = petGuide.getByLabel('机器人的 QQ 号是多少？');
+const petAddress = petGuide.getByLabel('管理页地址（选填）');
+const summary = petGuide.getByText('基础设置已保存', { exact: true });
+const finishSetup = button(petGuide, '完成');
 const manualForm = consolePage.getByTestId('local-source-form-onebot-v11');
 const manualAccount = manualForm.getByTestId('local-source-account-id');
 const existingUrl = 'http://127.0.0.1:3210/console';
 const napcatUrl = 'http://127.0.0.1:6099/webui';
+const chatDraft = '普通聊天草稿';
 
 async function screenshot(locator, filename) {
   const directory = process.env.TC_QQ_SCREENSHOTS;
@@ -458,65 +499,183 @@ function switchBeforeChangeNotification(selection) {
 }
 
 try {
-  await step('首次邀请只问客户端，选择与暂缓没有启动副作用', async () => {
+  await step('冷启动先询问客户端，选择和暂缓均不启动宿主', async () => {
     await Promise.all([pet.goto(`${origin}/pet/`), consolePage.goto(`${origin}/`)]);
-    await expect(guide(pet)).toContainText('想用哪个客户端接入 QQ？');
+    await expect(petGuide).toContainText('想用哪个客户端接入 QQ？');
+    await expect(petStart).toHaveCount(0);
+    await expect(account).toHaveCount(0);
     await screenshot(petGuide, 'pet-qq-choice.png');
-    await button(guide(pet), '已有 OneBot 客户端').click();
-    await expect(guide(pet)).toContainText('设置 → 插件 → QQ');
+    await button(petGuide, '已有 OneBot 客户端').click();
+    await expect(petStart).toBeEnabled();
     assert.equal(world.progress.selection, 'existing');
 
-    await button(pet, '稍后再说').click();
-    await expect(guide(pet)).toHaveCount(0);
+    await button(petGuide, '稍后再说').click();
+    await expect(petGuide).toHaveCount(0);
     assert.equal(world.progress.deferred, true);
     await resumeFromMenu();
-    await expect(guide(pet)).toContainText('上次停在');
-    await button(pet, '继续接入').click();
-    await expect(guide(pet)).toContainText('设置 → 插件 → QQ');
+    await expect(petGuide).toContainText('上次停在');
+    await button(petGuide, '继续接入').click();
+    await expect(petStart).toBeEnabled();
     assert.equal(world.progress.deferred, false);
     assert.equal(world.starts, 0);
+    assert.deepEqual(world.prepareRequests, []);
   });
 
-  await step('键盘可收起气泡并独立使用聊天输入', async () => {
+  await step('键盘收起向导后可正常聊天，再从聊天进入向导', async () => {
     const revision = world.progress.progressRevision;
-    await button(pet, '前往插件设置').press('Escape');
-    await expect(guide(pet)).toHaveCount(0);
+    await petStart.press('Escape');
+    await expect(petGuide).toHaveCount(0);
     await expect(avatar).toBeFocused();
     await avatar.press('Enter');
-    const composer = pet.getByTestId('pet-composer-input');
     await expect(composer).toBeFocused();
-    await composer.fill('普通聊天');
-    await expect(composer).toHaveValue('普通聊天');
-    await expect(guide(pet)).toHaveCount(0);
+    await composer.fill(chatDraft);
+    await button(pet, '配置 QQ 接入').click();
+    await expect(petStart).toBeEnabled();
+    await expect(composer).toBeHidden();
+    await expect(composer).toHaveValue(chatDraft);
+    assert.equal(world.progress.progressRevision, revision);
+  });
+
+  await step('气泡仅启动当前选择，过期或失败时停在启动步骤', async () => {
+    await consolePage.getByTestId('nav-plugins').click();
+    await expect(client).toHaveValue('existing');
+    await expect(phase).toHaveText('未运行');
+    await expect(guide(consolePage)).toHaveCount(0);
+
+    const staleRevision = switchBeforeChangeNotification('napcat');
+    await petStart.click();
+    await expect(petGuide.getByRole('alert')).toContainText('未能启动本机 QQ 接入');
+    await expect(petGuide).toContainText('NapCat');
+    await expect(account).toHaveCount(0);
+    assert.deepEqual(world.prepareRequests, [{ expectedRevision: staleRevision }]);
+    assert.equal(world.starts, 0);
+    await button(petGuide, '更换客户端').click();
+    await button(petGuide, '已有 OneBot 客户端').click();
+    await expect(petStart).toBeEnabled();
+    const expectedRevision = world.progress.progressRevision;
+
+    world.rejectStart = true;
+    await petStart.click();
+    await expect(petGuide.getByRole('alert')).toContainText('未能启动本机 QQ 接入');
+    await expect(petStart).toBeEnabled();
+    await expect(account).toHaveCount(0);
+    await expect(phase).toHaveText('启动失败');
+    assert.equal(world.starts, 1);
+    assert.equal(world.progress.progressRevision, expectedRevision);
+    world.rejectStart = false;
+
+    await petStart.click();
+    await expect(account).toBeFocused();
+    await expect(account).toHaveValue('');
+    await expect(phase).toHaveText('运行中');
+    await expect(card).toContainText('OneBot 未启用');
+    assert.deepEqual(world.prepareRequests.slice(1), [{ expectedRevision }, { expectedRevision }]);
+    assert.equal(world.starts, 2);
+    assert.equal(world.progress.progressRevision, expectedRevision);
+    assert.deepEqual(world.records, []);
+  });
+
+  await step('账号失败保留输入，宿主读回后才进入可选地址', async () => {
+    await button(card, '本机宿主与 Agent 设置').click();
+    await expect(manualAccount).toHaveValue('');
+    const saveAccount = button(petGuide, '保存账号');
+    await account.fill('abc');
+    await expect(saveAccount).toBeDisabled();
+    await account.fill('56789');
+    world.rejectAccount = true;
+    await account.press('Enter');
+    await expect(petGuide.getByRole('alert')).toContainText('未能保存 QQ 号');
+    await expect(account).toHaveValue('56789');
+    await expect(petAddress).toHaveCount(0);
+    await expect(manualAccount).toHaveValue('');
+    await expect(saveAccount).toBeEnabled();
+    world.rejectAccount = false;
+
+    // 让设置先收到宿主更新，气泡仍需等待自己的读回。
+    const read = Promise.withResolvers();
+    world.beforePetSetupRead = () => read.promise;
+    try {
+      await account.press('Enter');
+      await expect(manualAccount).toHaveValue('56789');
+      await expect(guide(pet)).toHaveAttribute('aria-busy', 'true');
+      await expect(petAddress).toHaveCount(0);
+      assert.equal(world.host.settings.accountId, '56789');
+    } finally {
+      world.beforePetSetupRead = null;
+      read.resolve();
+    }
+    await expect(petAddress).toBeFocused();
+    await expect(petGuide).toContainText('QQ 号 56789 已保存');
+  });
+
+  await step('跳过管理地址可完成引导，焦点和内容回到原聊天草稿', async () => {
+    await expect(petAddress).toHaveValue('');
+    await button(petGuide, '跳过').click();
+    await expect(summary).toBeVisible();
+    await expect(petGuide).toContainText('机器人 QQ 号 56789');
+    await expect(petGuide).toContainText('OneBot 未启用');
+    await expect(petGuide).toContainText('ws://127.0.0.1:6700/onebot');
+    await expect(button(petGuide, '打开客户端管理页')).toHaveCount(0);
+    await finishSetup.click();
+    await expect(petGuide).toHaveCount(0);
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(chatDraft);
+    assert.deepEqual(world.saveRequests, []);
+    assert.deepEqual(world.records, []);
+  });
+
+  await step('气泡可保存管理地址，失败留在原表单，成功读回地址再完成', async () => {
+    await button(pet, '配置 QQ 接入').click();
+    await expect(summary).toBeVisible();
+    await button(petGuide, '填写管理页地址').click();
+    const petSaveAddress = button(petGuide, '保存地址');
+    await petAddress.fill(`${existingUrl}?mode=test`);
+    await expect(petSaveAddress).toBeDisabled();
+    assert.deepEqual(world.saveRequests, []);
+
+    world.rejectSave = true;
+    await petAddress.fill(existingUrl);
+    await petSaveAddress.click();
+    await expect(petGuide.getByRole('alert')).toContainText('未能保存管理页地址');
+    await expect(petAddress).toHaveValue(existingUrl);
+    await expect(summary).toHaveCount(0);
+    assert.deepEqual(world.managementUrls, {});
+    await expect(petSaveAddress).toBeEnabled();
+    world.rejectSave = false;
+
+    await petAddress.press('Enter');
+    await expect(summary).toBeVisible();
+    await expect(petGuide).toContainText(`管理页 ${existingUrl}`);
+    await expect(button(petGuide, '打开客户端管理页')).toBeEnabled();
+    assert.equal(world.managementUrls.existing, existingUrl);
+    await finishSetup.click();
+    await expect(petGuide).toHaveCount(0);
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(chatDraft);
+    assert.deepEqual(world.records, []);
+    assert.deepEqual(world.openRequests, []);
     await composer.press('Escape');
     await expect(composer).toHaveCount(0);
-    assert.equal(world.progress.progressRevision, revision);
     await resumeFromMenu();
+    await expect(petGuide).toContainText(`管理页 ${existingUrl}`);
   });
 
-  await step('气泡打开插件页，账号和服务配置各有入口', async () => {
-    await button(pet, '前往插件设置').click();
+  await step('设置可停止气泡启动的宿主，并在未选客户端且 Agent 离线时启动', async () => {
+    await consolePage.getByTestId('nav-plugins').click();
     await expect(client).toHaveValue('existing');
-    assert.deepEqual(world.records, [
-      { page: 'pet', kind: 'settings.open', payload: { view: 'plugins' } },
-    ]);
-    await expect(guide(consolePage)).toHaveCount(0);
-    await expect(button(guide(pet), '启动本机接入')).toHaveCount(0);
-    await expect(address).toHaveValue('');
-    await expect(openService).toBeDisabled();
-    assert.deepEqual(world.openRequests, []);
-  });
+    await expect(address).toHaveValue(existingUrl);
+    await button(card, '停止本机接入').click();
+    await expect(phase).toHaveText('未运行');
+    await expect(petStart).toBeEnabled();
+    assert.deepEqual(world.targetsStopped, [{ hostId: 'host-1', bootId: 'boot-2' }]);
 
-  await step('未选择客户端、Agent 离线时可以显式启动本机宿主', async () => {
     await client.selectOption('');
     await expect(client).toHaveValue('');
-    const phase = card.getByTestId('qq-host-phase');
-    await expect(phase).toHaveText('未运行');
     await button(card, '启动本机接入').click();
     await expect(phase).toHaveText('运行中');
     await expect(card).toContainText('OneBot 未启用');
     assert.equal(world.progress.selection, null);
-    assert.equal(world.starts, 1);
+    assert.equal(world.starts, 3);
     assert.deepEqual(world.openRequests, []);
   });
 
@@ -530,17 +689,18 @@ try {
     await expect(card).toContainText('尚缺经核验的发行包');
     await expect(guide(pet)).toContainText('NapCat');
     await expect(openService).toBeDisabled();
-    assert.equal(world.starts, 1);
+    assert.equal(world.starts, 3);
   });
 
   await step('地址校验、保存失败与读回都反映在当前实例', async () => {
-    for (const suffix of ['?token=123', '#login', String.fromCharCode(127)]) {
+    const writes = world.saveRequests.length;
+    for (const suffix of ['?mode=test', '#login', String.fromCharCode(127)]) {
       await address.fill(napcatUrl + suffix);
       await expect(saveAddress).toBeDisabled();
     }
-    await address.fill('http://user:password@127.0.0.1:6099/webui');
+    await address.fill('http://example:placeholder@127.0.0.1:6099/webui');
     await expect(saveAddress).toBeDisabled();
-    assert.deepEqual(world.saveRequests, []);
+    assert.equal(world.saveRequests.length, writes);
 
     world.rejectSave = true;
     await address.fill(napcatUrl);
@@ -550,6 +710,7 @@ try {
     await expect(openService).toBeDisabled();
     assert.equal(world.managementUrls.napcat, undefined);
 
+    await expect(saveAddress).toBeEnabled();
     world.rejectSave = false;
     await address.press('Enter');
     await expect(openService).toBeEnabled();
@@ -561,14 +722,14 @@ try {
   });
 
   await step('切换实例不借用旧地址，过时的打开请求不能打开新目标', async () => {
-    await client.selectOption('existing');
-    await expect(client).toHaveValue('existing');
+    await client.selectOption('snowluma');
+    await expect(client).toHaveValue('snowluma');
     await expect(address).toHaveValue('');
     await expect(openService).toBeDisabled();
-    await address.fill(existingUrl);
-    await saveAddress.click();
+    await client.selectOption('existing');
+    await expect(client).toHaveValue('existing');
+    await expect(address).toHaveValue(existingUrl);
     await expect(openService).toBeEnabled();
-    assert.equal(world.managementUrls.existing, existingUrl);
     await openService.click();
     await expect(openService).toBeEnabled();
     assert.deepEqual(world.openedUrls, [napcatUrl, existingUrl]);
@@ -618,17 +779,11 @@ try {
     await screenshot(card, 'settings-qq-client.png');
   });
 
-  await step('气泡保存账号，旧 QQ 页从同一宿主读取新值', async () => {
-    await button(card, '本机宿主与 Agent 设置').click();
-    await expect(manualAccount).toHaveValue('');
-    await account.fill('56789');
-    await account.press('Enter');
-    await expect(manualAccount).toHaveValue('56789');
-    await expect(button(pet, '保存账号')).toBeDisabled();
-    assert.equal(world.host.settings.accountId, '56789');
-  });
-
   await step('旧 QQ 页可手配，外部账号修改使气泡草稿过期', async () => {
+    await button(card, '本机宿主与 Agent 设置').click();
+    await expect(manualAccount).toHaveValue('56789');
+    await expect(summary).toBeVisible();
+    await button(petGuide, '修改账号').click();
     await account.fill('12345');
     await manualAccount.fill('67890');
     await manualForm.getByTestId('local-source-save').click();
@@ -648,10 +803,12 @@ try {
     await account.fill('78901');
     await account.press('Enter');
     await expect(manualAccount).toHaveValue('78901');
+    await expect(petGuide).toContainText('机器人 QQ 号 78901');
     await expect(save).toBeDisabled();
     await expect(manualForm.getByTestId('local-source-secret-blocked')).toHaveCount(0);
 
     await manualAccount.fill('12345');
+    await button(petGuide, '修改账号').click();
     await account.fill('67890');
     await account.press('Enter');
     await expect(manualForm.getByTestId('local-source-form-saved')).toHaveText('已保存 修订 5');
@@ -669,16 +826,22 @@ try {
     await pet.waitForFunction(() => window.__testReads > 0);
     await expect(guide(pet)).toHaveCount(0);
     await resumeFromMenu();
-    await expect(account).toHaveValue('67890');
+    await expect(summary).toBeVisible();
+    await expect(petGuide).toContainText('机器人 QQ 号 67890');
+    await expect(petGuide).toContainText(`管理页 ${existingUrl}`);
     await consolePage.setViewportSize({ width: 880, height: 720 });
     await consolePage.getByTestId('nav-plugins').click();
     await expect(client).toHaveValue('existing');
     await expect(address).toHaveValue(existingUrl);
     await button(card, '停止本机接入').click();
-    await expect(card.getByTestId('qq-host-phase')).toHaveText('未运行');
-    assert.deepEqual(world.targetsStopped, [{ hostId: 'host-1', bootId: 'boot-1' }]);
+    await expect(phase).toHaveText('未运行');
+    assert.deepEqual(world.targetsStopped, [
+      { hostId: 'host-1', bootId: 'boot-2' },
+      { hostId: 'host-1', bootId: 'boot-3' },
+    ]);
     assert.deepEqual(world.openedUrls, [napcatUrl, existingUrl]);
-    assert.equal(world.starts, 1);
+    assert.equal(world.starts, 3);
+    assert.deepEqual(world.records, []);
   });
 } catch {
   // 失败已记录；上面的步骤依赖前一步的界面，继续跑只会产生噪声。

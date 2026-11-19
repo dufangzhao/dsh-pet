@@ -10,6 +10,7 @@ export interface PetComposerProps {
   /** 现在不能发的原因；有值时写在输入框下面，而不是只靠 tooltip。 */
   blockedReason?: string | null;
   onClose?(): void;
+  onQQSetup?(): void;
 }
 
 export function PetComposer({
@@ -18,6 +19,7 @@ export function PetComposer({
   onSend,
   blockedReason = null,
   onClose,
+  onQQSetup,
 }: PetComposerProps): React.JSX.Element {
   const [text, setText] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -120,6 +122,11 @@ export function PetComposer({
           {blockedReason}
         </p>
       )}
+      {onQQSetup ? (
+        <button type="button" className="pet-composer__setup" onClick={onQQSetup}>
+          配置 QQ 接入
+        </button>
+      ) : null}
       {onClose ? (
         <button
           type="button"

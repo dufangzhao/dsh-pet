@@ -23,8 +23,7 @@ export async function handleQQSetupRequest(
   args: readonly unknown[],
   controller: Pick<QQSetupController, Action>,
 ): Promise<Result<QQSetupState | null>> {
-  const management = action === 'saveManagementUrl' || action === 'openManagement';
-  if (!isTrustedPetSource(source) || (management && source.role !== 'console'))
+  if (!isTrustedPetSource(source))
     return { ok: false, error: makeError('permission-denied', false) };
   try {
     if (action === 'getState')

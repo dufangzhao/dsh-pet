@@ -142,9 +142,9 @@
       </figure>
     </section>
     <section id="qq" aria-labelledby="qq-title">
-      <h2 id="qq-title">一次 QQ 接入，三个界面各做一件事</h2>
+      <h2 id="qq-title">在对话气泡里完成 QQ 基础设置</h2>
       <figure>
-        <ol class="journey"><li><b>从插件栏启用 QQ。</b> 在桌宠中选 NapCat、SnowLuma 或已有客户端。QQ 插件负责准备所选连接服务并报告实际状态。</li><li><b>用气泡完成基础引导。</b> QQ 插件提交问题和选项，气泡插件呈现它们并回传选择。进度归 QQ，用户收起后可从设置接着配。</li><li><b>去所选服务完成详细配置。</b> 点击「打开服务设置」进入该实例自己的 Web 管理页，处理登录与协议设置。回到桌宠可查看账号及 Agent 桥接状态。</li></ol>
+        <ol class="journey"><li><b>在气泡选择客户端。</b> 首次打开时选择 NapCat、SnowLuma 或已有客户端。以后可以从聊天框点「配置 QQ 接入」。</li><li><b>在原处填写并保存。</b> 启动本机接入，填入机器人 QQ 号，再填写或跳过管理页地址。核对保存结果后点「完成」，继续刚才的对话。</li><li><b>在客户端登录。</b> 有可用的管理地址时，从气泡点「打开客户端管理页」进入对应实例。设置页也能管理同一份配置。 <a href="40-qq-platform-entry.md">QQ 接入说明</a></li></ol>
         <figcaption>按此设计，更换气泡插件后可接续原有 QQ 配置。停用 QQ 会撤回它的引导。语音等插件也能通过同一接口提供选项。</figcaption>
       </figure>
     </section>
@@ -159,7 +159,7 @@
       <dl class="ledger">
         <div><dt>人设与记忆</dt><dd>服务保存人设和可编辑的事实，已按身份限制可见范围。跨私聊与公共群聊共享哪些记忆，仍需逐场景验收。 <a href="37-persona-and-memory.md">人设与记忆</a></dd></div>
         <div><dt>共享语音</dt><dd>已有结束录音后转写并发送、桌宠朗读正式回复两条路径。公开样本的真实识别和一次真实短句合成已有记录，Windows 物理麦克风与扬声器联测待做。 <a href="../qa/fixtures/companion-voice-input/acceptance.md">识别记录</a> · <a href="../qa/fixtures/companion-speech-output/acceptance.md">合成记录</a></dd></div>
-        <div><dt>QQ 双协议</dt><dd>官方机器人和 OneBot 已有受控收发、重连和去重记录。现有气泡与设置可接续基础配置；从插件栏部署所选客户端、进入该实例管理页、真实扫码与好友收件须分别验收。 <a href="../.trellis/tasks/11-18-qq-client-onboarding/prd.md">首次接入</a> · <a href="../.trellis/tasks/11-13-local-plugin-host-qq-bridge/progress.md">桥接记录</a></dd></div>
+        <div><dt>QQ 双协议</dt><dd>官方机器人和 OneBot 已有受控收发、重连和去重记录。Windows 便携版已在气泡保存账号和管理地址，重启桌宠与宿主后读回了相同配置。协议端部署、真实登录及好友收件仍待验收。 <a href="../.trellis/tasks/11-18-qq-client-onboarding/prd.md">首次接入</a> · <a href="../.trellis/tasks/11-13-local-plugin-host-qq-bridge/progress.md">桥接记录</a></dd></div>
         <div><dt>Trellis 总体进度</dt><dd>统一架构父任务列出的 8 个子任务中，7 个已归档。本地宿主与 QQ 桥仍在进行，原 preview.9 ZIP 的复验等待原件。设置页迁移另列为预览任务，等待视觉确认。Windows 全量测试还留有平台差异。 <a href="../.trellis/tasks/11-06-unified-companion-architecture/task.json">父任务</a> · <a href="41-windows-development-handoff.md">Windows 交接</a></dd></div>
       </dl>
     </section>

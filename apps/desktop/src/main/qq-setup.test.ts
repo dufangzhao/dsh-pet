@@ -156,9 +156,6 @@ it('opens only the saved page of the selected service, including after a version
   expect(await settings.openManagement({ expectedRevision: 1 })).toMatchObject({
     error: { code: 'not-ready' },
   });
-  expect(await pet.saveManagementUrl({ expectedRevision: 1, url })).toMatchObject({
-    error: { code: 'permission-denied' },
-  });
   for (const invalidUrl of [
     'file:///ui',
     'https://u:p@host.test/ui',
@@ -171,15 +168,13 @@ it('opens only the saved page of the selected service, including after a version
     expect(
       await settings.saveManagementUrl({ expectedRevision: 1, url: invalidUrl }),
     ).toMatchObject({ error: { code: 'invalid-input' } });
-  expect((await settings.saveManagementUrl({ expectedRevision: 1, url })).ok).toBe(true);
-  expect(await settings.openManagement({ expectedRevision: 1 })).toMatchObject({
+  expect((await pet.saveManagementUrl({ expectedRevision: 1, url })).ok).toBe(true);
+  expect(await settings.getState()).toMatchObject({ value: { managementUrl: url } });
+  expect(await pet.openManagement({ expectedRevision: 1 })).toMatchObject({
     error: { code: 'conflict' },
   });
-  expect(await pet.openManagement({ expectedRevision: 2 })).toMatchObject({
-    error: { code: 'permission-denied' },
-  });
   expect(openExternal).not.toHaveBeenCalled();
-  expect((await settings.openManagement({ expectedRevision: 2 })).ok).toBe(true);
+  expect((await pet.openManagement({ expectedRevision: 2 })).ok).toBe(true);
   expect(
     (await pet.updateProgress({ expectedRevision: 2, selection: 'snowluma', deferred: false })).ok,
   ).toBe(true);

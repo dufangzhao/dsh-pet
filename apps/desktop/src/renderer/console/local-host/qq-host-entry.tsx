@@ -2,16 +2,16 @@ import {
   QQ_ONEBOT_PLUGIN_ID,
   errorMessage,
   type DesktopLocalHostState,
-  type QQClientChoice,
   type QQSetupState,
   type Result,
 } from '@pet/contracts';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 
-import { parseWebAddress } from '../../../web-address.js';
 import {
   QQ_CLIENT_CHOICES,
+  QQ_CLIENT_HINT,
   QQ_CLIENT_LABELS,
+  useQQManagementAddress,
   useQQSetup,
   type QQSetupView,
 } from '../../shared/use-qq-setup.js';
@@ -148,17 +148,6 @@ const CLIENT_OPTIONS = [
   })),
 ];
 
-const MANUAL_SETUP: Readonly<Record<QQClientChoice, string>> = {
-  napcat: 'NapCat 自动部署暂不可用，尚缺经核验的发行包。可手动安装，再填入该实例的管理页地址。',
-  snowluma: 'SnowLuma 自动部署暂不可用，尚缺第三方部署授权。可手动安装，再填入该实例的管理页地址。',
-  existing: '请填入已有客户端实例的管理页地址。',
-};
-
-interface AddressDraft {
-  readonly revision: number;
-  readonly value: string;
-}
-
 function ClientSettings({
   setup,
   state,
@@ -166,29 +155,9 @@ function ClientSettings({
   setup: QQSetupView;
   state: QQSetupState;
 }): JSX.Element {
-  const { selection, progressRevision, managementUrl } = state;
-  const [drafts, setDrafts] = useState<Partial<Record<QQClientChoice, AddressDraft | null>>>({});
-  const draft = selection && drafts[selection];
-  const saved = managementUrl ?? '';
-  const value = draft?.value ?? saved;
-  const trimmed = value.trim();
-  const url = trimmed ? (parseWebAddress(trimmed)?.href ?? null) : null;
-  const invalid = trimmed !== '' && url === null;
-  const stale = !!draft && draft.revision !== progressRevision;
+  const { selection, managementUrl } = state;
+  const address = useQQManagementAddress(setup);
   const blocked = setup.busy || !!setup.readError;
-
-  async function save() {
-    if (!selection || !draft || stale || invalid || blocked) return;
-    const actual = await setup.run(
-      (api) => api.saveManagementUrl({ expectedRevision: draft.revision, url }),
-      '未能保存管理页地址。',
-    );
-    if (actual?.selection === selection && actual.managementUrl === url) {
-      setDrafts((current) =>
-        current[selection] === draft ? { ...current, [selection]: null } : current,
-      );
-    }
-  }
 
   return (
     <div className="host-sub" aria-busy={setup.busy}>
@@ -211,14 +180,16 @@ function ClientSettings({
           className="qq-service-settings"
           onSubmit={(event) => {
             event.preventDefault();
-            void save();
+            void address.save();
           }}
         >
-          {managementUrl === null ? <p className="host-note">{MANUAL_SETUP[selection]}</p> : null}
+          {managementUrl === null ? <p className="host-note">{QQ_CLIENT_HINT[selection]}</p> : null}
           <Field
             label="管理页地址（选填）"
             hint="填写实例的 HTTP 或 HTTPS 地址，省略账号、密码、查询参数和片段。清空后保存可移除地址。"
-            {...(invalid && !stale ? { error: '请填写有效的 HTTP 或 HTTPS 管理页地址。' } : {})}
+            {...(address.invalid && !address.stale
+              ? { error: '请填写有效的 HTTP 或 HTTPS 管理页地址。' }
+              : {})}
           >
             {({ inputId, describedBy, invalid }) => (
               <input
@@ -229,49 +200,32 @@ function ClientSettings({
                 inputMode="url"
                 autoComplete="off"
                 spellCheck={false}
-                value={value}
+                value={address.value}
                 disabled={blocked}
-                readOnly={stale}
-                onChange={(event) => {
-                  const next = event.currentTarget.value;
-                  setDrafts((current) => ({
-                    ...current,
-                    [selection]:
-                      next === saved
-                        ? null
-                        : { revision: draft?.revision ?? progressRevision, value: next },
-                  }));
-                }}
+                readOnly={address.stale}
+                onChange={(event) => address.edit(event.currentTarget.value)}
               />
             )}
           </Field>
-          {stale ? (
+          {address.stale ? (
             <p role="status" className="host-note">
               接入设置已更新。请载入当前保存的地址后再编辑。
             </p>
           ) : null}
           <div className="host-actions">
-            {stale ? (
-              <Button
-                disabled={blocked}
-                onClick={() => setDrafts((current) => ({ ...current, [selection]: null }))}
-              >
+            {address.stale ? (
+              <Button disabled={blocked} onClick={address.reset}>
                 载入已保存地址
               </Button>
             ) : (
-              <Button type="submit" disabled={blocked || !draft || invalid}>
+              <Button type="submit" disabled={blocked || !address.dirty || address.invalid}>
                 保存地址
               </Button>
             )}
             <Button
               variant="primary"
-              disabled={blocked || !!draft || managementUrl === null}
-              onClick={() =>
-                void setup.run(
-                  (api) => api.openManagement({ expectedRevision: progressRevision }),
-                  '未能打开服务设置。',
-                )
-              }
+              disabled={blocked || address.dirty || managementUrl === null}
+              onClick={() => void address.open()}
             >
               打开服务设置
             </Button>
