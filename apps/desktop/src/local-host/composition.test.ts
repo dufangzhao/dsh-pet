@@ -7,19 +7,19 @@ import { MemoryConfigStore } from '@pet/host-kernel';
 import { QQAgentLink } from '@pet/local-host';
 import { DesktopLocalHostController } from '../main/local-host-controller.js';
 import { QQSetupController } from '../main/qq-setup.js';
-import { attachLocalManagement } from '../../../../packages/local-host/src/management.js';
-import { openPrivateDirectory } from '../../../../packages/local-host/src/rendezvous.js';
+import * as management from '../../../../packages/local-host/src/management.js';
+import * as rendezvous from '../../../../packages/local-host/src/rendezvous.js';
 import { createProductionLocalHost } from './composition.js';
 import { startLocalHostDaemon } from './daemon.js';
 
 const cleanup: Array<() => Promise<void>> = [];
 /** Each Windows ACL/identity check starts PowerShell and compiles its native helper (~0.9s). */
-const nativeTimeout = process.platform === 'win32' ? 120_000 : 5_000;
+const nativeTimeout = process.platform === 'win32' ? 120_000 : undefined;
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const close of cleanup.splice(0).reverse()) await close();
-});
-async function fixture() {
+}, nativeTimeout);
+async function startDaemon(onStopped: () => void = () => {}) {
   const temporary = await mkdtemp(path.join(tmpdir(), 'local-host-production-')),
     root = await realpath(temporary),
     identity = await lstat(root);
@@ -34,7 +34,7 @@ async function fixture() {
   });
   // Production always opens the role profile through openPrivateDirectory; a bare mkdtemp
   // directory only satisfies that contract on POSIX, where mkdtemp already creates 0700.
-  const profile = await openPrivateDirectory(path.join(root, 'profile'));
+  const profile = await rendezvous.openPrivateDirectory(path.join(root, 'profile'));
   const composition = createProductionLocalHost({
     dataDirectory: path.join(profile.path, 'plugin-data'),
   });
@@ -42,14 +42,71 @@ async function fixture() {
     directory: path.join(profile.path, 'management'),
     packageVersion: '0.0.0',
     ...composition,
-    onStopped: () => {},
+    onStopped,
   });
   cleanup.push(() => daemon.close());
-  const client = await attachLocalManagement(daemon.rendezvous);
+  return daemon;
+}
+async function fixture() {
+  const daemon = await startDaemon();
+  const client = await management.attachLocalManagement(daemon.rendezvous);
   cleanup.push(() => client.close());
   const target = { hostId: client.identity.hostId, bootId: client.identity.bootId };
   return { client, daemon, target };
 }
+it(
+  'retires discovery when stopped before publication finishes',
+  async () => {
+    const events: string[] = [];
+    const start = management.startLocalManagement;
+    const publish = rendezvous.publishRendezvous;
+    let transportClosed!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      transportClosed = resolve;
+    });
+    let exited!: () => void;
+    const exit = new Promise<void>((resolve) => {
+      exited = resolve;
+    });
+    vi.spyOn(management, 'startLocalManagement').mockImplementationOnce(async (options) => {
+      const server = await start(options);
+      return {
+        ...server,
+        close: async () => {
+          await server.close();
+          transportClosed();
+        },
+      };
+    });
+    vi.spyOn(rendezvous, 'publishRendezvous').mockImplementationOnce(
+      async (directory, record, previous) => {
+        const publication = await publish(directory, record, previous);
+        const client = await management.attachLocalManagement(record);
+        try {
+          expect(await client.stop()).toMatchObject({ ok: true, value: { phase: 'stopped' } });
+          await closed;
+          // Let shutdown reach retirement while post-publication verification is still pending.
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        } finally {
+          await client.close();
+        }
+        return {
+          retire: async () => {
+            await publication.retire();
+            events.push('retired');
+          },
+        };
+      },
+    );
+    await startDaemon(() => {
+      events.push('exited');
+      exited();
+    });
+    await exit;
+    expect(events).toEqual(['retired', 'exited']);
+  },
+  nativeTimeout,
+);
 it(
   'reads back the account saved by the setup bubble from the same source that settings manages',
   async () => {
@@ -154,7 +211,7 @@ it(
     expect(committed).toMatchObject({ ok: true, value: { error: null } });
     await client.close();
     expect(client.signal.aborted).toBe(true);
-    const second = await attachLocalManagement(daemon.rendezvous);
+    const second = await management.attachLocalManagement(daemon.rendezvous);
     cleanup.push(() => second.close());
     const still = await second.view(target);
     if (!still.ok) throw new Error('Daemon was not independent');

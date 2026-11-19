@@ -99,7 +99,9 @@ export async function startOrAttachLocalHost(options: {
   );
   await once(child, 'spawn');
   child.unref();
-  const expires = performance.now() + 30000;
+  // On Windows, verifying a new profile and publishing its record can take over 30 seconds.
+  const discoveryTimeoutMs = process.platform === 'win32' ? 60_000 : 30_000;
+  const expires = performance.now() + discoveryTimeoutMs;
   // Bounded startup discovery only; no Agent IO/offline command retry or PID liveness inference.
   while (performance.now() < expires) {
     const ready = await readRendezvous(directory);

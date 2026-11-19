@@ -57,14 +57,16 @@ export async function startLocalHostDaemon(options: {
       await consoleBackend?.close?.();
       await kernel.close();
     })());
-  let publication: Awaited<ReturnType<typeof publishRendezvous>> | undefined;
+  let publication: ReturnType<typeof publishRendezvous> | undefined;
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> =>
     (closing ??= (async () => {
       // Never erase discovery or claim stopped if real native/kernel cleanup failed.
       await closeKernel();
       await server?.close();
-      await publication?.retire();
+      // A client can request a stop while the published record is still being verified.
+      const published = await publication;
+      await published?.retire();
     })());
   try {
     consoleBackend = await options.createConsole?.(kernel, identity, () => server?.changed());
@@ -92,7 +94,8 @@ export async function startLocalHostDaemon(options: {
       endpoint: server.endpoint,
       managementCapability: capability,
     };
-    publication = await publishRendezvous(directory, rendezvous, previous);
+    publication = publishRendezvous(directory, rendezvous, previous);
+    await publication;
     return { identity, rendezvous, kernel, close };
   } catch (error) {
     await close();
