@@ -643,6 +643,27 @@ try {
     await screenshot(petGuide, 'pet-qq-account.png');
   });
 
+  await step('手配保存后跟随气泡改号，提交冲突仍保留未保存的输入', async () => {
+    const save = manualForm.getByTestId('local-source-save');
+    await account.fill('78901');
+    await account.press('Enter');
+    await expect(manualAccount).toHaveValue('78901');
+    await expect(save).toBeDisabled();
+    await expect(manualForm.getByTestId('local-source-secret-blocked')).toHaveCount(0);
+
+    await manualAccount.fill('12345');
+    await account.fill('67890');
+    await account.press('Enter');
+    await expect(manualForm.getByTestId('local-source-form-saved')).toHaveText('已保存 修订 5');
+    await save.click();
+    await expect(consolePage.getByTestId('local-host-notice')).toContainText(
+      '配置没有确认保存成功',
+    );
+    await expect(manualAccount).toHaveValue('12345');
+    await expect(save).toBeEnabled();
+    assert.equal(world.host.settings.accountId, '67890');
+  });
+
   await step('页面重载保留客户端、账号和实例地址，显式停止只发给当前宿主', async () => {
     await Promise.all([pet.reload(), consolePage.reload()]);
     await pet.waitForFunction(() => window.__testReads > 0);

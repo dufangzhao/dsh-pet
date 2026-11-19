@@ -262,8 +262,8 @@ export function LocalHostSection({
       owner: OperationOwner,
       work: () => Promise<Result<LocalHostConsoleMutation>>,
       failure: string,
-      /** 重读视图之后再刷新某个只读投影；仍在 busy 内，避免半截可点。 */
-      after?: () => Promise<void>,
+      /** 同一宿主重读后回调。写入未全部确认时传 null，草稿保留原修订。 */
+      after?: (confirmedView: LocalHostConsoleView | null) => void | Promise<void>,
     ): Promise<void> => {
       if (bridge === null) return;
       const token = Symbol('local-host');
@@ -282,7 +282,9 @@ export function LocalHostSection({
           setNotice(`${failure}（${errorMessage(result.error)}）`);
         }
         await reread();
-        if (after !== undefined) await after();
+        if (after && stillOurs(token, owner)) {
+          await after(result.ok && result.value.error === null ? latest.current.view : null);
+        }
       } catch {
         if (stillOurs(token, owner)) setNotice(failure);
       } finally {
@@ -372,16 +374,8 @@ export function LocalHostSection({
             : bridge.setSourcePreset({ ...target, preset: value as PermissionPreset });
         },
         failure,
-        () => {
-          // 提交期间换了进程：这次刷新属于另一个世界，交给新世界的显式读取。
-          const now = latest.current.view;
-          if (
-            now === null ||
-            now.identity.hostId !== target.hostId ||
-            now.identity.bootId !== target.bootId
-          )
-            return Promise.resolve();
-          return readReview(selector).then(() => undefined);
+        async () => {
+          await readReview(selector);
         },
       );
     },
@@ -515,14 +509,21 @@ export function LocalHostSection({
               void changeTrust(source.protocol, review, 'preset', preset, '没能改变权限预设。');
             }}
             onSave={(command) => {
+              if (bridge === null || host === null) return;
+              const { protocol } = command;
               void mutate(
-                ownerOf(source.protocol),
-                async () => {
-                  if (bridge === null) throw new Error('no bridge');
-                  if (host === null) throw new Error('no host');
-                  return bridge.saveSource({ ...host, ...command });
-                },
+                ownerOf(protocol),
+                () => bridge.saveSource({ ...host, ...command }),
                 '配置没有确认保存成功；请读取最新状态后再决定。',
+                (confirmed) => {
+                  const saved = confirmed?.sources.find((item) => item.protocol === protocol);
+                  if (saved === undefined) return;
+                  setSourceDrafts((current) =>
+                    current[protocol] === draft
+                      ? { ...current, [protocol]: seedLocalSource(saved, host) }
+                      : current,
+                  );
+                },
               );
             }}
             onWriteSecret={(value) => {

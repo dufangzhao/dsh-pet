@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "Windows Edge 已通过构建产物的 11 项双窗口检查。真实扫码待隔离协议端就绪，验收范围见本任务需求。",
+  "notes": "双窗口验证及真实扫码的验收进度见本任务需求。",
   "meta": {}
 }
