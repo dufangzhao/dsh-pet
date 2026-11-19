@@ -11,6 +11,8 @@ export interface QQSetupProgress {
 export interface QQSetupState extends QQSetupProgress {
   readonly revision: number;
   readonly progressRevision: number;
+  /** Configured Web UI of the selected client instance. */
+  readonly managementUrl: string | null;
   /** Evidence of the OneBot plugin in the local host, independent of any QQ client. */
   readonly installed: boolean;
   readonly autoPrompt: boolean;
@@ -35,6 +37,8 @@ export const QQ_SETUP_IPC = {
   updateProgress: 'pet:qq-setup:progress',
   prepare: 'pet:qq-setup:prepare',
   saveAccount: 'pet:qq-setup:account',
+  saveManagementUrl: 'pet:qq-setup:management-url',
+  openManagement: 'pet:qq-setup:open-management',
   changed: 'pet:qq-setup:changed',
 } as const;
 export interface QQSetupBridge {
@@ -42,5 +46,7 @@ export interface QQSetupBridge {
   updateProgress(input: QQSetupProgress & { expectedRevision: number }): Promise<Result<null>>;
   prepare(input: { expectedRevision: number }): Promise<Result<null>>;
   saveAccount(input: QQSetupAccount): Promise<Result<null>>;
+  saveManagementUrl(input: { expectedRevision: number; url: string | null }): Promise<Result<null>>;
+  openManagement(input: { expectedRevision: number }): Promise<Result<null>>;
   onChanged(listener: () => void): () => void;
 }

@@ -67,6 +67,7 @@ it(
     const setup = new QQSetupController({
       host,
       packageInstalled: true,
+      openExternal: vi.fn(),
       freshProfile: () => true,
       store: new MemoryConfigStore(),
       changed() {},
@@ -115,6 +116,7 @@ it(
       host,
       store: new MemoryConfigStore(),
       packageInstalled: true,
+      openExternal: vi.fn(),
       freshProfile: () => false,
       changed() {},
     });

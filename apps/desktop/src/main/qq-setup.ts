@@ -8,16 +8,24 @@ import {
   type QQSetupState,
   type Result,
 } from '@pet/contracts';
-import { exactKeys, KernelFault, type ConfigStore } from '@pet/host-kernel';
+import { exactKeys, KernelFault, record, type ConfigStore } from '@pet/host-kernel';
+import { parseWebAddress } from '../web-address.js';
 
 const identity = { pluginId: 'host.qq-setup', instanceId: 'default' };
-type SavedProgress = QQSetupProgress & { progressRevision: number };
+type ManagementUrls = Partial<Record<QQClientChoice, string>>;
+type SavedProgress = QQSetupProgress & { progressRevision: number; managementUrls: ManagementUrls };
 const unwrap = <T>(result: Result<T>): T => {
   if (!result.ok) throw new KernelFault(result.error.code);
   return result.value;
 };
 export const isQQSetupSelection = (value: unknown): value is QQClientChoice | null =>
   value === null || value === 'napcat' || value === 'snowluma' || value === 'existing';
+
+function managementAddress(input: string): string {
+  const url = parseWebAddress(input);
+  if (!url) throw new KernelFault('invalid-input');
+  return url.href;
+}
 
 function currentSource(host: DesktopLocalHostState) {
   if (host.phase !== 'running' || !host.view) return null;
@@ -34,7 +42,7 @@ function reverseUrl(host: string, port: number, path: string): string {
   return `ws://${address}:${port}${path}`;
 }
 
-/** Main owns the choice and deferral. The daemon owns the account and transport. */
+/** Main stores setup progress and service URLs. The daemon owns the account and transport. */
 export class QQSetupController {
   #current: SavedProgress | undefined;
   #writing = false;
@@ -44,22 +52,31 @@ export class QQSetupController {
       host: Pick<DesktopLocalHostBridge, 'getState' | 'start' | 'saveSource'>;
       packageInstalled: boolean;
       freshProfile(): boolean;
+      openExternal(url: string): Promise<void>;
       changed(): void;
     },
   ) {}
 
   private async readProgress(): Promise<SavedProgress> {
     const stored = await this.options.store.read(identity);
-    if (!stored) return { selection: null, deferred: false, progressRevision: 0 };
+    const managementUrls: ManagementUrls = {};
+    if (!stored) return { selection: null, deferred: false, progressRevision: 0, managementUrls };
     const { selection, deferred } = stored.data;
-    if (
-      stored.schemaVersion !== 1 ||
-      !exactKeys(stored.data, ['selection', 'deferred']) ||
-      !isQQSetupSelection(selection) ||
-      typeof deferred !== 'boolean'
-    )
+    if (!isQQSetupSelection(selection) || typeof deferred !== 'boolean')
       throw new KernelFault('invalid-input');
-    return { selection, deferred, progressRevision: stored.revision };
+    const fields = ['selection', 'deferred'];
+    if (stored.schemaVersion === 2) {
+      fields.push('managementUrls');
+      const urls = record(stored.data['managementUrls'] ?? null);
+      if (!urls) throw new KernelFault('invalid-input');
+      for (const [client, url] of Object.entries(urls)) {
+        if (!isQQSetupSelection(client) || typeof url !== 'string')
+          throw new KernelFault('invalid-input');
+        managementUrls[client] = managementAddress(url);
+      }
+    } else if (stored.schemaVersion !== 1) throw new KernelFault('invalid-input');
+    if (!exactKeys(stored.data, fields)) throw new KernelFault('invalid-input');
+    return { selection, deferred, progressRevision: stored.revision, managementUrls };
   }
 
   private async snapshot() {
@@ -67,7 +84,7 @@ export class QQSetupController {
       const loaded = await this.readProgress();
       this.#current ??= loaded;
     }
-    // Capture both Main-owned snapshots in the same turn before awaiting host readback.
+    // Keep the progress revision paired with the host read started for this snapshot.
     const progress = this.#current;
     const host = unwrap(await this.options.host.getState());
     const live = currentSource(host);
@@ -88,7 +105,10 @@ export class QQSetupController {
           live.row.configRevision <= 1
         : host.phase === 'stopped' && this.options.freshProfile());
     return {
-      ...progress,
+      selection: progress.selection,
+      deferred: progress.deferred,
+      progressRevision: progress.progressRevision,
+      managementUrl: (progress.selection && progress.managementUrls[progress.selection]) ?? null,
       revision: host.revision + progress.progressRevision,
       installed,
       autoPrompt,
@@ -126,6 +146,21 @@ export class QQSetupController {
     }
   }
 
+  private async persist({ selection, deferred, managementUrls, progressRevision }: SavedProgress) {
+    const data = { selection, deferred, managementUrls };
+    const revision = progressRevision + 1;
+    const saved = await this.options.store.compareAndSet(identity, progressRevision || null, {
+      ...identity,
+      format: 1,
+      schemaVersion: 2,
+      revision,
+      data,
+    });
+    this.#current = saved ? { ...data, progressRevision: revision } : undefined;
+    this.options.changed();
+    if (!saved) throw new KernelFault('conflict');
+  }
+
   updateProgress({
     selection,
     deferred,
@@ -133,17 +168,28 @@ export class QQSetupController {
   }: QQSetupProgress & { expectedRevision: number }) {
     return this.change(expectedRevision, async (previous) => {
       if (selection === previous.selection && deferred === previous.deferred) return;
-      const next = { selection, deferred, progressRevision: expectedRevision + 1 };
-      const saved = await this.options.store.compareAndSet(identity, expectedRevision || null, {
-        ...identity,
-        format: 1,
-        schemaVersion: 1,
-        revision: next.progressRevision,
-        data: { selection, deferred },
-      });
-      this.#current = saved ? next : undefined;
-      this.options.changed();
-      if (!saved) throw new KernelFault('conflict');
+      await this.persist({ ...previous, selection, deferred });
+    });
+  }
+
+  saveManagementUrl(input: { expectedRevision: number; url: string | null }) {
+    return this.change(input.expectedRevision, async (progress) => {
+      const { selection } = progress;
+      if (!selection) throw new KernelFault('not-ready');
+      const url = input.url === null ? null : managementAddress(input.url);
+      if ((progress.managementUrls[selection] ?? null) === url) return;
+      const managementUrls = { ...progress.managementUrls };
+      if (url === null) delete managementUrls[selection];
+      else managementUrls[selection] = url;
+      await this.persist({ ...progress, managementUrls });
+    });
+  }
+
+  openManagement(input: { expectedRevision: number }) {
+    return this.change(input.expectedRevision, async ({ selection, managementUrls }) => {
+      const url = selection && managementUrls[selection];
+      if (!url) throw new KernelFault('not-ready');
+      await this.options.openExternal(url);
     });
   }
 

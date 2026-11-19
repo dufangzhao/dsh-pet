@@ -9,9 +9,6 @@ import type { JSX } from 'react';
 
 import type { DesktopLocalHostBridge } from '@pet/contracts';
 
-import { QQSetupSteps } from '../../shared/qq-setup-steps.js';
-import { useQQSetup } from '../../shared/use-qq-setup.js';
-import { Card } from '../minimal-ui/controls.js';
 import type { CompanionView } from '../../shared/use-companion.js';
 import { LocalHostSection } from '../local-host/local-host-section.js';
 import { readLocalHostBridge } from '../local-host/read-bridge.js';
@@ -24,14 +21,8 @@ export function QQPage({
   companion: CompanionView;
   bridge?: DesktopLocalHostBridge | null;
 }): JSX.Element {
-  const setup = useQQSetup();
   return (
     <>
-      {setup.available ? (
-        <Card title="QQ 接入向导">
-          <QQSetupSteps setup={setup} />
-        </Card>
-      ) : null}
       <QQStatusCard
         qq={qqOf(companion.state?.snapshot ?? null)}
         connectionId={companion.state?.connectionId ?? null}

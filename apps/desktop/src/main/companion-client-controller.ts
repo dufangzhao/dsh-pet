@@ -84,36 +84,11 @@ import {
 import type { CompanionVoiceSession } from './companion-voice-service.js';
 import type { CompanionSpeechSession, SpeechConnectionEvent } from './companion-speech-service.js';
 
-const hasControls = (text: string): boolean =>
-  [...text].some((character) => {
-    const code = character.codePointAt(0) ?? 0;
-    return code < 32 || code === 127;
-  });
+import { hasControls, parseWebAddress } from '../web-address.js';
+
 export function companionEndpoint(input: string): string {
-  if (
-    !input ||
-    input.length > 2048 ||
-    !/^https?:\/\//i.test(input) ||
-    /[\s\\?#]/.test(input) ||
-    hasControls(input) ||
-    /^https?:\/\/[^/]*@/i.test(input)
-  )
-    throw new KernelFault('invalid-input');
-  let url: URL;
-  try {
-    url = new URL(input);
-  } catch {
-    throw new KernelFault('invalid-input');
-  }
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    url.pathname !== '/'
-  )
-    throw new KernelFault('invalid-input');
+  const url = parseWebAddress(input);
+  if (url?.pathname !== '/') throw new KernelFault('invalid-input');
   return url.origin;
 }
 export function initialDesktopCompanionState(): DesktopCompanionState {

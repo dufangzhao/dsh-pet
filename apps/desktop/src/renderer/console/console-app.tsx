@@ -32,6 +32,7 @@ import { ModelPage } from './pages/model.js';
 import { PermissionsPage } from './pages/permissions.js';
 import { PersonaPage } from './pages/persona.js';
 import { PetPage } from './pages/pet.js';
+import { QQHostEntry } from './local-host/qq-host-entry.js';
 import { PluginConfigPanel } from './pages/plugin-config.js';
 import { PluginsPage } from './pages/plugins.js';
 import { QQPage } from './pages/qq.js';
@@ -88,7 +89,7 @@ const RECOVERY_TITLES: Readonly<Record<string, string>> = {
 };
 
 const RECOVERY_SUMMARY: Readonly<Record<string, string>> = {
-  plugins: '安装、来源信任与需要重启的改动都在这里；日常设置不用进这一页。',
+  plugins: '配置 QQ 接入，管理插件安装和启停。',
   permissions: '信任确认、请求审批与本机数据的去向。',
   about: '版本与许可。',
 };
@@ -138,8 +139,10 @@ export function ConsoleApp(): JSX.Element {
   useEffect(
     () =>
       window.petSettings?.onNavigate((request) => {
-        if (request.view === 'plugins') setView('plugins');
-        else if (request.view === 'about') setView('about');
+        if (request.view === 'plugins') {
+          setConfiguring(null);
+          setView('plugins');
+        } else if (request.view === 'about') setView('about');
         else {
           // 旧深链（voice、local-host）在这里落到现在真正存在的页，不留死页。
           const next = resolveConsoleView(request.view);
@@ -364,13 +367,16 @@ export function ConsoleApp(): JSX.Element {
         return <AboutPage {...shared} />;
       default:
         return (
-          <PluginsPage
-            {...shared}
-            onOpenConfig={setConfiguring}
-            onOpenPermissions={() => setView('permissions')}
-            pending={pluginActions.pending}
-            onAction={requestPluginAction}
-          />
+          <>
+            <QQHostEntry onOpenDetails={() => select('qq')} />
+            <PluginsPage
+              {...shared}
+              onOpenConfig={setConfiguring}
+              onOpenPermissions={() => setView('permissions')}
+              pending={pluginActions.pending}
+              onAction={requestPluginAction}
+            />
+          </>
         );
     }
   }

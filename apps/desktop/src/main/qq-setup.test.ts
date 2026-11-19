@@ -22,6 +22,7 @@ const host = () => ({
   })),
 });
 const frame = (name: 'pet' | 'console') => ({
+  role: name,
   senderId: name === 'pet' ? 7 : 8,
   expectedId: name === 'pet' ? 7 : 8,
   mainFrame: true,
@@ -31,9 +32,16 @@ const frame = (name: 'pet' | 'console') => ({
 function bridge(name: 'pet' | 'console', controller: QQSetupController) {
   return createQQSetupBridge(
     async (channel, ...args) => {
-      const action = (['getState', 'prepare', 'updateProgress', 'saveAccount'] as const).find(
-        (key) => QQ_SETUP_IPC[key] === channel,
-      );
+      const action = (
+        [
+          'getState',
+          'prepare',
+          'updateProgress',
+          'saveAccount',
+          'saveManagementUrl',
+          'openManagement',
+        ] as const
+      ).find((key) => QQ_SETUP_IPC[key] === channel);
       if (!action) throw new Error('Unexpected setup channel');
       return handleQQSetupRequest(frame(name), action, args, controller);
     },
@@ -51,6 +59,7 @@ it('offers the installed source on fresh profiles and preserves existing profile
       host: local,
       store: new MemoryConfigStore(),
       packageInstalled,
+      openExternal: vi.fn(),
       freshProfile: () => fresh,
       changed() {},
     });
@@ -79,6 +88,7 @@ it('persists one choice and deferral for both trusted frames and a restarted Mai
       store: new FileConfigStore(root),
       host: local,
       packageInstalled: true,
+      openExternal: vi.fn(),
       freshProfile: () => true,
       changed,
     });
@@ -116,12 +126,100 @@ it('persists one choice and deferral for both trusted frames and a restarted Mai
   }
 });
 
+it('opens only the saved page of the selected service, including after a version-one profile upgrade', async () => {
+  const store = new MemoryConfigStore();
+  const identity = { pluginId: 'host.qq-setup', instanceId: 'default' };
+  await store.compareAndSet(identity, null, {
+    ...identity,
+    format: 1,
+    schemaVersion: 1,
+    revision: 1,
+    data: { selection: 'existing', deferred: true },
+  });
+  const openExternal = vi.fn(async (_url: string) => {});
+  const create = () =>
+    new QQSetupController({
+      store,
+      host: host(),
+      packageInstalled: true,
+      freshProfile: () => false,
+      openExternal,
+      changed() {},
+    });
+  const main = create(),
+    pet = bridge('pet', main),
+    settings = bridge('console', main);
+  const url = 'http://127.0.0.1:6109/webui/';
+  expect(await settings.getState()).toMatchObject({
+    value: { selection: 'existing', deferred: true, managementUrl: null },
+  });
+  expect(await settings.openManagement({ expectedRevision: 1 })).toMatchObject({
+    error: { code: 'not-ready' },
+  });
+  expect(await pet.saveManagementUrl({ expectedRevision: 1, url })).toMatchObject({
+    error: { code: 'permission-denied' },
+  });
+  for (const invalidUrl of [
+    'file:///ui',
+    'https://u:p@host.test/ui',
+    url + '?token=x',
+    url + '#',
+    'http:///ui',
+    `${url}a\0b`,
+    url + '页'.repeat(240),
+  ])
+    expect(
+      await settings.saveManagementUrl({ expectedRevision: 1, url: invalidUrl }),
+    ).toMatchObject({ error: { code: 'invalid-input' } });
+  expect((await settings.saveManagementUrl({ expectedRevision: 1, url })).ok).toBe(true);
+  expect(await settings.openManagement({ expectedRevision: 1 })).toMatchObject({
+    error: { code: 'conflict' },
+  });
+  expect(await pet.openManagement({ expectedRevision: 2 })).toMatchObject({
+    error: { code: 'permission-denied' },
+  });
+  expect(openExternal).not.toHaveBeenCalled();
+  expect((await settings.openManagement({ expectedRevision: 2 })).ok).toBe(true);
+  expect(
+    (await pet.updateProgress({ expectedRevision: 2, selection: 'snowluma', deferred: false })).ok,
+  ).toBe(true);
+  expect(await settings.getState()).toMatchObject({ value: { managementUrl: null } });
+  expect(await settings.saveManagementUrl({ expectedRevision: 2, url })).toMatchObject({
+    error: { code: 'conflict' },
+  });
+  expect(await settings.openManagement({ expectedRevision: 3 })).toMatchObject({
+    error: { code: 'not-ready' },
+  });
+  const second = 'https://qq.example.test/settings';
+  expect((await settings.saveManagementUrl({ expectedRevision: 3, url: second })).ok).toBe(true);
+  expect((await settings.openManagement({ expectedRevision: 4 })).ok).toBe(true);
+  expect(
+    (await pet.updateProgress({ expectedRevision: 4, selection: 'existing', deferred: false })).ok,
+  ).toBe(true);
+  const restarted = bridge('console', create());
+  expect(await restarted.getState()).toMatchObject({
+    value: { managementUrl: url, progressRevision: 5 },
+  });
+  expect((await restarted.openManagement({ expectedRevision: 5 })).ok).toBe(true);
+  openExternal.mockRejectedValueOnce(new Error('no browser'));
+  expect(await restarted.openManagement({ expectedRevision: 5 })).toMatchObject({
+    error: { code: 'unavailable' },
+  });
+  expect((await restarted.saveManagementUrl({ expectedRevision: 5, url: null })).ok).toBe(true);
+  expect(await restarted.openManagement({ expectedRevision: 6 })).toMatchObject({
+    error: { code: 'not-ready' },
+  });
+  expect(openExternal.mock.calls).toEqual([[url], [second], [url], [url]]);
+});
+
 it('accepts only fixed requests from the exact Main-owned frame', async () => {
   const actions = {
     getState: vi.fn(),
     prepare: vi.fn(),
     updateProgress: vi.fn(),
     saveAccount: vi.fn(),
+    saveManagementUrl: vi.fn(),
+    openManagement: vi.fn(),
   };
   const source = frame('pet'),
     command = {
@@ -155,6 +253,13 @@ it('accepts only fixed requests from the exact Main-owned frame', async () => {
     ['updateProgress', [{ selection: 'unlisted', deferred: false, expectedRevision: 0 }]],
   ] as const)
     expect(await handleQQSetupRequest(source, action, args, actions)).toMatchObject({
+      error: { code: 'invalid-input' },
+    });
+  for (const [action, body] of [
+    ['openManagement', { expectedRevision: 0, url: 'https://other.example/' }],
+    ['saveManagementUrl', { expectedRevision: 0, url: 123 }],
+  ] as const)
+    expect(await handleQQSetupRequest(frame('console'), action, [body], actions)).toMatchObject({
       error: { code: 'invalid-input' },
     });
   for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();

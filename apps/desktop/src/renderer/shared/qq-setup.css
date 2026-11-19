@@ -73,9 +73,3 @@
 .qq-setup__foot {
   justify-content: space-between;
 }
-.qq-setup__facts {
-  color: var(--pet-popover-muted, var(--ink-quiet));
-}
-.qq-setup code {
-  user-select: all;
-}

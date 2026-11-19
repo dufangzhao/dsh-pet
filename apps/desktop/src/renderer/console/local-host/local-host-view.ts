@@ -31,7 +31,7 @@ const HOST_LABEL: Readonly<Record<LocalHostFacts['phase'], string>> = {
   failed: '启动失败',
 };
 
-export function hostLabel(facts: LocalHostFacts): string {
+export function hostLabel(facts: Pick<LocalHostFacts, 'phase'>): string {
   return HOST_LABEL[facts.phase];
 }
 
@@ -69,7 +69,7 @@ export function canStopHost(facts: LocalHostFacts): boolean {
   return facts.phase === 'running' || facts.phase === 'starting';
 }
 
-export function canStartHost(facts: LocalHostFacts): boolean {
+export function canStartHost(facts: Pick<LocalHostFacts, 'phase'>): boolean {
   return facts.phase === 'stopped' || facts.phase === 'failed';
 }
 

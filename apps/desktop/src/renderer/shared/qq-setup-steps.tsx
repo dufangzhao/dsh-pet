@@ -1,24 +1,7 @@
-import {
-  isOneBotId,
-  type QQClientChoice,
-  type QQSetupAccount,
-  type QQSetupState,
-} from '@pet/contracts';
+import { isOneBotId, type QQSetupAccount, type QQSetupState } from '@pet/contracts';
 import { useState, type JSX } from 'react';
-import { nativeLabel } from '../console/local-host/local-host-view.js';
-import type { QQSetupView } from './use-qq-setup.js';
+import { QQ_CLIENT_CHOICES, QQ_CLIENT_LABELS, type QQSetupView } from './use-qq-setup.js';
 import './qq-setup.css';
-
-const clients = {
-  napcat: 'NapCat',
-  snowluma: 'SnowLuma',
-  existing: '已有 OneBot 客户端',
-} satisfies Record<QQClientChoice, string>;
-const clientHelp: Record<QQClientChoice, string> = {
-  napcat: '当前没有可自动部署的已核验 NapCat 发行包。请在独立客户端登录，再配置反向连接。',
-  snowluma: 'SnowLuma 的独立登录会话尚未接入桌宠。请在客户端完成扫码，再配置反向连接。',
-  existing: '请在已有客户端登录，并使用 OneBot v11 反向 WebSocket。',
-};
 
 type Source = NonNullable<QQSetupState['source']>;
 
@@ -100,12 +83,10 @@ function AccountQuestion({
 
 export function QQSetupSteps({
   setup,
-  pet = false,
   onDismiss,
 }: {
   setup: QQSetupView;
-  pet?: boolean;
-  onDismiss?: () => void;
+  onDismiss: () => void;
 }): JSX.Element {
   const { state, busy, error, readError, progress } = setup;
   const [choosingAt, setChoosingAt] = useState<number | null>(null);
@@ -113,7 +94,7 @@ export function QQSetupSteps({
   const blocked = busy || !!readError;
   async function openSettings() {
     try {
-      setOpenError(!(await window.petSettings?.open({ view: 'qq' }))?.ok);
+      setOpenError(!(await window.petSettings?.open({ view: 'plugins' }))?.ok);
     } catch {
       setOpenError(true);
     }
@@ -127,7 +108,10 @@ export function QQSetupSteps({
             <>
               <p>
                 上次停在
-                {state.selection ? ` ${clients[state.selection]} 的接入配置` : '选择 QQ 客户端'}。
+                {state.selection
+                  ? ` ${QQ_CLIENT_LABELS[state.selection]} 的接入配置`
+                  : '选择 QQ 客户端'}
+                。
               </p>
               <button
                 type="button"
@@ -141,7 +125,7 @@ export function QQSetupSteps({
             <>
               <p className="qq-setup__question">想用哪个客户端接入 QQ？</p>
               <div className="qq-setup__actions">
-                {(Object.keys(clients) as QQClientChoice[]).map((choice) => (
+                {QQ_CLIENT_CHOICES.map((choice) => (
                   <button
                     type="button"
                     key={choice}
@@ -150,7 +134,7 @@ export function QQSetupSteps({
                       if (await progress(choice)) setChoosingAt(null);
                     }}
                   >
-                    {clients[choice]}
+                    {QQ_CLIENT_LABELS[choice]}
                   </button>
                 ))}
               </div>
@@ -158,7 +142,7 @@ export function QQSetupSteps({
           ) : (
             <>
               <div className="qq-setup__heading">
-                <strong>{clients[state.selection]}</strong>
+                <strong>{QQ_CLIENT_LABELS[state.selection]}</strong>
                 <button
                   className="qq-setup__link"
                   type="button"
@@ -168,44 +152,14 @@ export function QQSetupSteps({
                   更换客户端
                 </button>
               </div>
-              <p>{clientHelp[state.selection]}</p>
               {state.source ? (
-                <>
-                  {pet ? (
-                    <AccountQuestion
-                      setup={setup}
-                      source={state.source}
-                      revision={state.progressRevision}
-                    />
-                  ) : null}
-                  <p className="qq-setup__facts">
-                    {state.source.accountId
-                      ? `已保存账号 ${state.source.accountId}`
-                      : '尚未保存账号'}{' '}
-                    · {nativeLabel(state.source.phase)}
-                  </p>
-                  {state.source.reverseUrl ? (
-                    <p>
-                      反向地址 <code>{state.source.reverseUrl}</code>
-                    </p>
-                  ) : (
-                    <p>请在手动配置中核对可达的监听地址和端口。</p>
-                  )}
-                </>
+                <AccountQuestion
+                  setup={setup}
+                  source={state.source}
+                  revision={state.progressRevision}
+                />
               ) : (
-                <button
-                  type="button"
-                  disabled={
-                    blocked || state.hostPhase === 'starting' || state.hostPhase === 'stopping'
-                  }
-                  onClick={() =>
-                    void setup.run((api) =>
-                      api.prepare({ expectedRevision: state.progressRevision }),
-                    )
-                  }
-                >
-                  {state.hostPhase === 'starting' ? '本机接入正在启动…' : '启动本机接入'}
-                </button>
+                <p>请在「设置 → 插件 → QQ」启动本机 QQ 接入，再填写机器人的 QQ 号。</p>
               )}
             </>
           )}
@@ -227,33 +181,27 @@ export function QQSetupSteps({
           </button>
         </p>
       ) : null}
-      {openError ? <p role="alert">未能打开设置。可以从桌宠菜单进入“设置 → QQ”。</p> : null}
+      {openError ? <p role="alert">未能打开插件设置。请从桌宠菜单进入“设置 → 插件”。</p> : null}
       <div className="qq-setup__actions qq-setup__foot">
-        {pet ? (
-          <button type="button" className="qq-setup__link" onClick={() => void openSettings()}>
-            打开 QQ 设置
-          </button>
-        ) : (
-          <a className="qq-setup__link" href="#qq-manual">
-            手动配置
-          </a>
-        )}
+        <button type="button" className="qq-setup__link" onClick={() => void openSettings()}>
+          前往插件设置
+        </button>
         {state?.installed && !state.deferred ? (
           <button
             type="button"
             className="qq-setup__link"
             disabled={blocked}
             onClick={async () => {
-              if ((await progress(state.selection, true))?.deferred) onDismiss?.();
+              if ((await progress(state.selection, true))?.deferred) onDismiss();
             }}
           >
             稍后再说
           </button>
-        ) : onDismiss ? (
+        ) : (
           <button type="button" className="qq-setup__link" onClick={onDismiss}>
             收起
           </button>
-        ) : null}
+        )}
       </div>
     </div>
   );

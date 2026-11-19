@@ -1002,7 +1002,6 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             >
               <QQSetupSteps
                 setup={qq}
-                pet
                 onDismiss={() => {
                   setQQOpen(false);
                   restoreAvatarFocus();

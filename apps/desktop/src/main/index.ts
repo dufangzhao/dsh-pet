@@ -401,6 +401,7 @@ const startup = app
       store: new FileConfigStore(path.join(app.getPath('userData'), 'host-settings')),
       host: activeLocalPlugins,
       packageInstalled: await hasOneBotSource(),
+      openExternal: (url) => shell.openExternal(url),
       freshProfile: () =>
         lstatSync(path.join(localPluginProfile, 'plugin-data'), { throwIfNoEntry: false }) ===
         undefined,
@@ -434,7 +435,14 @@ const startup = app
         if (localRoles.includes(pluginId)) await ledger.record(pluginId, enabled);
       },
     );
-    for (const action of ['getState', 'updateProgress', 'prepare', 'saveAccount'] as const)
+    for (const action of [
+      'getState',
+      'updateProgress',
+      'prepare',
+      'saveAccount',
+      'saveManagementUrl',
+      'openManagement',
+    ] as const)
       ipcMain.handle(QQ_SETUP_IPC[action], (event, ...args: unknown[]) =>
         handleQQSetupRequest(requestSource(event), action, args, qqSetup),
       );

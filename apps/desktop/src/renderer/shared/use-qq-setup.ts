@@ -7,6 +7,14 @@ import {
 } from '@pet/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+export const QQ_CLIENT_LABELS = {
+  napcat: 'NapCat',
+  snowluma: 'SnowLuma',
+  existing: '已有 OneBot 客户端',
+} satisfies Record<QQClientChoice, string>;
+
+export const QQ_CLIENT_CHOICES = Object.keys(QQ_CLIENT_LABELS) as QQClientChoice[];
+
 export function useQQSetup() {
   const bridge = typeof window === 'undefined' ? undefined : window.petQQSetup;
   const [state, setState] = useState<QQSetupState | null>(null);
@@ -50,7 +58,7 @@ export function useQQSetup() {
     };
   }, [bridge, refresh]);
 
-  async function run(action: (api: QQSetupBridge) => Promise<Result<null>>) {
+  async function run(action: (api: QQSetupBridge) => Promise<Result<null>>, failure?: string) {
     if (!bridge || writing.current) return null;
     writing.current = true;
     setBusy(true);
@@ -58,12 +66,16 @@ export function useQQSetup() {
     try {
       const result = await action(bridge);
       if (!mounted.current) return null;
-      if (!result.ok) setActionError(errorMessage(result.error));
+      if (!result.ok) {
+        const detail = errorMessage(result.error);
+        setActionError(failure ? `${failure} ${detail}` : detail);
+      }
       const actual = await refresh();
       return result.ok ? actual : null;
     } catch {
       if (mounted.current) {
-        setActionError('操作结果无法确认，请核对本机配置。');
+        const detail = '操作结果无法确认，请核对本机配置。';
+        setActionError(failure ? `${failure} ${detail}` : detail);
         await refresh();
       }
       return null;
@@ -85,7 +97,10 @@ export function useQQSetup() {
     busy,
     error: readError ?? actionError,
     readError,
-    refresh,
+    refresh: () => {
+      setActionError(null);
+      return refresh();
+    },
     run,
     progress,
   };

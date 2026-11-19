@@ -71,6 +71,8 @@ export function createQQSetupBridge(
     updateProgress: call<null>(invoke, QQ_SETUP_IPC.updateProgress, 1),
     prepare: call<null>(invoke, QQ_SETUP_IPC.prepare, 1),
     saveAccount: call<null>(invoke, QQ_SETUP_IPC.saveAccount, 1),
+    saveManagementUrl: call<null>(invoke, QQ_SETUP_IPC.saveManagementUrl, 1),
+    openManagement: call<null>(invoke, QQ_SETUP_IPC.openManagement, 1),
     onChanged: subscription(listen),
   });
 }
