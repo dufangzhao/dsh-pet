@@ -159,3 +159,37 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 ### Next Steps
 
 - 所选隔离实例出现有效二维码后，由用户登录测试账号，再核对一条获准的私聊投递及好友收件。
+
+
+## Session 5: 桌宠插件自动注册设置栏与气泡表单
+
+**Date**: 2026-11-19
+**Task**: 桌宠插件自动注册设置栏与气泡表单
+**Branch**: `main`
+
+### Summary
+
+启用插件后，设置窗口自动列出它登记的栏目。开放给气泡的表单使用同一份已保存配置，另一窗口有草稿时会提示冲突。
+
+### Main Changes
+
+- `pet.ui-settings` 提供侧栏和气泡入口，`pet.page-qq` 注册「QQ 接入」并沿用原接入服务。普通插件用配置 Schema 和激活入口注册表单。可运行示例与 DSH 内置包对应关系见[设置栏目契约](../../../docs/adr/0001-controlled-ui-contributions.md#插件怎样增加一个设置栏)。
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d18fe5b` | feat(desktop): share plugin settings between the sidebar and chat bubble |
+
+### Testing
+
+- Windows 桌面回归通过 122 个文件、1,157 项用例。类型、lint、格式、契约与宿主内核回归通过。打包版通过三组浏览器脚本、六项[双窗口原生检查](../../../.cache/plugin-settings-native-lHLH2H/report.json)和五项[独立宿主生命周期检查](../../../.cache/plugin-settings-native-lHLH2H/local-host-report.json)。
+
+### Status
+
+动态设置栏已验收，使用已安装的提醒插件和隔离 QQ 配置验证了保存、冲突、停用与恢复。
+
+### 本地便携包
+
+- [Windows x64 便携版](../../../release/pet-plugin-settings-0.1.0-preview.12-win-x64.zip) 内的 3,758 个文件与实测包逐一核验。压缩包 SHA-256 为 `7673d43578301be701a916cd0f7091fdcc3e5800070c7f1ee84b104a64d52954`。
