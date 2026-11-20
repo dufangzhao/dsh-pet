@@ -33,7 +33,7 @@ import { PermissionsPage } from './pages/permissions.js';
 import { PersonaPage } from './pages/persona.js';
 import { PetPage } from './pages/pet.js';
 import { PluginConfigPanel, PluginConfigSections } from './pages/plugin-config.js';
-import { PluginsPage } from './pages/plugins.js';
+import { canOpenQQSettings, isDesktopQQPlugin, PluginsPage } from './pages/plugins.js';
 import { QQSettingsPage } from './pages/qq.js';
 import {
   pluginOwnerKey,
@@ -128,6 +128,20 @@ export function ConsoleApp(): JSX.Element {
   const voice = useConsoleVoice(companion);
   const presentation = useLocalPresentation();
   const snapshotState = useConsoleSnapshot();
+  const qqOwnerKey =
+    configuring && isDesktopQQPlugin(configuring) ? pluginOwnerKey(configuring.owner) : null;
+  const managedQQ =
+    qqOwnerKey !== null && snapshotState.error === null
+      ? snapshotState.snapshot?.plugins.find(
+          (plugin) => pluginOwnerKey(plugin.owner) === qqOwnerKey && canOpenQQSettings(plugin),
+        )
+      : undefined;
+  const currentConfig = qqOwnerKey === null ? configuring : (managedQQ ?? null);
+  useEffect(() => {
+    if (configuring !== null && currentConfig === null) {
+      setConfiguring((current) => (current === configuring ? null : current));
+    }
+  }, [configuring, currentConfig]);
   const securityState = useSecurity();
   const pluginActions = usePluginActions({
     applySnapshot: snapshotState.applySnapshot,
@@ -203,13 +217,14 @@ export function ConsoleApp(): JSX.Element {
 
   const pendingApprovals = securityState.security?.pending.length ?? 0;
   const items = [...consoleNavItems(sections ?? []), ...RECOVERY_ITEMS];
-  const summary = selectedSection
-    ? selectedSection.view === 'qq-setup'
+  const summary =
+    managedQQ || selectedSection?.view === 'qq-setup'
       ? '服务里的 QQ 通道，以及这台机器上接入的 QQ 客户端。'
-      : undefined
-    : isRecovery(coreView)
-      ? RECOVERY_SUMMARY[coreView]
-      : CONSOLE_VIEW_SUMMARY[coreView];
+      : selectedSection
+        ? undefined
+        : isRecovery(coreView)
+          ? RECOVERY_SUMMARY[coreView]
+          : CONSOLE_VIEW_SUMMARY[coreView];
   const connection = companion.state === null ? null : connectionView(companion.state);
   const notice =
     pendingApprovals === 0 ? undefined : (
@@ -224,7 +239,7 @@ export function ConsoleApp(): JSX.Element {
         onSelect={select}
         brand={COPY.appName}
         title={
-          configuring?.name ??
+          currentConfig?.name ??
           selectedSection?.title ??
           (isRecovery(coreView)
             ? (RECOVERY_TITLES[coreView] ?? COPY.appName)
@@ -270,7 +285,7 @@ export function ConsoleApp(): JSX.Element {
         ) : null}
         <PluginConfigSections
           sections={sections}
-          selected={configuring === null ? sectionKey : null}
+          selected={currentConfig === null ? sectionKey : null}
           bridge={settingsBridge ?? null}
         />
         {renderBody()}
@@ -309,11 +324,20 @@ export function ConsoleApp(): JSX.Element {
   );
 
   function renderBody(): JSX.Element | null {
-    if (configuring !== null) {
+    if (managedQQ) {
+      return (
+        <QQSettingsPage
+          key={qqOwnerKey}
+          companion={companion}
+          onBack={() => setConfiguring(null)}
+        />
+      );
+    }
+    if (currentConfig !== null) {
       return (
         <PluginConfigPanel
-          key={pluginOwnerKey(configuring.owner)}
-          owner={configuring.owner}
+          key={pluginOwnerKey(currentConfig.owner)}
+          owner={currentConfig.owner}
           backLabel={COPY.backToRecovery}
           onBack={() => setConfiguring(null)}
         />

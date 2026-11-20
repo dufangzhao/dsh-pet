@@ -8,8 +8,10 @@ import {
 } from '@pet/host-kernel';
 import type { PluginManifest } from '@pet/contracts';
 import settingsManifest from '../../../../plugins/ui-settings/plugin.json' with { type: 'json' };
+import qqManifest from '../../../../plugins/page-qq/plugin.json' with { type: 'json' };
+import admission from './builtin-admission.json' with { type: 'json' };
 import { handleConsoleConfigRequest } from './console-config-request.js';
-import { handlePluginSettingsRequest } from './plugin-settings-request.js';
+import { handlePluginSettingsRequest, qqSetupAvailable } from './plugin-settings-request.js';
 const source = {
   senderId: 7,
   expectedId: 7,
@@ -185,6 +187,49 @@ it('withdraws both windows and cancels a pending write when the settings UI stop
     expect(
       await handlePluginSettingsRequest(petSource, 'inspectConfig', [owner], host),
     ).toMatchObject({ ok: true, value: { snapshot: null } });
+  } finally {
+    await host.manager.shutdown();
+  }
+});
+
+it('keeps active QQ available in the plugin manager when the settings UI is disabled', async () => {
+  const { host } = setup();
+  const qq = { pluginId: qqManifest.id, instanceId: 'default' };
+  const location = { origin: 'builtin', directory: path.resolve('plugins/page-qq') } as const;
+  expect(host.manager.install(qqManifest, location).ok).toBe(true);
+  const candidate = {
+    ...location,
+    manifest: host.manager.get(qq)!.manifest,
+    files: admission.plugins['pet.page-qq'].files,
+  };
+  const reviewed = { ...host, getPackage: () => candidate };
+  try {
+    expect((await host.manager.enable(qq)).ok).toBe(true);
+    expect((await host.manager.enable(surfaceId)).ok).toBe(true);
+    expect(qqSetupAvailable(reviewed, 'pet')).toBe(true);
+    expect((await host.manager.disable(surfaceId)).ok).toBe(true);
+    expect(qqSetupAvailable(reviewed, 'pet')).toBe(false);
+    expect(qqSetupAvailable(reviewed, 'console')).toBe(true);
+    expect(await handlePluginSettingsRequest(consoleSource, 'listSections', [], reviewed)).toEqual({
+      ok: true,
+      value: [],
+    });
+    const replacement = {
+      ...settingsManifest,
+      id: 'example.bubble-surface',
+      contributes: settingsManifest.contributes.filter((item) => item.surface === 'bubble'),
+    };
+    const userPackage = { origin: 'user', directory: path.resolve('replacement-bubble') } as const;
+    expect(host.manager.install(replacement, userPackage).ok).toBe(true);
+    expect(
+      (await host.manager.enable({ pluginId: replacement.id, instanceId: 'default' })).ok,
+    ).toBe(true);
+    expect(qqSetupAvailable(reviewed, 'pet')).toBe(true);
+    const unreviewed = { ...host, getPackage: () => ({ ...candidate, files: [] }) };
+    expect(qqSetupAvailable(unreviewed, 'console')).toBe(false);
+    expect((await host.manager.disable(qq)).ok).toBe(true);
+    expect(qqSetupAvailable(reviewed, 'console')).toBe(false);
+    expect(qqSetupAvailable(reviewed, 'pet')).toBe(false);
   } finally {
     await host.manager.shutdown();
   }

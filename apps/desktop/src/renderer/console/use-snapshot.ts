@@ -33,44 +33,47 @@ export function useConsoleSnapshot(): SnapshotState {
   const [snapshot, setSnapshot] = useState<ConsoleSnapshot | null>(null);
   const [loading, setLoading] = useState(bridge !== undefined);
   const [error, setError] = useState<string | null>(null);
-  // 卸载后不再 setState：读取可能在窗口关闭之后才回来。
-  const alive = useRef(true);
+  const request = useRef(0);
+  const needsRetry = useRef(false);
 
-  const read = useCallback(async () => {
-    const current = window.petConsole;
-    if (current === undefined) {
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await current.getSnapshot();
-      if (!alive.current) {
-        return;
+  const read = useCallback(
+    async (interactive: boolean) => {
+      if (!bridge || (!interactive && needsRetry.current)) return;
+      const id = ++request.current;
+      if (interactive) {
+        needsRetry.current = false;
+        setLoading(true);
+        setError(null);
       }
-      if (result.ok) {
-        setSnapshot(result.value);
-      } else {
-        setError(describeError(result.error));
+      try {
+        const result = await bridge.getSnapshot();
+        if (id !== request.current) return;
+        if (result.ok) {
+          setSnapshot(result.value);
+          setError(null);
+        } else {
+          setError(describeError(result.error));
+        }
+      } catch {
+        if (id === request.current) setError(CALL_REJECTED);
+      } finally {
+        if (id === request.current) setLoading(false);
       }
-    } catch {
-      if (alive.current) {
-        setError(CALL_REJECTED);
-      }
-    } finally {
-      if (alive.current) {
-        setLoading(false);
-      }
-    }
-  }, []);
+    },
+    [bridge],
+  );
+  const refresh = useCallback(() => void read(true), [read]);
 
   useEffect(() => {
-    alive.current = true;
-    void read();
+    if (!bridge) return;
+    // Main 也在插件世代变化时广播，即使当前没有设置贡献。
+    const off = window.petPluginSettings?.onChanged(() => void read(false));
+    refresh();
     return () => {
-      alive.current = false;
+      ++request.current;
+      off?.();
     };
-  }, [read]);
+  }, [bridge, read, refresh]);
 
   const applyHostStatus = useCallback((status: HostStatus) => {
     setSnapshot((current) => (current === null ? current : { ...current, host: status }));
@@ -82,16 +85,22 @@ export function useConsoleSnapshot(): SnapshotState {
    * 同时清掉上一次读取失败，因为现在手上已经是宿主给的真实数据。
    */
   const applySnapshot = useCallback((next: ConsoleSnapshot) => {
+    ++request.current;
+    needsRetry.current = false;
     setSnapshot(next);
+    setLoading(false);
     setError(null);
   }, []);
 
   /*
    * 写操作没能确认结果时，手上的快照可能已经过期（宿主那边已经变了）。
    * 沿用 error 通道让页面收起这些数据：留着就等于把旧状态当成现状展示。
-   * 只有用户自己点"重新读取"才会恢复，不自动重试。
+   * 等用户重新读取或宿主返回完整的新快照，忽略被这个状态打断的读取。
    */
   const markUncertain = useCallback(() => {
+    ++request.current;
+    needsRetry.current = true;
+    setLoading(false);
     setError(UNCERTAIN);
   }, []);
 
@@ -100,7 +109,7 @@ export function useConsoleSnapshot(): SnapshotState {
     snapshot,
     loading,
     error,
-    refresh: read,
+    refresh,
     applyHostStatus,
     applySnapshot,
     markUncertain,

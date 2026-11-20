@@ -15,15 +15,11 @@ import { isTrustedPetSource } from './ipc-request.js';
 
 type SettingsHost = Pick<DesktopHost, 'manager' | 'configs' | 'getPackage'>;
 
-export function pluginSettingsSurface(host: SettingsHost, role: DemoRequestSource['role']) {
-  const contributions = host.manager.contributions();
-  const target = role === 'pet' ? 'bubble' : 'sidebar';
-  const surface = contributions.find(
-    ({ declaration }) => declaration.kind === 'settings-surface' && declaration.surface === target,
-  );
-  const signal = surface && host.manager.signal(surface.owner);
-  if (!signal || signal.aborted) return null;
-
+function settingsSections(
+  host: SettingsHost,
+  role: DemoRequestSource['role'],
+  contributions = host.manager.contributions(),
+) {
   const sections: PluginSettingsSection[] = [];
   for (const { owner, id, declaration } of contributions) {
     if (declaration.kind !== 'settings' || (role === 'pet' && !declaration.bubble)) continue;
@@ -40,7 +36,25 @@ export function pluginSettingsSurface(host: SettingsHost, role: DemoRequestSourc
       bubble: declaration.bubble === true,
     });
   }
-  return { signal, sections };
+  return sections;
+}
+
+function pluginSettingsSurface(host: SettingsHost, role: DemoRequestSource['role']) {
+  const contributions = host.manager.contributions();
+  const target = role === 'pet' ? 'bubble' : 'sidebar';
+  const surface = contributions.find(
+    ({ declaration }) => declaration.kind === 'settings-surface' && declaration.surface === target,
+  );
+  const signal = surface && host.manager.signal(surface.owner);
+  if (!signal || signal.aborted) return null;
+  return { signal, sections: settingsSections(host, role, contributions) };
+}
+
+export function qqSetupAvailable(host: SettingsHost, role: DemoRequestSource['role']): boolean {
+  // The console also hosts the independent plugin manager.
+  const sections =
+    role === 'console' ? settingsSections(host, role) : pluginSettingsSurface(host, role)?.sections;
+  return sections?.some((section) => section.view === 'qq-setup') === true;
 }
 
 export async function handlePluginSettingsRequest(

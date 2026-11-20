@@ -112,6 +112,18 @@ function toneOf(tone: ReturnType<typeof hostRuntime>['tone']): StatusTone {
   return tone === 'neutral' ? 'muted' : tone;
 }
 
+export function isDesktopQQPlugin(plugin: ConsolePlugin): boolean {
+  return (
+    plugin.origin === 'builtin' &&
+    plugin.owner.pluginId === QQ_SETTINGS_PLUGIN_ID &&
+    plugin.owner.instanceId === 'default'
+  );
+}
+
+export function canOpenQQSettings(plugin: ConsolePlugin): boolean {
+  return isDesktopQQPlugin(plugin) && plugin.state === 'active' && plugin.desiredActive;
+}
+
 /** Search projects the current owner snapshots; actions retain their full owner. */
 export function PluginsPage(props: PluginsPageProps): JSX.Element {
   const [query, setQuery] = useState('');
@@ -256,7 +268,7 @@ function PluginRow({
   const actions = actionsFor(plugin);
   const busy = pending !== undefined;
   const toggle = plugin.desiredActive ? 'disable' : 'enable';
-  const open = onOpenConfig;
+  const open = isDesktopQQPlugin(plugin) && !canOpenQQSettings(plugin) ? undefined : onOpenConfig;
   /*
    * 受保护的包停不掉，开关只能停在「想启用」。未就绪或失败时，
    * actionsFor 里本来就允许的 enable 得有一颗自己的按钮，否则没有出路。

@@ -10,15 +10,30 @@ import { useRef, type JSX } from 'react';
 import type { DesktopLocalHostBridge } from '@pet/contracts';
 
 import type { CompanionView } from '../../shared/use-companion.js';
+import { COPY } from '../copy.js';
 import { LocalHostSection } from '../local-host/local-host-section.js';
 import { QQHostEntry } from '../local-host/qq-host-entry.js';
 import { readLocalHostBridge } from '../local-host/read-bridge.js';
+import { Button } from '../minimal-ui/controls.js';
 import { QQStatusCard, qqOf } from './qq-status.js';
 
-export function QQSettingsPage({ companion }: { companion: CompanionView }): JSX.Element {
+export function QQSettingsPage({
+  companion,
+  onBack,
+}: {
+  companion: CompanionView;
+  onBack?: () => void;
+}): JSX.Element {
   const details = useRef<HTMLElement>(null);
   return (
     <>
+      {onBack ? (
+        <div className="card__foot">
+          <Button size="small" variant="ghost" onClick={onBack}>
+            {COPY.backToPlugins}
+          </Button>
+        </div>
+      ) : null}
       <QQHostEntry onOpenDetails={() => details.current?.focus()} />
       <section
         className="qq-settings-details"

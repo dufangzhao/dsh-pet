@@ -41,7 +41,7 @@ import {
 import { hasOneBotSource } from '../local-host/source-package.js';
 import { QQSetupController } from './qq-setup.js';
 import { handleQQSetupRequest } from './qq-setup-request.js';
-import { handlePluginSettingsRequest, pluginSettingsSurface } from './plugin-settings-request.js';
+import { handlePluginSettingsRequest, qqSetupAvailable } from './plugin-settings-request.js';
 import { DesktopHost } from './desktop-host.js';
 import { DesktopCompanionController } from './companion-client-controller.js';
 import { DesktopLocalHostController } from './local-host-controller.js';
@@ -467,10 +467,8 @@ const startup = app
     ] as const)
       ipcMain.handle(QQ_SETUP_IPC[action], (event, ...args: unknown[]) => {
         const source = requestSource(event);
-        const available = pluginSettingsSurface(activeHost, source.role)?.sections.some(
-          (section) => section.view === 'qq-setup',
-        );
-        return handleQQSetupRequest(source, action, args, available ? qqSetup : null);
+        const controller = qqSetupAvailable(activeHost, source.role) ? qqSetup : null;
+        return handleQQSetupRequest(source, action, args, controller);
       });
     for (const [action, channel] of Object.entries(DESKTOP_LOCAL_HOST_IPC))
       if (action !== 'changed')

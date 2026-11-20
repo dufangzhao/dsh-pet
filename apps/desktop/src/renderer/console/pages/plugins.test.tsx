@@ -306,6 +306,7 @@ describe('按功能模块分组', () => {
     const toggle = tagOf(html, 'plugin-toggle-' + QQ_SETTINGS_PLUGIN_ID);
     expect(toggle).not.toContain('disabled');
     expect(toggle.includes('checked')).toBe(active);
+    expect(html.includes('data-testid="plugin-open-' + QQ_SETTINGS_PLUGIN_ID + '"')).toBe(active);
   });
 
   it('内部组成件默认折在组内，仍可启用/停用', () => {
