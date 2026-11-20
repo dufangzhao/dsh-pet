@@ -13,6 +13,7 @@ import {
   type ButtonHTMLAttributes,
   type JSX,
   type ReactNode,
+  type Ref,
   type SelectHTMLAttributes,
 } from 'react';
 
@@ -25,6 +26,7 @@ import {
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>;
   /** 正在等结果：禁用并按 aria-busy 播报；文字仍由调用方给，控件不编造进度。 */
   busy?: boolean;
   variant?: ButtonVariant;

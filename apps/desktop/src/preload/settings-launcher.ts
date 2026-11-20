@@ -13,10 +13,17 @@ export function createSettingsLauncher(
 ): SettingsLauncher {
   return Object.freeze({
     async open(...args: unknown[]): Promise<Result<null>> {
-      if (args.length !== 0 && (args.length !== 1 || !isSettingsOpenRequest(args[0])))
-        return { ok: false, error: makeError('invalid-input', false) };
+      let request: SettingsOpenRequest | undefined;
+      if (args.length !== 0) {
+        const [input] = args;
+        if (args.length !== 1 || !isSettingsOpenRequest(input))
+          return { ok: false, error: makeError('invalid-input', false) };
+        request = { view: input.view };
+      }
       try {
-        return (await invoke(CONSOLE_IPC.open, ...args)) as Result<null>;
+        return (
+          request ? await invoke(CONSOLE_IPC.open, request) : await invoke(CONSOLE_IPC.open)
+        ) as Result<null>;
       } catch {
         return { ok: false, error: makeError('unavailable', false) };
       }

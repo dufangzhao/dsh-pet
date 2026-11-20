@@ -64,11 +64,8 @@ import { newCommandId } from '../shared/commands.js';
 import { useCompanion } from '../shared/use-companion.js';
 import { useQQSetup } from '../shared/use-qq-setup.js';
 import { pluginSectionKey, usePluginSettings } from '../shared/use-plugin-settings.js';
-import {
-  PetPluginSettings,
-  type PetPluginPanel,
-  type PetPluginShortcut,
-} from './PetPluginSettings.js';
+import { PetPluginSettings, type PetPluginPanel } from './PetPluginSettings.js';
+import { usePluginInvitation } from './use-plugin-invitation.js';
 import { useLocalPresentation } from '../shared/use-local-presentation.js';
 import {
   clipBubbleText,
@@ -378,18 +375,18 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   );
   const qqKey = qqSection ? pluginSectionKey(qqSection) : null;
   const qq = useQQSetup(qqKey);
-  const schemaSections =
-    pluginSections?.filter((section) => section.bubble && section.view === 'schema') ?? [];
-  // A null selection follows the first QQ invitation. An explicit close stays local to this window.
-  const [pluginPanel, setPluginPanel] = useState<PetPluginPanel | false | null>(null);
-  const requestedPanel = pluginPanel ?? (!chatOpen && qq.state?.autoPrompt === true ? qqKey : null);
+  const bubbleSections =
+    pluginSections?.filter(
+      (section) =>
+        section.bubble && (section.view === 'schema' || (section === qqSection && qq.available)),
+    ) ?? [];
+  const invitation = usePluginInvitation(pluginSections);
+  const [pluginPanel, setPluginPanel] = useState<PetPluginPanel | null>(null);
   const panelAvailable =
-    requestedPanel === 'list'
-      ? schemaSections.length > 0
-      : requestedPanel === qqKey
-        ? qqKey !== null && qq.available
-        : schemaSections.some((section) => pluginSectionKey(section) === requestedPanel);
-  const visiblePluginPanel = !menuOpen && panelAvailable ? requestedPanel || null : null;
+    pluginPanel === 'list'
+      ? bubbleSections.length > 0
+      : bubbleSections.some((section) => pluginSectionKey(section) === pluginPanel);
+  const visiblePluginPanel = !menuOpen && panelAvailable ? pluginPanel : null;
   const pluginRef = useRef<HTMLElement>(null);
   const pluginFocusPending = useRef(false);
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
@@ -437,12 +434,24 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       ? `连接问题：${connection?.label ?? ''}`
       : null) ??
     view.notice;
-  // 气泡：错误优先，其次最近一条服务回复；两者都没有就不编一句话。
-  const bubbleText = notice ?? (reply === null ? null : clipBubbleText(reply.text));
-  const bubbleKind: 'error' | 'reply' | null =
-    notice !== null ? 'error' : reply === null ? null : 'reply';
-  const bubbleAllowed =
-    bubbleKind === 'error' || (profile?.saidBubble ?? PET_PREFERENCE_DEFAULTS.saidBubble);
+  const saidBubble = profile?.saidBubble ?? PET_PREFERENCE_DEFAULTS.saidBubble;
+  const [closedBubble, setClosedBubble] = useState<string | null>(null);
+  const message = notice ?? (saidBubble && reply !== null ? clipBubbleText(reply.text) : null);
+  const messageKey =
+    message === null ? null : notice !== null ? `error:${notice}` : `reply:${reply?.id}:${message}`;
+  const showMessage = messageKey !== null && messageKey !== closedBubble;
+  const visibleInvitation =
+    saidBubble &&
+    !showMessage &&
+    !chatPresence.present &&
+    !menuOpen &&
+    visiblePluginPanel === null &&
+    !speech.stoppable &&
+    state !== 'listening' &&
+    state !== 'thinking'
+      ? invitation
+      : null;
+  const bubbleText = showMessage ? message : (visibleInvitation?.text ?? null);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const toolsRef = useRef<HTMLDivElement | null>(null);
@@ -627,7 +636,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
    */
   const geometry =
     geometryKey(figure, size) +
-    `:${composing}:${chatPresence.present}:${toolsVisible}:${menuOpen}:${visiblePluginPanel ?? ''}:${bubbleText ?? ''}` +
+    `:${composing}:${chatPresence.present}:${toolsVisible}:${menuOpen}:${visiblePluginPanel ?? ''}:${bubbleText ?? ''}:${visibleInvitation?.key ?? ''}` +
     // 连接状态与待确认条目也会改变面板高度：它们变了必须重算命中区。
     `:${serviceState?.phase ?? 'none'}:${serviceState?.pending.length ?? 0}:` +
     (serviceState?.snapshot?.tasks.map((task) => task.id + ':' + task.status).join(',') ?? '');
@@ -772,7 +781,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       const active = typeof document === 'undefined' ? null : document.activeElement;
       setChatOpen(false);
       setMenuOpen(false);
-      setPluginPanel(false);
+      setPluginPanel(null);
       setFocused(false);
       setHovered(false);
       (active as HTMLElement | null)?.blur?.();
@@ -843,7 +852,8 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   };
 
   const openChat = (): void => {
-    setPluginPanel(false);
+    if (chatOpen) pluginFocusPending.current = true;
+    setPluginPanel(null);
     setMenuOpen(false);
     setChatOpen(true);
   };
@@ -861,32 +871,19 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   }, [chatOpen]);
   const closePluginPanel = (): void => {
     pluginFocusPending.current = true;
-    setPluginPanel(false);
+    setPluginPanel(null);
   };
   useLayoutEffect(() => {
     if (!pluginFocusPending.current) return;
     pluginFocusPending.current = false;
-    // Move focus as soon as the surfaces update, before the next keyboard action.
     if (visiblePluginPanel === null) restorePluginFocus();
     else if (!pluginRef.current?.contains(document.activeElement)) pluginRef.current?.focus();
-  }, [visiblePluginPanel, restorePluginFocus]);
+  }, [visiblePluginPanel, menuOpen, restorePluginFocus]);
   useEffect(() => {
-    if (!pluginPanel || panelAvailable) return;
-    setPluginPanel(false);
+    if (pluginPanel === null || panelAvailable) return;
+    setPluginPanel(null);
     if (!menuOpen && document.activeElement === document.body) restorePluginFocus();
   }, [pluginPanel, panelAvailable, menuOpen, restorePluginFocus]);
-  const pluginShortcuts: PetPluginShortcut[] = [];
-  if (qqKey !== null && qq.available) {
-    pluginShortcuts.push({
-      id: 'qq',
-      label: '配置 QQ 接入',
-      menuLabel: 'QQ 接入向导',
-      open: () => openPluginPanel(qqKey),
-    });
-  }
-  if (schemaSections.length > 0) {
-    pluginShortcuts.push({ id: 'plugins', label: '插件设置', open: () => openPluginPanel('list') });
-  }
   const closeChat = (): void => {
     setChatOpen(false);
     restoreAvatarFocus();
@@ -939,7 +936,8 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
 
   const blockedReason =
     serviceState === null ? '正在读取连接状态…' : sendBlockedReason(serviceState);
-  // 能发 = 通道在、连接在线、且没有被模型/断线挡住；被挡住时按钮按不动，原因写在输入框下。
+  const disconnected =
+    serviceState !== null && serviceState.phase !== 'live' && serviceState.phase !== 'connecting';
   const canCompose =
     companion.available &&
     serviceState !== null &&
@@ -1042,32 +1040,44 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       <div className="pet-root__content" id="pet-chat-surface">
         <PetPluginSettings
           panel={visiblePluginPanel}
-          sections={schemaSections}
+          sections={bubbleSections}
           bridge={pluginBridge ?? null}
           qq={qq}
           qqKey={qqKey}
           register={pluginRef}
           onOpen={openPluginPanel}
-          onInteract={() => {
-            if (pluginPanel === null && visiblePluginPanel !== null)
-              setPluginPanel(visiblePluginPanel);
-          }}
           onClose={closePluginPanel}
         />
-        {visiblePluginPanel === null && bubbleAllowed && bubbleText !== null ? (
+        {visiblePluginPanel === null && bubbleText !== null ? (
           <PetBubble
-            key={bubbleKind + ':' + bubbleText}
-            state={bubbleKind === 'error' ? 'error' : state}
+            key={visibleInvitation?.key ?? messageKey}
+            state={visibleInvitation !== null ? 'idle' : notice !== null ? 'error' : state}
             text={bubbleText}
-            reveal={bubbleKind === 'reply'}
+            reveal={visibleInvitation === null && notice === null}
             speed={profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed}
             reducedMotion={reducedMotion}
             onGeometryChange={resyncHitShapes}
-            onDismiss={restoreAvatarFocus}
-            lifetimeMs={bubbleLifetime(
-              bubbleText,
-              profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed,
-            )}
+            onDismiss={() => {
+              visibleInvitation?.dismiss();
+              restorePluginFocus();
+            }}
+            {...(visibleInvitation === null
+              ? {
+                  lifetimeMs: bubbleLifetime(
+                    bubbleText,
+                    profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed,
+                  ),
+                  onExit: () => setClosedBubble(messageKey),
+                }
+              : {
+                  lifetimeMs: null,
+                  action: {
+                    label: visibleInvitation.actionLabel,
+                    opening: visibleInvitation.opening,
+                    error: visibleInvitation.error,
+                    onActivate: () => void visibleInvitation.open(),
+                  },
+                })}
             register={(element) => {
               bubbleRef.current = element;
             }}
@@ -1087,9 +1097,9 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
               canSend={canCompose}
               sending={sending}
               blockedReason={blockedReason}
+              disconnected={disconnected}
               onSend={send}
               onClose={closeChat}
-              pluginShortcuts={pluginShortcuts}
             />
           </div>
         ) : null}
@@ -1102,11 +1112,10 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             connectionLabel={connection?.label ?? null}
             chatOpen={chatOpen}
             chatDisabled={!companion.available}
-            pluginShortcuts={pluginShortcuts}
-            onChat={() => {
-              openChat();
-              setMenuOpen(false);
-            }}
+            {...(bubbleSections.length > 0
+              ? { onPluginSettings: () => openPluginPanel('list') }
+              : {})}
+            onChat={openChat}
             {...(profile === null || settings.theme === null
               ? {}
               : {

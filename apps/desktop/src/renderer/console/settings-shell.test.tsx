@@ -81,32 +81,31 @@ describe('设置台外壳', () => {
 });
 
 describe('极简外壳分组', () => {
-  it('按连接、助手、插件三组渲染标题，恢复入口仍置底', () => {
-    const grouped: readonly SettingsNavItem[] = [
-      { id: 'start', label: '开始', group: 'main' },
-      { id: 'conversation', label: '对话', group: 'main' },
-      { id: 'persona', label: '人格', group: 'assistant' },
-      { id: 'model', label: '模型', group: 'plugins' },
-      { id: 'qq', label: 'QQ', group: 'plugins' },
-      { id: 'asr', label: '语音输入', group: 'plugins' },
-      { id: 'tts', label: '语音输出', group: 'plugins' },
-      { id: 'plugins', label: '插件', quiet: true },
-    ];
+  it('生产导航依次显示智能体、桌面和插件，恢复入口置底', () => {
+    const grouped = [...consoleNavItems(), { id: 'plugins', label: '插件', quiet: true }];
     const html = renderToStaticMarkup(
       <MinimalShell
         items={grouped}
         selected="start"
         onSelect={() => undefined}
         brand="AI 桌宠"
-        title="开始"
+        title="Agent 连接"
       >
         <p>内容</p>
       </MinimalShell>,
     );
-    for (const label of ['连接', '助手', '插件']) {
+    for (const label of ['智能体', '桌面', '插件']) {
       expect(html).toContain(`<p class="rail__group-title">${label}</p>`);
     }
-    const positions = ['main', 'assistant', 'plugins'].map((group) =>
+    expect(grouped).toContainEqual(
+      expect.objectContaining({ id: 'start', label: 'Agent 连接', group: 'main' }),
+    );
+    expect(grouped).toContainEqual(expect.objectContaining({ id: 'persona', group: 'main' }));
+    expect(grouped).toContainEqual(expect.objectContaining({ id: 'pet', group: 'desktop' }));
+    expect(grouped).toContainEqual(
+      expect.objectContaining({ id: 'model', label: '模型网关', group: 'plugins' }),
+    );
+    const positions = ['main', 'desktop', 'plugins'].map((group) =>
       html.indexOf(`data-group="${group}"`),
     );
     expect(positions[0]).toBeGreaterThanOrEqual(0);
@@ -141,7 +140,12 @@ describe('极简外壳分组', () => {
       { ...entry, owner: { ...owner, generation: 2 }, title: '更新代际' },
     ]).slice(-3);
     expect(items.map((item) => item.group)).toEqual(['plugins', 'plugins', 'plugins']);
-    expect(new Set(items.map((item) => item.id)).size).toBe(3);
+    expect(items.map((item) => item.id)).toEqual([
+      'plugin:example.settings/default/1/setup',
+      'plugin:example.settings/secondary/1/setup',
+      'plugin:example.settings/default/2/setup',
+    ]);
+    for (const item of items) expect(resolveConsoleView(item.id)).toBe(item.id);
     expect(
       consoleNavItems().some((item) => item.id === 'qq' || item.id.startsWith('plugin:')),
     ).toBe(false);

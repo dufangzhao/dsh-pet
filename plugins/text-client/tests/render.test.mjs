@@ -188,7 +188,8 @@ test('the model dialog shows the saved settings, the mode and both actions', () 
   assert.match(html, /模型连接/);
   assert.match(html, /接口地址/);
   assert.match(html, /http:\/\/127\.0\.0\.1:3425\/v1/);
-  assert.match(html, /本机回环，不需要密钥/);
+  assert.match(html, /本机标识（免 Key）/);
+  assert.match(html, /Magpie 与 Agent 同机运行时，支持本机标识的回环网关可免填 Key/);
   assert.match(html, /保存并应用/);
   assert.match(html, /测试连接/);
   // 没改任何字段时保存不可用；未配置时测试也不可用。

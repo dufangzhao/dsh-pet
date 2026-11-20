@@ -5,7 +5,8 @@
  * （与 `QQSetupController` + 本机宿主同语义：进度 CAS、配置修订、显式启动），
  * 然后真实点击、真实输入：
  *
- * - 气泡内选择客户端、显式启动本机宿主、保存账号、跳过或保存管理页地址。
+ * - 插件邀请使用普通说话气泡，语句内入口打开 QQ 设置，同代请求不会反复打断聊天。
+ * - 从菜单的通用插件列表继续 QQ 设置，选择客户端、显式启动宿主、保存账号和可选地址。
  * - 启动和保存失败时停在当前步骤，确认读回后完成设置并回到聊天草稿。
  * - 设置 → 插件在 Agent 离线且未选客户端时也可启停本机宿主。
  * - 管理页地址按客户端保存，过期修订不能写入地址或打开其他实例。
@@ -88,6 +89,8 @@ const ONE_BOT = 'pet.qq-onebot';
 const QQ_PLUGIN_NAME = 'QQ 接入设置';
 const SETTINGS_UI = 'pet.ui-settings';
 const SETTINGS_UI_NAME = '插件设置界面';
+const REPLACEMENT_BUBBLE = 'example.bubble';
+const qqInvitation = { text: '要在 QQ 上继续聊天吗？', actionLabel: '打开 QQ 接入设置' };
 const sampleSettings = {
   owner: { pluginId: 'example.preferences', instanceId: 'default', generation: 1 },
   id: qqSettings.id,
@@ -206,10 +209,22 @@ function activePlugin(pluginId) {
   );
 }
 
+function settingsAvailable(label) {
+  return Boolean(
+    activePlugin(SETTINGS_UI) || (label === 'pet' && activePlugin(REPLACEMENT_BUBBLE)),
+  );
+}
+
 function settingsSections(label) {
-  if (!activePlugin(SETTINGS_UI)) return [];
+  if (!settingsAvailable(label)) return [];
   const qq = activePlugin(qqSettings.owner.pluginId);
-  const sections = qq ? [{ ...qqSettings, owner: qq.owner }, ...world.sections] : world.sections;
+  const invite = label === 'pet' && !world.progress.deferred && !world.host.settings.accountId;
+  const sections = qq
+    ? [
+        { ...qqSettings, owner: qq.owner, ...(invite ? { invitation: qqInvitation } : {}) },
+        ...world.sections,
+      ]
+    : world.sections;
   return sections.filter((item) => label !== 'pet' || item.bubble);
 }
 
@@ -378,12 +393,6 @@ function setupState() {
     revision: host.revision + progress.progressRevision,
     managementUrl: world.managementUrls[progress.selection] ?? null,
     installed: true,
-    autoPrompt:
-      progress.selection === null &&
-      !progress.deferred &&
-      (live || host.phase === 'stopped') &&
-      !host.settings.accountId &&
-      host.configRevision === 1,
     hostPhase: host.phase,
     source: live
       ? {
@@ -545,7 +554,7 @@ async function installStubs(page, label, hasPluginSettings = true) {
       if (label === 'pet' && method === 'getState') await world.beforePetSetupRead?.();
       if (
         !activePlugin(qqSettings.owner.pluginId) ||
-        (label === 'pet' && !activePlugin(SETTINGS_UI))
+        (label === 'pet' && !settingsAvailable(label))
       ) {
         return fail('not-ready');
       }
@@ -617,6 +626,7 @@ async function installStubs(page, label, hasPluginSettings = true) {
       window.__changed = () => {
         for (const listener of [...qqListeners]) listener();
         for (const listener of [...hostListeners]) listener();
+        window.__pluginSettingsChanged();
       };
       window.petQQSetup = {
         getState: async () => {
@@ -654,6 +664,105 @@ async function installStubs(page, label, hasPluginSettings = true) {
           return () => hostListeners.delete(listener);
         },
       };
+      if (label === 'pet') {
+        let petSnapshot = {
+          state: 'idle',
+          bounds: { x: 0, y: 0, width: 380, height: 420 },
+          displayId: 1,
+          displayCount: 1,
+          scaleFactor: 1,
+          clickThrough: true,
+          dragging: false,
+        };
+        const updatePet = async (changes) => {
+          petSnapshot = { ...petSnapshot, ...changes };
+          return { ok: true, value: petSnapshot };
+        };
+        window.pet = {
+          version: 1,
+          getSnapshot: async () => ({ ok: true, value: petSnapshot }),
+          setInteraction: (interactive) => updatePet({ clickThrough: !interactive }),
+          beginDrag: () => updatePet({ dragging: true }),
+          endDrag: () => updatePet({ dragging: false }),
+          previewState: (state) => updatePet({ state }),
+          quit: async () => ({ ok: true, value: null }),
+          onSnapshot: () => () => {},
+        };
+        const companionListeners = new Set();
+        let phase = 'offline';
+        let revision = 1;
+        const snapshot = {
+          protocolVersion: 1,
+          epoch: 'fixture-agent-epoch',
+          cursor: 1,
+          now: 1,
+          agent: {
+            id: 'fixture-agent',
+            name: '助手',
+            profileRevision: 1,
+            harness: 'fixture',
+            mode: 'scripted',
+            status: 'ready',
+            error: null,
+          },
+          messages: [],
+          tasks: [],
+          facts: [],
+          plugins: [],
+        };
+        window.__setCompanionLive = (reply) => {
+          phase = 'live';
+          if (reply !== undefined) {
+            snapshot.cursor += 1;
+            snapshot.messages.push({
+              id: 'fixture-assistant-reply',
+              role: 'assistant',
+              text: reply,
+              createdAt: 2,
+              inputId: null,
+              taskId: null,
+            });
+          }
+          revision += 1;
+          for (const listener of companionListeners) listener();
+        };
+        window.__sentMessages = [];
+        window.petCompanion = {
+          version: 1,
+          getState: async () => ({
+            ok: true,
+            value: {
+              version: 1,
+              revision,
+              source: 'ready',
+              baseUrl: 'http://127.0.0.1:4120',
+              configRevision: 1,
+              connectionId: 'fixture-agent-connection',
+              phase,
+              confirmedAt: phase === 'live' ? 1 : null,
+              snapshot: phase === 'live' ? snapshot : null,
+              pending: [],
+              error: null,
+            },
+          }),
+          sendMessage: async (input) => {
+            window.__sentMessages.push(input);
+            return {
+              ok: true,
+              value: {
+                commandId: input.commandId,
+                status: 'accepted',
+                messageId: 'fixture-message',
+                taskId: null,
+              },
+            };
+          },
+          onChanged: (listener) => {
+            companionListeners.add(listener);
+            return () => companionListeners.delete(listener);
+          },
+        };
+      }
       window.petSettings = {
         open: (request) => window.__openSettings(request ?? null),
         onNavigate: (listener) => {
@@ -683,7 +792,7 @@ async function step(name, work) {
     console.log(`  ok  ${name}`);
   } catch (cause) {
     failures.push({ name, cause });
-    console.error(`  FAIL ${name}: ${String(cause)}`);
+    console.error(`  FAIL ${name}: ${cause.stack ?? cause}`);
     throw cause;
   }
 }
@@ -718,9 +827,21 @@ const qqModule = consolePage.getByTestId('plugin-module-qq');
 const qqRow = qqModule.locator(`[data-plugin-id="${qqSettings.owner.pluginId}"]`);
 const openQQ = qqRow.getByTestId(`plugin-open-${qqSettings.owner.pluginId}`);
 const qqToggle = qqModule.getByRole('switch', { name: `启用 ${QQ_PLUGIN_NAME}`, exact: true });
+const petBubble = pet.getByTestId('pet-bubble');
+const invite = button(petBubble, qqInvitation.actionLabel);
+const composerPluginActions = pet
+  .getByTestId('pet-composer')
+  .getByRole('button', { name: /QQ|插件/ });
+
+async function openPluginMenu() {
+  await avatar.press('Shift+F10');
+  const menu = pet.getByTestId('pet-menu');
+  await expect(menu.getByRole('button', { name: /QQ/ })).toHaveCount(0);
+  await button(menu, '插件设置').click();
+}
 
 async function openSampleInPet() {
-  await button(pet, '插件设置').click();
+  await openPluginMenu();
   await button(pluginPanel, sampleSettings.title).click();
 }
 
@@ -732,9 +853,19 @@ async function screenshot(locator, filename) {
 }
 
 async function resumeFromMenu() {
-  await avatar.press('Shift+F10');
-  await button(pet, 'QQ 接入向导').click();
+  await openPluginMenu();
+  await button(pluginPanel, qqSettings.title).click();
   await expect(guide(pet)).toBeVisible();
+}
+
+async function disableQQ() {
+  await consolePage.getByTestId('nav-plugins').click();
+  await qqToggle.click();
+  await consolePage
+    .getByRole('dialog', { name: `停用 ${QQ_PLUGIN_NAME}？` })
+    .getByTestId('plugin-action-confirm')
+    .click();
+  await expect(qqToggle).not.toBeChecked();
 }
 
 // The other window committed first, but its change event has yet to reach Settings.
@@ -768,7 +899,144 @@ try {
     await expect(qqSettingsNav(consolePage)).toHaveAttribute('aria-current', 'page');
   });
 
-  await step('冷启动先询问客户端，选择和暂缓均不启动宿主', async () => {
+  const agentNav = consolePage.getByTestId('nav-start');
+  const gatewayNav = consolePage.getByTestId('nav-model');
+  await step('Agent 连接、模型网关与 QQ 接入是三个独立栏目', async () => {
+    await expect(agentNav).toHaveAccessibleName('Agent 连接');
+    await expect(gatewayNav).toHaveAccessibleName('模型网关');
+    await agentNav.click();
+    await expect(agentNav).toHaveAttribute('aria-current', 'page');
+    await expect(card).toHaveCount(0);
+    await gatewayNav.click();
+    await expect(gatewayNav).toHaveAttribute('aria-current', 'page');
+    await expect(card).toHaveCount(0);
+  });
+
+  await step('断线原因平时收起，键盘可读且悬停可见', async () => {
+    await avatar.press('Enter');
+    await expect(composer).toBeFocused();
+    await composer.fill(chatDraft);
+    const send = pet.getByTestId('pet-composer-send');
+    const reason = '连接断开时不能发送，先重新连接。';
+    const status = pet.getByRole('img', { name: reason, exact: true });
+    const tooltip = pet.getByRole('tooltip');
+    await expect(send).toBeDisabled();
+    await expect(send).toHaveAccessibleDescription(reason);
+    await expect(status).toBeVisible();
+    await expect(tooltip).toBeHidden();
+    await composer.press('Tab');
+    await pet.keyboard.press('Tab');
+    await expect(status).toBeFocused();
+    await expect(tooltip).toHaveText(reason);
+    await expect(tooltip).toBeVisible();
+    await pet.keyboard.press('Shift+Tab');
+    await expect(tooltip).toBeHidden();
+    await status.hover();
+    await expect(tooltip).toBeVisible();
+    await composer.hover();
+    await expect(tooltip).toBeHidden();
+    await expect(composer).toHaveValue(chatDraft);
+    await composer.press('Escape');
+    await expect(composer).toHaveCount(0);
+  });
+
+  await step('初次邀请出现在说话气泡，文字入口打开贡献的 QQ 设置栏', async () => {
+    await expect(invite).toBeVisible();
+    await expect(petBubble).toContainText(qqInvitation.text);
+    await expect(petGuide).toHaveCount(0);
+    await screenshot(petBubble, 'pet-qq-invitation.png');
+    await invite.click();
+    await expect(qqSettingsNav(consolePage)).toHaveAttribute('aria-current', 'page');
+    await expect(agentNav).not.toHaveAttribute('aria-current', 'page');
+    await expect(gatewayNav).not.toHaveAttribute('aria-current', 'page');
+    await expect(card).toBeVisible();
+    await expect(client).toHaveValue('');
+    const { pluginId, instanceId, generation } = qqSettings.owner;
+    assert.deepEqual(world.records.splice(0), [
+      {
+        page: 'pet',
+        kind: 'settings.open',
+        payload: { view: `plugin:${pluginId}/${instanceId}/${generation}/${qqSettings.id}` },
+      },
+    ]);
+    assert.equal(world.starts, 0);
+  });
+
+  await step('新邀请到达时普通聊天保留焦点和草稿，并可正常发送', async () => {
+    await disableQQ();
+    await expect(qqSettingsNav(consolePage)).toHaveCount(0);
+    await expect(invite).toHaveCount(0);
+    await avatar.press('Enter');
+    await expect(composer).toBeFocused();
+    await composer.fill(chatDraft);
+    await pet.evaluate(() => window.__setCompanionLive());
+    await expect(pet.getByTestId('pet-composer-send')).toBeEnabled();
+
+    const replies = await pet.evaluate(() => window.__pluginListReplies);
+    await qqToggle.click();
+    await expect(qqToggle).toBeChecked();
+    await pet.waitForFunction((count) => window.__pluginListReplies > count, replies);
+    await expect(petGuide).toHaveCount(0);
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(chatDraft);
+    await expect(composerPluginActions).toHaveCount(0);
+    await composer.press('Enter');
+    await expect(composer).toHaveValue('');
+    const messages = await pet.evaluate(() => window.__sentMessages);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].connectionId, 'fixture-agent-connection');
+    assert.equal(messages[0].text, chatDraft);
+    assert.ok(messages[0].commandId);
+    await composer.press('Escape');
+    await expect(composer).toHaveCount(0);
+    await expect(invite).toBeVisible();
+  });
+
+  await step('关闭邀请只影响同一代，刷新、聊天后维持关闭', async () => {
+    await button(petBubble, '收起气泡').click();
+    await expect(invite).toHaveCount(0);
+    await pet.reload();
+    await pet.waitForFunction(() => window.__pluginListReplies > 0);
+    await expect(invite).toHaveCount(0);
+
+    await avatar.press('Enter');
+    await expect(composer).toBeFocused();
+    await composer.fill(chatDraft);
+    const replies = await pet.evaluate(() => window.__pluginListReplies);
+    await notifyPluginSettings();
+    await pet.waitForFunction((count) => window.__pluginListReplies > count, replies);
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(chatDraft);
+    await expect(composerPluginActions).toHaveCount(0);
+    await expect(invite).toHaveCount(0);
+    await expect(petGuide).toHaveCount(0);
+    await composer.press('Escape');
+    await expect(composer).toHaveCount(0);
+    await expect(invite).toHaveCount(0);
+
+    await disableQQ();
+    await expect(qqSettingsNav(consolePage)).toHaveCount(0);
+    await qqToggle.click();
+    await expect(qqToggle).toBeChecked();
+    await expect(invite).toBeVisible();
+    await button(petBubble, '收起气泡').click();
+    await expect(invite).toHaveCount(0);
+    assert.equal(world.progress.selection, null);
+    assert.equal(world.starts, 0);
+  });
+
+  await step('已关闭 QQ 邀请后，普通回复气泡没有常驻 QQ 操作', async () => {
+    const reply = '普通聊天已经收到回复。';
+    await pet.evaluate((text) => window.__setCompanionLive(text), reply);
+    await expect(petBubble).toBeVisible();
+    await expect(petBubble).toContainText(reply);
+    await expect(petBubble.getByRole('button', { name: /QQ/ })).toHaveCount(0);
+    await expect(petBubble.getByRole('link', { name: /QQ/ })).toHaveCount(0);
+    await button(petBubble, '收起气泡').click();
+  });
+
+  await step('从通用插件列表选择客户端，暂缓和继续均不启动宿主', async () => {
+    await resumeFromMenu();
     await expect(petGuide).toContainText('想用哪个客户端接入 QQ？');
     await expect(petStart).toHaveCount(0);
     await expect(account).toHaveCount(0);
@@ -789,7 +1057,7 @@ try {
     assert.deepEqual(world.prepareRequests, []);
   });
 
-  await step('键盘收起向导后可正常聊天，再从聊天进入向导', async () => {
+  await step('菜单继续接入时保留普通聊天草稿与原进度', async () => {
     const revision = world.progress.progressRevision;
     await petStart.press('Escape');
     await expect(petGuide).toHaveCount(0);
@@ -797,7 +1065,8 @@ try {
     await avatar.press('Enter');
     await expect(composer).toBeFocused();
     await composer.fill(chatDraft);
-    await button(pet, '配置 QQ 接入').click();
+    await expect(composerPluginActions).toHaveCount(0);
+    await resumeFromMenu();
     await expect(petStart).toBeEnabled();
     await expect(composer).toBeHidden();
     await expect(composer).toHaveValue(chatDraft);
@@ -893,7 +1162,7 @@ try {
   });
 
   await step('气泡可保存管理地址，失败留在原表单，成功读回地址再完成', async () => {
-    await button(pet, '配置 QQ 接入').click();
+    await resumeFromMenu();
     await expect(summary).toBeVisible();
     await button(petGuide, '填写管理页地址').click();
     const petSaveAddress = button(petGuide, '保存地址');
@@ -1093,6 +1362,7 @@ try {
     await Promise.all([pet.reload(), consolePage.reload()]);
     await pet.waitForFunction(() => window.__testReads > 0);
     await expect(guide(pet)).toHaveCount(0);
+    await expect(invite).toHaveCount(0);
     await resumeFromMenu();
     await expect(summary).toBeVisible();
     await expect(petGuide).toContainText('机器人 QQ 号 67890');
@@ -1129,7 +1399,8 @@ try {
     await expect(button(consolePage, consoleOnlySettings.title)).toBeVisible();
     await sampleNav.click();
     await expect(consoleGreeting).toHaveValue('初始问候');
-    await button(pet, '插件设置').click();
+    await expect(composerPluginActions).toHaveCount(0);
+    await openPluginMenu();
     await expect(button(pluginPanel, consoleOnlySettings.title)).toHaveCount(0);
     await button(pluginPanel, sampleSettings.title).click();
     await expect(petGreeting).toHaveValue('初始问候');
@@ -1234,8 +1505,8 @@ try {
       await expect(composer).toHaveValue(chatDraft);
       await expect(sampleNav).toHaveCount(0);
       await expect(qqSettingsNav(consolePage)).toHaveCount(0);
-      await expect(button(pet, '配置 QQ 接入')).toHaveCount(0);
-      await expect(button(pet, '插件设置')).toHaveCount(0);
+      await expect(invite).toHaveCount(0);
+      await expect(composerPluginActions).toHaveCount(0);
     } finally {
       world.beforeListReply = null;
       oldList.resolve();
@@ -1261,9 +1532,13 @@ try {
     world.plugins = world.plugins.map((plugin) =>
       sameOwner(plugin.owner, sampleSettings.owner) ? { ...plugin, owner: sample.owner } : plugin,
     );
+    const replies = await pet.evaluate(() => window.__pluginListReplies);
     await qqToggle.click();
     await expect(qqToggle).toBeChecked();
-    await expect(button(pet, '配置 QQ 接入')).toBeVisible();
+    await expect(qqSettingsNav(consolePage)).toBeVisible();
+    await pet.waitForFunction((count) => window.__pluginListReplies > count, replies);
+    await expect(invite).toHaveCount(0);
+    await expect(composerPluginActions).toHaveCount(0);
     await sampleNav.click();
     await expect(consoleGreeting).toHaveValue('另一处已保存');
     await openSampleInPet();
@@ -1286,8 +1561,9 @@ try {
       await Promise.all([plainPet.goto(`${origin}/pet/`), plainConsole.goto(`${origin}/`)]);
       await plainPet.getByTestId('pet-avatar').press('Enter');
       await expect(plainPet.getByTestId('pet-composer-input')).toBeFocused();
-      await expect(button(plainPet, '配置 QQ 接入')).toHaveCount(0);
-      await expect(button(plainPet, '插件设置')).toHaveCount(0);
+      await expect(button(plainPet, qqInvitation.actionLabel)).toHaveCount(0);
+      await plainPet.getByTestId('pet-avatar').press('Shift+F10');
+      await expect(button(plainPet.getByTestId('pet-menu'), '插件设置')).toHaveCount(0);
       await expect(qqSettingsNav(plainConsole)).toHaveCount(0);
       await expect(button(plainConsole, sampleSettings.title)).toHaveCount(0);
       assert.equal(await plainPet.evaluate(() => window.__testReads), 0);
@@ -1300,7 +1576,7 @@ try {
     await button(card, '启动本机接入').click();
     await expect(phase).toHaveText('运行中');
     const { bootId } = world.host;
-    await button(pet, '配置 QQ 接入').click();
+    await resumeFromMenu();
     await expect(petGuide).toBeVisible();
     const openPlugins = consolePage.getByTestId('nav-plugins');
     await openPlugins.click();
@@ -1313,7 +1589,8 @@ try {
     await expect(settingsToggle).not.toBeChecked();
     await expect(qqToggle).toBeChecked();
     await expect(petGuide).toHaveCount(0);
-    await expect(button(pet, '配置 QQ 接入')).toHaveCount(0);
+    await expect(invite).toHaveCount(0);
+    await expect(composerPluginActions).toHaveCount(0);
     await expect(composer).toHaveValue(chatDraft);
     await expect(qqSettingsNav(consolePage)).toHaveCount(0);
     await expect(sampleNav).toHaveCount(0);
@@ -1417,6 +1694,32 @@ try {
     );
     await expect(card).toHaveCount(0);
     await expect(qqRow).toHaveCount(0);
+    await expect(qqSettingsNav(consolePage)).toHaveCount(0);
+  });
+
+  await step('兼容气泡出现后按当前贡献邀请，通用菜单可接续已选客户端', async () => {
+    await composer.press('Escape');
+    await expect(composer).toHaveCount(0);
+    world.plugins.push(consolePlugin({ ...qqSettings.owner, generation: 10 }, QQ_PLUGIN_NAME));
+    world.host.settings = { ...world.host.settings, accountId: '' };
+    await notifyPluginSettings();
+    await expect(qqRow).toBeVisible();
+    await expect(invite).toHaveCount(0);
+
+    world.plugins.push(
+      consolePlugin(
+        { pluginId: REPLACEMENT_BUBBLE, instanceId: 'default', generation: 1 },
+        '替换气泡',
+        'user',
+      ),
+    );
+    await notifyPluginSettings();
+    await expect(invite).toBeVisible();
+    await button(petBubble, '收起气泡').click();
+    await expect(invite).toHaveCount(0);
+    await resumeFromMenu();
+    await expect(petGuide).toContainText('已有 OneBot 客户端');
+    await expect(account).toHaveValue('');
     await expect(qqSettingsNav(consolePage)).toHaveCount(0);
   });
 } catch {

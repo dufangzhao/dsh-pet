@@ -1,21 +1,21 @@
 /** Settings navigation groups, plus sections published by active plugins. */
 import type { PluginSettingsSection } from '@pet/contracts';
 
-import { pluginSectionKey } from '../shared/use-plugin-settings.js';
+import { pluginSectionKey, type PluginSectionKey } from '../shared/use-plugin-settings.js';
 import type { SettingsNavIcon } from './icons.js';
-import type { SettingsNavItem } from './settings-shell.js';
+import type { SettingsNavGroup, SettingsNavItem } from './settings-shell.js';
 
 export type ConsoleView =
   'start' | 'conversation' | 'persona' | 'appearance' | 'pet' | 'model' | 'asr' | 'tts';
 
 export interface ConsoleNavGroup {
-  readonly id: 'main' | 'assistant' | 'plugins';
+  readonly id: SettingsNavGroup;
   readonly label: string;
 }
 
 export const CONSOLE_NAV_GROUPS: readonly ConsoleNavGroup[] = [
-  { id: 'main', label: '连接' },
-  { id: 'assistant', label: '助手' },
+  { id: 'main', label: '智能体' },
+  { id: 'desktop', label: '桌面' },
   { id: 'plugins', label: '插件' },
 ];
 
@@ -35,12 +35,12 @@ export const CONSOLE_VIEWS: readonly {
   label: string;
   group: ConsoleNavGroup['id'];
 }[] = [
-  { id: 'start', label: '开始', group: 'main' },
+  { id: 'start', label: 'Agent 连接', group: 'main' },
   { id: 'conversation', label: '对话', group: 'main' },
-  { id: 'persona', label: '人格', group: 'assistant' },
-  { id: 'appearance', label: '外观', group: 'assistant' },
-  { id: 'pet', label: '桌宠', group: 'assistant' },
-  { id: 'model', label: '模型', group: 'plugins' },
+  { id: 'persona', label: '人格', group: 'main' },
+  { id: 'appearance', label: '外观', group: 'desktop' },
+  { id: 'pet', label: '桌宠', group: 'desktop' },
+  { id: 'model', label: '模型网关', group: 'plugins' },
   { id: 'asr', label: '语音输入', group: 'plugins' },
   { id: 'tts', label: '语音输出', group: 'plugins' },
 ];
@@ -48,10 +48,10 @@ export const CONSOLE_VIEWS: readonly {
 export const CONSOLE_VIEW_SUMMARY: Readonly<Record<ConsoleView, string>> = {
   start: '',
   conversation: '和同一个助手说过的话、它做过的事，都在这一条时间线上。',
-  persona: '服务里的助手是谁，以及这台机器上它怎么说话。',
-  appearance: '桌面上的样子：形态、配色、大小和是否显示。',
+  persona: 'Agent 的人格、记忆与聊天偏好。',
+  appearance: '桌宠的形态、配色与大小。',
   pet: '桌宠在这台机器上的显示与交互。',
-  model: '服务里的模型连接与当前回复来源。',
+  model: '配置 Agent 用于文字回复的模型网关。',
   asr: '你说的话怎么变成文字。',
   tts: '回复怎么变成声音。',
 };
@@ -83,9 +83,13 @@ export function isConsoleView(value: string): value is ConsoleView {
   return CONSOLE_VIEWS.some((item) => item.id === value);
 }
 
-/** A QQ link waits for the active contribution list before it can select a page. */
-export function resolveConsoleView(value: string): ConsoleView | 'qq' | null {
-  if (isConsoleView(value)) return value;
+function isPluginSectionKey(value: string): value is PluginSectionKey {
+  return value.startsWith('plugin:');
+}
+
+/** Contribution links are resolved against the active section list by the console. */
+export function resolveConsoleView(value: string): ConsoleView | PluginSectionKey | 'qq' | null {
+  if (isConsoleView(value) || isPluginSectionKey(value)) return value;
   if (value === 'voice') return 'asr';
   if (value === 'qq' || value === 'local-host') return 'qq';
   return null;

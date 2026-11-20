@@ -986,28 +986,42 @@ body {
   min-height: 60px;
   padding: 10px 32px 10px 14px;
 }
-.pet-composer__shortcuts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 4px;
-}
-.pet-composer__setup {
-  padding: 2px 0;
-  min-height: 24px;
-  border: 0;
-  background: transparent;
-  color: var(--pet-popover-muted);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
 .pet-composer__reason {
-  margin: 6px 0 0;
+  display: inline-grid;
+  flex: 0 0 24px;
+  height: 34px;
+  place-items: center;
+  border-radius: 6px;
   color: var(--pet-popover-muted);
-  font-size: 11px;
+  cursor: help;
+}
+.pet-composer__reason:focus-visible {
+  outline: 2px solid var(--pet-popover-focus);
+  outline-offset: -2px;
+}
+.pet-composer__reason svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.pet-composer__tooltip {
+  display: none;
+  padding: 0 2px 6px;
+  color: var(--pet-popover-ink);
+  font-size: 12px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.pet-composer:has(
+    .pet-composer__reason:hover,
+    .pet-composer__reason:focus,
+    .pet-composer__tooltip:hover
+  )
+  .pet-composer__tooltip {
+  display: block;
 }
 .pet-bubble__compose {
   display: flex;
@@ -1142,6 +1156,34 @@ body {
   font-size: var(--pet-bubble-font, 13px);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.pet-bubble__action {
+  min-height: 24px;
+  max-width: 100%;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pet-bubble__action:focus-visible {
+  outline: 2px solid var(--pet-popover-focus);
+  outline-offset: -2px;
+}
+.pet-bubble__action[aria-disabled='true'] {
+  cursor: wait;
+}
+.pet-bubble__action-error {
+  margin: 6px 0 0 13px;
+  color: var(--pet-error);
+  font-size: 12px;
 }
 .pet-transcript__label {
   display: block;

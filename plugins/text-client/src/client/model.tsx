@@ -216,10 +216,11 @@ export function ModelDialog({
             </p>
           ) : (
             <>
-              <Field label="接口地址" hint="含 /v1">
+              <Field label="接口地址" description="填网关提供的 API 地址，通常以 /v1 结尾。">
                 {(control) => (
                   <input
                     id={control.inputId}
+                    aria-describedby={control.describedBy}
                     className="tc-model__control"
                     value={draft.settings?.baseUrl ?? ''}
                     spellCheck={false}
@@ -231,7 +232,7 @@ export function ModelDialog({
                   />
                 )}
               </Field>
-              <Field label="模型">
+              <Field label="模型" description="填网关中已经配置的模型或分组标识。">
                 {(control) => (
                   <input
                     id={control.inputId}
@@ -248,7 +249,7 @@ export function ModelDialog({
               </Field>
               <Field
                 label="鉴权方式"
-                description="本机回环用公开客户端标识；远程网关用它自己的密钥。"
+                description="Magpie 与 Agent 同机运行时，支持本机标识的回环网关可免填 Key。远程或共享网关使用它发放的 Key。"
               >
                 {(control) => (
                   <select
@@ -267,7 +268,7 @@ export function ModelDialog({
                       )
                     }
                   >
-                    <option value="local-client-id">本机回环，不需要密钥</option>
+                    <option value="local-client-id">本机标识（免 Key）</option>
                     <option value="gateway-key">网关密钥</option>
                   </select>
                 )}

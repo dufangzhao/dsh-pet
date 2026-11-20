@@ -1,10 +1,4 @@
-/**
- * 开始页：只有「连接服务」。
- *
- * 连接是主人唯一要动手的地方：地址是普通非secret配置，令牌只在这一次对话框里存在。
- * 令牌输入在调用 connect 的同一步、发出之前就清空；失败、挂起、冲突都不留 secret。
- * 模型、QQ、本地宿主、语音与桌宠各有独立页面，不再挤在这一页。
- */
+/** Agent 连接与手动更换目标。令牌仅在当前连接尝试中留在输入框。 */
 import { createReadOnlyModelTransport, ModelDialog } from '@pet/text-client/model-ui';
 import type {
   CompanionModelSaveCommand,
@@ -21,14 +15,14 @@ import type { LocalPresentationView } from '../../shared/use-local-presentation.
 import {
   agentModeLabel,
   canConnect,
-  updatesConnection,
+  canReconnect,
   clockTime,
   connectionView,
   endpointBaseline,
   endpointMoved,
-  rebaseOnConnect,
-  hostOf,
   petStateOf,
+  rebaseOnConnect,
+  updatesConnection,
 } from '../../shared/companion-state.js';
 import {
   Button,
@@ -52,6 +46,7 @@ export interface StartPageProps {
    * 这个字段只为兼容旧调用保留；宿主现在有独立页面。
    */
   localHost?: DesktopLocalHostBridge | null;
+  active?: boolean;
   notify: (message: string, tone: 'ok' | 'danger') => void;
 }
 
@@ -67,95 +62,61 @@ function toneOf(tone: string): StatusTone {
   return STATUS_TONE[tone] ?? 'muted';
 }
 
-export function StartPage({ companion, notify }: StartPageProps): JSX.Element {
-  return <ConnectionCard companion={companion} notify={notify} />;
-}
-
-/* ---------------------------------------------------------------- 连接服务 */
-
-function ConnectionCard({
-  companion,
-  notify,
-}: {
-  companion: CompanionView;
-  notify: StartPageProps['notify'];
-}): JSX.Element {
+export function StartPage({ companion, notify, active = true }: StartPageProps): JSX.Element {
   const state = companion.state;
-  const [baseUrl, setBaseUrl] = useState('');
-  /**
-   * 这份地址草稿是从哪一版 Config 读来的。
-   *
-   * CAS 必须用**草稿基线**，不能用「现在最新」：外部把 A(rev1) 改成 C(rev2) 期间
-   * 用户草稿 B 没动，拿 rev2 提交就会静默覆盖 C，冲突核对等于没有。
-   */
-  const [baseline, setBaseline] = useState<number | null>(null);
+  // 地址和读入时的 Config 版本一起保留，外部更新不能覆盖这份草稿。
+  const [draft, setDraft] = useState<{ baseUrl: string; revision: number | null } | null>(null);
   const [token, setToken] = useState('');
   const [missingAddress, setMissingAddress] = useState(false);
   const [missingToken, setMissingToken] = useState(false);
   const [asking, setAsking] = useState(false);
-  /**
-   * 自己这次提交还在途。
-   *
-   * Main 会先把新的 Config 版本 publish 出来（首次连接时还可能停在 connecting），
-   * 而 `connect` 的 promise 还没回来。那段时间里 `baseline` 落后是**我自己**造成的，
-   * 不能报成「别处改过」——那是假提示。只用一个表单内的布尔，不建全局状态。
-   */
   const [submitting, setSubmitting] = useState(false);
+  const addressInput = useRef<HTMLInputElement>(null);
   const tokenInput = useRef<HTMLInputElement>(null);
-  const addressId = useId();
-  const tokenId = useId();
+  const manualButton = useRef<HTMLButtonElement>(null);
+  const formId = useId();
   const busy = submitting || state?.phase === 'connecting' || state?.phase === 'retiring';
+  const eligible = companion.available && state?.source === 'ready';
+  const canSubmit = state !== null && canConnect(state) && !busy;
+  const showForm = active && asking && eligible;
+  const authFailed = state?.error?.code === 'auth-failed';
+  const reconnect = state !== null && eligible && canReconnect(state) && !authFailed;
   const updates = state !== null && updatesConnection(state);
-  const primaryLabel =
-    state === null
-      ? '输入令牌并连接'
-      : state.phase === 'offline'
-        ? '输入令牌并重新连接'
-        : updates
-          ? '更新连接或更换令牌'
-          : '输入令牌并连接';
-  const primaryText =
-    state === null
-      ? '连接'
-      : state.phase === 'offline'
-        ? '重新连接'
-        : updates
-          ? '更新连接'
-          : '连接';
-
-  // 只在这份草稿还没起过稿时铺一次，并同时记下它的 Config 基线。
-  // 之后外部再改地址，也不覆盖用户正在编辑的内容——保留草稿并标注外部变更。
-  useEffect(() => {
-    // 只在还没起稿时铺一次：baseUrl 与它的基线一起写，之后不再被外部改动覆盖。
-    if (state === null || baseline !== null) return;
-    setBaseUrl((draft) => (draft === '' ? state.baseUrl : draft));
-    setBaseline(state.configRevision);
-  }, [state, baseline]);
-
-  /**
-   * 外部把 Config 改到了别的版本：这份草稿已经不是最新那一版的输入了。
-   *
-   * 自己提交在途时不算：那期间的 revision 前进是本次写入的中间态。
-   * settle 之后基线已经跟到 committed 版本，此时再比，外部改动照旧会被识别。
-   */
+  const action = state?.phase === 'offline' ? '重新连接' : updates ? '更新连接' : '连接 Agent';
+  const manualLabel =
+    state?.phase === 'offline'
+      ? '手动重新连接'
+      : updates
+        ? '更换 Agent 或管理令牌'
+        : '手动连接 Agent';
   const movedUnderneath =
-    state !== null && endpointMoved(baseline, state.configRevision, submitting);
+    state !== null && endpointMoved(draft?.revision ?? null, state.configRevision, submitting);
 
   useEffect(() => {
-    if (asking) tokenInput.current?.focus();
-  }, [asking]);
+    if (!active || !eligible) {
+      setAsking(false);
+      setToken('');
+    }
+  }, [active, eligible]);
+
+  useEffect(() => {
+    if (!showForm) return;
+    (addressInput.current?.value === '' ? addressInput.current : tokenInput.current)?.focus();
+  }, [showForm]);
 
   const connection = state === null ? null : connectionView(state);
 
   const submit = async (): Promise<void> => {
-    const address = baseUrl.trim();
+    if (!showForm || !canSubmit || state === null || draft === null) return;
+    const address = draft.baseUrl.trim();
     const secret = token.trim();
-    const addressMissing = address === '';
-    const tokenMissing = secret === '';
-    setMissingAddress(addressMissing);
-    setMissingToken(tokenMissing);
-    if (addressMissing || tokenMissing) return;
-    // 先清空再用捕获到的局部值发出：失败、超时、挂起、CAS 冲突都不留 secret。
+    setMissingAddress(address === '');
+    setMissingToken(secret === '');
+    if (address === '' || secret === '') {
+      (address === '' ? addressInput.current : tokenInput.current)?.focus();
+      return;
+    }
+    // 主进程可能先推送新版本再回执，pending 时不提示外部变更。
     setToken('');
     setAsking(false);
     setSubmitting(true);
@@ -163,16 +124,12 @@ function ConnectionCard({
       const result = await companion.connect({
         baseUrl: address,
         token: secret,
-        // 草稿读入时的基线，不是「现在最新」的那一份。
-        expectedRevision: endpointBaseline(baseline, state?.configRevision ?? 0),
+        expectedRevision: endpointBaseline(draft.revision, state.configRevision),
       });
       if (result.outcome === 'accepted') {
-        // 用这次写入真正落下的版本推进基线：不猜 +1，也不拿最新视图抹掉别处的更新。
-        // 读的是 connect 的返回值，不是提交前那次渲染的 state —— 那里还是旧版本。
-        setBaseline((current) => rebaseOnConnect(result.configRevision, current));
+        setDraft({ ...draft, revision: rebaseOnConnect(result.configRevision, draft.revision) });
       } else if (result.outcome === 'failed' && result.error !== null) {
-        // 冲突时保留草稿、保留旧基线：由用户显式重读或再提交，不自动吞掉别处的改动。
-        notify(`连接没有建立：${result.error}`, 'danger');
+        notify(`连接没有建立。${result.error}`, 'danger');
       }
     } finally {
       setSubmitting(false);
@@ -181,7 +138,7 @@ function ConnectionCard({
 
   return (
     <Card
-      title="连接服务"
+      title="连接状态"
       id="connection-card"
       action={
         connection === null ? null : (
@@ -196,7 +153,7 @@ function ConnectionCard({
     >
       {companion.available ? null : (
         <p role="alert" data-testid="start-no-bridge">
-          <Status tone="warn">这台机器没有连接服务的通道，所以这里没有可填的表单。</Status>
+          <Status tone="warn">当前无法从设置连接 Agent。</Status>
         </p>
       )}
 
@@ -207,9 +164,7 @@ function ConnectionCard({
       )}
       {state !== null && state.error !== null ? (
         <p className="field__error" role="alert" data-testid="start-error">
-          {state.error.messageKey === 'errors.auth-failed'
-            ? '访问令牌被拒绝。'
-            : `连接没有建立：${connection?.label ?? ''}`}
+          {authFailed ? 'Agent 拒绝了管理令牌，请核对后重试。' : '这次未能连接 Agent。'}
         </p>
       ) : null}
       {companion.readError === null ? null : (
@@ -220,15 +175,90 @@ function ConnectionCard({
 
       {state !== null && state.phase === 'live' && state.snapshot !== null ? (
         <div className="rows" data-testid="start-identity">
-          <Row label="服务里的助手" value={state.snapshot.agent.name} />
-          <Row label="模式" value={agentModeLabel(state.snapshot.agent)} />
+          <Row label="Agent" value={state.snapshot.agent.name} />
+          <Row label="回复方式" value={agentModeLabel(state.snapshot.agent)} />
           <Row label="人格修订" value={String(state.snapshot.agent.profileRevision)} />
-          <Row label="地址" value={state.baseUrl} />
+          <Row label="Agent 地址" value={state.baseUrl} />
         </div>
       ) : null}
 
+      {companion.available && state === null && companion.loading ? (
+        <p className="row__value" role="status">
+          正在读取连接状态…
+        </p>
+      ) : null}
+      {eligible && state.phase === 'idle' ? (
+        <p className="card__note">
+          {state.baseUrl === ''
+            ? '可手动连接一个已启动的 Agent。'
+            : `已保存 Agent 地址 ${state.baseUrl}。`}
+        </p>
+      ) : null}
+      {eligible && movedUnderneath ? (
+        <p className="field__error" role="status" data-testid="start-address-moved">
+          Agent 地址已在其他位置更新。你的原始草稿仍可在手动连接中核对。
+        </p>
+      ) : null}
       {companion.available ? (
+        <div className="card__foot">
+          {reconnect ? (
+            <Button
+              variant="primary"
+              icon={<Icon name="refresh" />}
+              data-testid="start-reconnect"
+              disabled={busy}
+              onClick={() => void companion.reconnect()}
+            >
+              重新连接
+            </Button>
+          ) : null}
+          {state?.connectionId != null && eligible ? (
+            <Button
+              icon={<Icon name="unplug" />}
+              data-testid="start-disconnect"
+              disabled={busy}
+              onClick={() => void companion.disconnect()}
+            >
+              断开连接
+            </Button>
+          ) : null}
+          <Button
+            ref={manualButton}
+            disabled={!eligible || !canSubmit}
+            variant={updates || reconnect ? 'secondary' : 'primary'}
+            data-testid="start-ask-token"
+            aria-expanded={showForm}
+            aria-controls={showForm ? formId : undefined}
+            onClick={() => {
+              if (state === null || !canSubmit) return;
+              if (showForm) {
+                setToken('');
+                setAsking(false);
+                return;
+              }
+              setDraft(
+                (current) => current ?? { baseUrl: state.baseUrl, revision: state.configRevision },
+              );
+              setMissingAddress(false);
+              setMissingToken(false);
+              setAsking(true);
+            }}
+          >
+            {submitting ? '正在连接…' : manualLabel}
+          </Button>
+          <IconButton
+            label="重新读取连接状态"
+            data-testid="start-refresh"
+            busy={companion.loading}
+            onClick={companion.refresh}
+          >
+            <Icon name="refresh" />
+          </IconButton>
+        </div>
+      ) : null}
+      {showForm && draft !== null ? (
         <form
+          id={formId}
           className="connection-form"
           data-testid="start-connect-form"
           onSubmit={(event) => {
@@ -236,29 +266,29 @@ function ConnectionCard({
             void submit();
           }}
         >
-          {/* 别处改过 Config：保留草稿，说明它不再是那一版的输入，重读要用户自己点。 */}
           {movedUnderneath ? (
-            <p className="field__error" role="alert" data-testid="start-address-moved">
-              服务地址在别处改过。你的草稿还在，但保存会以你读到的那一版为准。
-              <Button
-                size="small"
-                data-testid="start-address-rebase"
-                onClick={() => {
-                  if (state === null) return;
-                  // 换成另一个目标：旧令牌属于旧地址，一并清掉。
-                  setBaseUrl(state.baseUrl);
-                  setToken('');
-                  setBaseline(state.configRevision);
-                }}
-              >
-                读取最新地址
-              </Button>
-            </p>
+            <Button
+              size="small"
+              disabled={busy}
+              data-testid="start-address-rebase"
+              onClick={() => {
+                setDraft({ baseUrl: state.baseUrl, revision: state.configRevision });
+                setToken('');
+                setMissingAddress(false);
+                setMissingToken(false);
+              }}
+            >
+              读取最新 Agent 地址
+            </Button>
           ) : null}
-
-          <Field label="服务地址" {...(missingAddress ? { error: '请填服务地址。' } : {})}>
-            {({ inputId }) => (
+          <Field
+            label="Agent 地址"
+            hint="填 Agent 启动时提供的地址，远程地址向部署者索取。本机独立启动默认是 http://127.0.0.1:4120。"
+            {...(missingAddress ? { error: '请填写 Agent 地址。' } : {})}
+          >
+            {({ inputId, describedBy, invalid }) => (
               <input
+                ref={addressInput}
                 id={inputId}
                 className="input"
                 type="url"
@@ -266,12 +296,13 @@ function ConnectionCard({
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="http://127.0.0.1:4120"
-                value={baseUrl}
+                value={draft.baseUrl}
                 disabled={busy}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
                 data-testid="start-address"
                 onChange={(event) => {
-                  // 令牌是为「当时那个目标」填的：换了地址就不再适用，不能带过去。
-                  setBaseUrl(event.target.value);
+                  setDraft({ ...draft, baseUrl: event.target.value });
                   setToken('');
                   setMissingAddress(false);
                   setMissingToken(false);
@@ -279,129 +310,73 @@ function ConnectionCard({
               />
             )}
           </Field>
-
-          {asking ? (
-            <Field label="访问令牌" {...(missingToken ? { error: '请填入访问令牌。' } : {})}>
-              {({ inputId }) => (
-                <input
-                  ref={tokenInput}
-                  id={inputId}
-                  className="input"
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={token}
-                  disabled={busy}
-                  data-testid="start-token"
-                  onChange={(event) => {
-                    setToken(event.target.value);
-                    setMissingToken(false);
-                  }}
-                />
-              )}
-            </Field>
-          ) : null}
-
-          <p className="row__value" id={addressId}>
-            令牌只用于这一次连接。
-          </p>
-
-          <div className="card__foot">
-            {asking ? (
-              <>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  busy={busy}
-                  icon={<Icon name="plug" />}
-                  data-testid="start-connect"
-                  aria-label={primaryLabel}
-                  title={primaryLabel}
-                >
-                  {busy ? '正在连接…' : updates ? '更新连接' : '连接'}
-                </Button>
-                {/* 收起输入时也清掉已填的令牌：不留下看不见的 secret。 */}
-                <Button
-                  variant="ghost"
-                  icon={<Icon name="x" />}
-                  data-testid="start-cancel-token"
-                  disabled={busy}
-                  onClick={() => {
-                    setToken('');
-                    setAsking(false);
-                  }}
-                >
-                  取消
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant="primary"
-                icon={<Icon name="plug" />}
-                disabled={busy || (state !== null && !canConnect(state))}
-                data-testid="start-ask-token"
-                aria-label={primaryLabel}
-                title={primaryLabel}
-                onClick={() => {
-                  setMissingAddress(false);
-                  setMissingToken(false);
-                  setAsking(true);
-                }}
-              >
-                {primaryText}
-              </Button>
-            )}
-            {state !== null && state.phase === 'offline' && state.connectionId !== null ? (
-              <Button
-                icon={<Icon name="refresh" />}
-                data-testid="start-reconnect"
-                aria-label="用这次进程里的令牌重连"
-                title="用这次进程里的令牌重连"
-                onClick={() => void companion.reconnect()}
-              >
-                重连
-              </Button>
-            ) : null}
-            {state !== null && state.connectionId !== null ? (
-              <Button
-                icon={<Icon name="unplug" />}
-                data-testid="start-disconnect"
+          <Field
+            label="Agent 管理令牌"
+            hint="远程令牌向部署者索取。Windows 独立启动器使用 Agent 数据目录中的 operator-token 文件，直接启动则使用为服务设置的 COMPANION_TOKEN。"
+            {...(missingToken ? { error: '请填写 Agent 管理令牌。' } : {})}
+          >
+            {({ inputId, describedBy, invalid }) => (
+              <input
+                ref={tokenInput}
+                id={inputId}
+                className="input"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={token}
                 disabled={busy}
-                onClick={() => void companion.disconnect()}
-              >
-                断开
-              </Button>
-            ) : null}
-            <IconButton
-              label="重新读取连接状态"
-              data-testid="start-refresh"
-              disabled={companion.loading}
-              busy={companion.loading}
-              onClick={companion.refresh}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                data-testid="start-token"
+                onChange={(event) => {
+                  setToken(event.target.value);
+                  setMissingToken(false);
+                }}
+              />
+            )}
+          </Field>
+          <p className="card__note">管理令牌只用于本次连接。退出桌宠后需重新输入。</p>
+          <div className="card__foot">
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!canSubmit}
+              data-testid="start-connect"
             >
-              <Icon name="refresh" />
-            </IconButton>
+              {action}
+            </Button>
+            <Button
+              variant="ghost"
+              data-testid="start-cancel-token"
+              onClick={() => {
+                setToken('');
+                setAsking(false);
+                manualButton.current?.focus();
+              }}
+            >
+              取消
+            </Button>
           </div>
-          {asking || state?.phase === 'live' ? null : (
-            <p className="row__value" id={tokenId}>
-              {state === null
-                ? '正在读取连接状态…'
-                : state.baseUrl === ''
-                  ? '还没有保存过地址。'
-                  : `已保存 ${hostOf(state.baseUrl)}`}
-            </p>
-          )}
         </form>
       ) : null}
     </Card>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }): JSX.Element {
+function Row({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+}): JSX.Element {
   return (
     <div className="row">
       <span className="row__text">
         <span className="row__label">{label}</span>
+        {detail === undefined ? null : <span className="row__desc">{detail}</span>}
       </span>
       <span className="row__value">{value}</span>
     </div>
@@ -427,30 +402,35 @@ export function ModelCard({ companion }: { companion: CompanionView }): JSX.Elem
 
   if (state === null || view === null) {
     return (
-      <Card title="模型连接" id="model-connection-card" testId="model-connection-card">
+      <Card title="文字模型" id="model-connection-card" testId="model-connection-card">
         <p className="row__value" data-testid="model-summary" role="status">
-          {state === null ? '还没有连接服务。' : '服务还没有提供模型信息。'}
+          {state?.phase === 'live'
+            ? 'Agent 尚未提供模型网关配置。'
+            : '连接 Agent 后可读取模型网关配置。'}
         </p>
       </Card>
     );
   }
 
   const applied = view.applied;
-  const connector = view.connectors.find((item) => item.id === applied?.connectorId) ?? null;
+  const connector = view.connectors.find((item) => item.id === view.desired.connectorId);
+  const appliedConnector = view.connectors.find((item) => item.id === applied?.connectorId);
   const summary =
-    applied === null
-      ? view.desired.mode === 'scripted'
-        ? '脚本回复'
-        : '模型模式已选，连接未就绪'
-      : !view.enabled
-        ? '连接就绪，未启用'
-        : state.snapshot?.agent.status === 'unavailable'
-          ? '模型不可用'
-          : `模型回复 · ${connector?.label ?? applied.connectorId}`;
+    state.phase !== 'live'
+      ? 'Agent 当前未连接。以下是上次读取的配置。'
+      : applied === null
+        ? view.desired.mode === 'scripted'
+          ? '脚本回复'
+          : '模型模式已选，连接未就绪'
+        : !view.enabled
+          ? '连接就绪，未启用'
+          : state.snapshot?.agent.status === 'unavailable'
+            ? '模型不可用'
+            : `模型回复 · ${appliedConnector?.label ?? applied.connectorId}`;
 
   return (
     <Card
-      title="模型连接"
+      title="文字模型"
       id="model-connection-card"
       testId="model-connection-card"
       action={
@@ -460,18 +440,35 @@ export function ModelCard({ companion }: { companion: CompanionView }): JSX.Elem
           data-testid="model-open"
           onClick={() => setOpen(true)}
         >
-          设置
+          配置网关
         </Button>
       }
     >
       <p className="row__value" data-testid="model-summary">
         {summary}
       </p>
-      {connector === null ? null : (
+      {connector === undefined ? null : (
         <div className="rows rows--tight">
-          <Row label="连接" value={connector.label} />
-          <Row label="模型" value={connector.model ?? '未指定'} />
-          <Row label="凭据来源" value={connector.credential.source} />
+          <Row label="网关" value={connector.label} />
+          {connector.settings === null ? null : (
+            <Row label="接口地址" value={connector.settings.baseUrl || '未填写'} />
+          )}
+          <Row label="模型" value={connector.settings?.model || connector.model || '未指定'} />
+          {connector.settings === null ? null : (
+            <Row
+              label="鉴权方式"
+              value={
+                connector.settings.authMode === 'local-client-id'
+                  ? '本机标识（免 Key）'
+                  : '网关密钥'
+              }
+              detail={
+                connector.settings.authMode === 'local-client-id'
+                  ? '适用于与 Agent 同机运行且支持本机标识的 Magpie 网关。'
+                  : '在 Agent 运行端设置网关发放的 Key。'
+              }
+            />
+          )}
         </div>
       )}
       {open ? (

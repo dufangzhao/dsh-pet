@@ -92,6 +92,17 @@ export class QQSetupController {
     return { progress, host, live, installed };
   }
 
+  async invitationState() {
+    const { progress, host, live, installed } = await this.snapshot();
+    // An existing stopped host owns the saved account. Asking must never start it.
+    const accountConfigured = live
+      ? Boolean(live.settings.accountId)
+      : host.phase === 'stopped' && this.options.freshProfile()
+        ? false
+        : null;
+    return { installed, deferred: progress.deferred, accountConfigured };
+  }
+
   async getState(): Promise<QQSetupState> {
     const { progress, host, live, installed } = await this.snapshot();
     const autoPrompt =

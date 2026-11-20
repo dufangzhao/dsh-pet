@@ -1,6 +1,31 @@
 import { expect, it, vi } from 'vitest';
-import type { SettingsDestination } from '@pet/contracts';
+import { CONSOLE_IPC, pluginSectionKey, type SettingsDestination } from '@pet/contracts';
+import { ConsoleWindow } from './windows/console-window.js';
 import { handleSettingsOpenRequest } from './settings-open-request.js';
+
+vi.mock('electron', async () => {
+  const { EventEmitter } = await import('node:events');
+  class BrowserWindow extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler: vi.fn(),
+      send: vi.fn(),
+    });
+    #visible = false;
+
+    isDestroyed = () => false;
+    isMinimized = () => false;
+    isVisible = () => this.#visible;
+    show = () => (this.#visible = true);
+    hide = () => (this.#visible = false);
+    focus = () => {};
+    close = () => this.emit('close', { preventDefault() {} });
+    async loadFile() {
+      this.emit('ready-to-show');
+    }
+  }
+  return { BrowserWindow };
+});
+
 const source = {
   senderId: 7,
   expectedId: 7,
@@ -49,6 +74,40 @@ it.each<SettingsDestination>([
   });
   expect(navigate).toHaveBeenCalledExactlyOnceWith({ view });
 });
+it('navigates a reopened settings window and preserves selection for a plain reopen', async () => {
+  const settings = new ConsoleWindow('console.html', 'preload.js');
+  const view = pluginSectionKey({
+    owner: { pluginId: 'example.settings', instanceId: 'Studio_1', generation: 12 },
+    id: 'editor.options',
+  });
+  const open = (args: readonly unknown[]) =>
+    handleSettingsOpenRequest(
+      source,
+      args,
+      () => settings.open(),
+      (request) => settings.current!.webContents.send(CONSOLE_IPC.navigate, request),
+      (key) => key === view,
+    );
+
+  await settings.open(false);
+  const target = settings.current!;
+  expect(target.isVisible()).toBe(false);
+  expect(await open([{ view }])).toEqual({ ok: true, value: null });
+  expect(target.isVisible()).toBe(true);
+  expect(target.webContents.send).toHaveBeenCalledExactlyOnceWith(CONSOLE_IPC.navigate, { view });
+
+  target.close();
+  expect(target.isVisible()).toBe(false);
+  expect(await open([])).toEqual({ ok: true, value: null });
+  expect(settings.current).toBe(target);
+  expect(target.isVisible()).toBe(true);
+  expect(target.webContents.send).toHaveBeenCalledOnce();
+
+  target.close();
+  expect(await open([{ view }])).toEqual({ ok: true, value: null });
+  expect(target.isVisible()).toBe(true);
+  expect(target.webContents.send).toHaveBeenNthCalledWith(2, CONSOLE_IPC.navigate, { view });
+});
 it('rejects untrusted senders before opening or navigating', async () => {
   const open = vi.fn(),
     navigate = vi.fn();
@@ -85,6 +144,15 @@ it('accepts only zero arguments or one exact destination object', async () => {
     [[]],
     [{}],
     [{ view: 'unknown' }],
+    [{ view: 'https://example.com/settings' }],
+    [{ view: 'plugin:pet.page-qq/default/1' }],
+    [{ view: 'plugin:pet.page-qq/default/1/setup/extra' }],
+    [{ view: 'plugin:pet.page-qq/../1/setup' }],
+    [{ view: 'plugin:pet.page-qq/default/1/%2Fsetup' }],
+    [{ view: 'plugin:pet.page-qq/default/1/setup\n' }],
+    [{ view: 'plugin:pet.page-qq/default/0/setup' }],
+    [{ view: 'plugin:pet.page-qq/default/1e2/setup' }],
+    [{ view: 'plugin:pet.page-qq/default/9007199254740992/setup' }],
     [{ view: 'voice', url: 'x' }],
     [{ view: 'voice' }, {}],
     [getter],

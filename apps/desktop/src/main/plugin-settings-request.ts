@@ -1,26 +1,31 @@
 import {
   makeError,
+  pluginSectionKey,
   QQ_SETTINGS_PLUGIN_ID,
   type ConfigInspection,
   type ConfigSave,
   type PluginSettingsSection,
   type Result,
 } from '@pet/contracts';
-import { sameOwner } from '@pet/host-kernel';
+import { record, sameOwner } from '@pet/host-kernel';
 import { admittedApplicationSource } from './application-admission.js';
 import { handleConsoleConfigRequest } from './console-config-request.js';
 import type { DemoRequestSource } from './demo-request.js';
 import type { DesktopHost } from './desktop-host.js';
 import { isTrustedPetSource } from './ipc-request.js';
 
-type SettingsHost = Pick<DesktopHost, 'manager' | 'configs' | 'getPackage'>;
+import type { QQSetupController } from './qq-setup.js';
+
+type SettingsHost = Pick<DesktopHost, 'manager' | 'configs' | 'getPackage' | 'tasks'>;
+type InvitationSource = Pick<QQSetupController, 'invitationState'>;
+type SettingsEntry = PluginSettingsSection & { invitationCommand?: string };
 
 function settingsSections(
   host: SettingsHost,
   role: DemoRequestSource['role'],
   contributions = host.manager.contributions(),
 ) {
-  const sections: PluginSettingsSection[] = [];
+  const sections: SettingsEntry[] = [];
   for (const { owner, id, declaration } of contributions) {
     if (declaration.kind !== 'settings' || (role === 'pet' && !declaration.bubble)) continue;
     const source =
@@ -34,20 +39,98 @@ function settingsSections(
       title: declaration.title['zh-CN'] ?? Object.values(declaration.title)[0]!,
       view: source && admittedApplicationSource(source) ? 'qq-setup' : 'schema',
       bubble: declaration.bubble === true,
+      ...(declaration.invitationCommand && { invitationCommand: declaration.invitationCommand }),
     });
   }
   return sections;
 }
 
-function pluginSettingsSurface(host: SettingsHost, role: DemoRequestSource['role']) {
-  const contributions = host.manager.contributions();
-  const target = role === 'pet' ? 'bubble' : 'sidebar';
+function settingsSurfaceSignal(
+  host: SettingsHost,
+  target: 'bubble' | 'sidebar',
+  contributions = host.manager.contributions(),
+) {
   const surface = contributions.find(
     ({ declaration }) => declaration.kind === 'settings-surface' && declaration.surface === target,
   );
   const signal = surface && host.manager.signal(surface.owner);
-  if (!signal || signal.aborted) return null;
-  return { signal, sections: settingsSections(host, role, contributions) };
+  return signal && !signal.aborted ? signal : null;
+}
+
+function pluginSettingsSurface(host: SettingsHost, role: DemoRequestSource['role']) {
+  const contributions = host.manager.contributions();
+  const signal = settingsSurfaceSignal(host, role === 'pet' ? 'bubble' : 'sidebar', contributions);
+  return signal && { signal, sections: settingsSections(host, role, contributions) };
+}
+
+async function readInvitation(
+  host: SettingsHost,
+  section: PluginSettingsSection,
+  commandId: string,
+  signal: AbortSignal,
+  qq?: InvitationSource,
+) {
+  const command = host.manager.resolveCommand(section.owner, commandId);
+  if (!command.ok) return null;
+  const task = host.tasks.run(
+    section.owner,
+    async (context) => {
+      // Only the reviewed QQ section receives facts from the native account store.
+      const input = section.view === 'qq-setup' && qq ? await qq.invitationState() : null;
+      context.signal.throwIfAborted();
+      return command.value(context, input);
+    },
+    { signal, timeoutMs: 5000 },
+  );
+  if (!task.ok) return null;
+  try {
+    const result = await task.value.result;
+    const message = result.ok ? record(result.value) : null;
+    const text = message?.['text'];
+    const actionLabel = message?.['actionLabel'];
+    return typeof text === 'string' &&
+      text.trim() &&
+      typeof actionLabel === 'string' &&
+      actionLabel.trim()
+      ? { text: text.trim(), actionLabel: actionLabel.trim() }
+      : null;
+  } finally {
+    task.value.release();
+  }
+}
+
+async function listSections(
+  host: SettingsHost,
+  role: DemoRequestSource['role'],
+  qq?: InvitationSource,
+) {
+  const surface = pluginSettingsSurface(host, role);
+  if (!surface) return [];
+  const sidebar = role === 'pet' && settingsSurfaceSignal(host, 'sidebar');
+  const signal = sidebar && AbortSignal.any([surface.signal, sidebar]);
+  const entries = await Promise.all(
+    surface.sections.map(async ({ invitationCommand, ...section }) => ({
+      section,
+      invitation:
+        invitationCommand && signal
+          ? await readInvitation(host, section, invitationCommand, signal, qq)
+          : null,
+    })),
+  );
+  if (surface.signal.aborted) return [];
+  return entries
+    .filter(({ section }) => host.manager.isActive(section.owner))
+    .map(({ section, invitation }) =>
+      invitation && signal && !signal.aborted ? { ...section, invitation } : section,
+    );
+}
+
+export function hasSidebarSettingsSection(host: SettingsHost, view: string): boolean {
+  return (
+    pluginSettingsSurface(host, 'console')?.sections.some(
+      (section) => pluginSectionKey(section) === view,
+    ) === true
+  );
 }
 
 export function qqSetupAvailable(host: SettingsHost, role: DemoRequestSource['role']): boolean {
@@ -62,12 +145,13 @@ export async function handlePluginSettingsRequest(
   action: 'listSections' | 'inspectConfig' | 'saveConfig',
   args: readonly unknown[],
   host: SettingsHost,
+  qq?: InvitationSource,
 ): Promise<Result<readonly PluginSettingsSection[] | ConfigInspection | ConfigSave>> {
   if (!isTrustedPetSource(source))
     return { ok: false, error: makeError('permission-denied', false) };
   if (action === 'listSections')
     return args.length === 0
-      ? { ok: true, value: pluginSettingsSurface(host, source.role)?.sections ?? [] }
+      ? { ok: true, value: await listSections(host, source.role, qq) }
       : { ok: false, error: makeError('invalid-input', false) };
   return handleConsoleConfigRequest(
     source,

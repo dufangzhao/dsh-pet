@@ -450,6 +450,7 @@ describe('可点区域与字号：读真实声明', () => {
     const selectors = [
       '.pet-bubble',
       '.pet-composer__label',
+      '.pet-composer__tooltip',
       '.pet-dialog__title',
       '.pet-dialog__hint',
       '.pet-menu__name',

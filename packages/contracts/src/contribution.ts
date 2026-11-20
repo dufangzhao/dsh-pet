@@ -49,6 +49,8 @@ export interface SettingsContribution extends ContributionBase {
   section: LocalId;
   /** Offer this settings form in the pet's conversation as well. */
   bubble?: boolean;
+  /** Read-only command returning { text, actionLabel } to invite the user, or null. */
+  invitationCommand?: LocalId;
 }
 
 export interface SettingsSurfaceContribution extends ContributionBase {
@@ -114,7 +116,11 @@ export const CONTRIBUTION_DECLARATION_SCHEMA: JsonSchema = {
       },
       ['command'],
     ),
-    variant('settings', { section: localIdSchema, bubble: { type: 'boolean' } }, ['section']),
+    variant(
+      'settings',
+      { section: localIdSchema, bubble: { type: 'boolean' }, invitationCommand: localIdSchema },
+      ['section'],
+    ),
     variant('settings-surface', { surface: { enum: ['sidebar', 'bubble'] } }),
     variant('panel', {
       entry: { type: 'string', minLength: 1, maxLength: 240, pattern: RELATIVE_PATH_PATTERN },

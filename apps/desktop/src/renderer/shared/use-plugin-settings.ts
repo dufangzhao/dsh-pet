@@ -7,11 +7,7 @@ export function pluginOwnerKey(owner: OwnerRef): string {
   return `${owner.pluginId}/${owner.instanceId}/${owner.generation}`;
 }
 
-export type PluginSectionKey = `plugin:${string}`;
-
-export function pluginSectionKey(section: PluginSettingsSection): PluginSectionKey {
-  return `plugin:${pluginOwnerKey(section.owner)}/${section.id}`;
-}
+export { pluginSectionKey, type PluginSectionKey } from '@pet/contracts';
 
 export function usePluginSettings() {
   const bridge = typeof window === 'undefined' ? undefined : window.petPluginSettings;

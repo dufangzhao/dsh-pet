@@ -7,13 +7,6 @@ import { pluginSectionKey, type PluginSectionKey } from '../shared/use-plugin-se
 import type { QQSetupView } from '../shared/use-qq-setup.js';
 import './plugin-settings.css';
 
-export interface PetPluginShortcut {
-  id: 'qq' | 'plugins';
-  label: string;
-  menuLabel?: string;
-  open: () => void;
-}
-
 export type PetPluginPanel = 'list' | PluginSectionKey;
 
 export function PetPluginSettings({
@@ -24,7 +17,6 @@ export function PetPluginSettings({
   qqKey,
   register,
   onOpen,
-  onInteract,
   onClose,
 }: {
   panel: PetPluginPanel | null;
@@ -34,7 +26,6 @@ export function PetPluginSettings({
   qqKey: PluginSectionKey | null;
   register: Ref<HTMLElement>;
   onOpen: (panel: PetPluginPanel) => void;
-  onInteract: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const showList = panel === 'list';
@@ -47,7 +38,6 @@ export function PetPluginSettings({
         aria-label={showQQ ? 'QQ 接入向导' : '插件设置'}
         tabIndex={-1}
         data-pet-surface
-        onClickCapture={onInteract}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.stopPropagation();

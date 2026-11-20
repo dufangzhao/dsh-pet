@@ -15,7 +15,7 @@ export interface GatewayNoteProps {
   readonly baseUrl: string | null;
   /** provider 的就绪度，原样交给下面那一句翻译。 */
   readonly readiness: 'unconfigured' | 'configured' | 'unavailable' | null;
-  /** 跳到「模型」页：网关插件在那里启用、配地址。 */
+  /** 打开文字模型的网关设置。 */
   readonly onOpenModel: () => void;
 }
 
@@ -68,7 +68,7 @@ export function GatewayNote({ baseUrl, readiness, onOpenModel }: GatewayNoteProp
           data-testid="gateway-open-model"
           onClick={onOpenModel}
         >
-          打开模型页
+          打开模型网关
         </Button>
       </div>
     </Card>

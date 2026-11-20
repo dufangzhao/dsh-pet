@@ -220,6 +220,28 @@ describe('manifest: cross references and uniqueness', () => {
     expect(validateManifest(manifest).ok).toBe(false);
   });
 
+  it('requires invitations to reference a command declared by the settings owner', () => {
+    const settings = {
+      id: 'options',
+      kind: 'settings',
+      section: 'options',
+      bubble: true,
+      title: { en: 'Options' },
+      invitationCommand: 'invite',
+    };
+    expect(validateManifest(withEntries({ contributes: [settings] })).ok).toBe(false);
+    expect(
+      validateManifest(
+        withEntries({
+          contributes: [
+            settings,
+            { id: 'invite', kind: 'command', title: { en: 'Invite' }, handler: 'invite' },
+          ],
+        }),
+      ).ok,
+    ).toBe(true);
+  });
+
   it('accepts a hotkey without a default key', () => {
     const manifest = withEntries({
       contributes: [

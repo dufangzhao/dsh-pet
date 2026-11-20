@@ -10,8 +10,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "20c3d8f7b43c07268c4bff759a11dfdf8c80ba74394295546521afa788dea8b2",
-          "bytes": 77611
+          "sha256": "b76476f8ab66d5201a2176080ae5a3f6812da757db586a9e1439638ad4294b90",
+          "bytes": 77817
         }
       ]
     },
@@ -24,8 +24,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "d71dc1d69369432cdef632395a592083fdd57f5ffecf1b1cf725e28ef8cbfac5",
-          "bytes": 65335
+          "sha256": "ab30c1e5ace1d0a733660f4c6555e227ab2f5968a31338be770ea4e714ca9f2d",
+          "bytes": 65541
         }
       ]
     },
@@ -38,13 +38,13 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "d92490020d123b6de25880b45d2ee886d72cb5859373d5505ab7e78606971a5f",
-          "bytes": 68651
+          "sha256": "621faa55ad8ff252149fc85492c4885495d6133157708c18e351402a9b11895a",
+          "bytes": 68857
         },
         {
           "relativePath": "dist/asr-worker.cjs",
-          "sha256": "ca44d22e0b2fabe7711185f89bccdd4fc32a6fdfe9637a3c955496f1fcca3435",
-          "bytes": 95877
+          "sha256": "f65e699309fe6ab866f4df25b6b5699c0ca3ce97dff2335b8e46a767f26e3dc5",
+          "bytes": 96113
         }
       ]
     },
@@ -71,8 +71,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "1d729dd6192975234a34886f944e4b993a9b3ffb6cfce2b28cb67453f448167a",
-          "bytes": 62068
+          "sha256": "251840e32a6684170d692111ef04fb03c6a8ce17f51d4769fa292ce9b6b9a4fe",
+          "bytes": 62274
         }
       ]
     },
@@ -113,8 +113,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "df1c4e278c96d96edd3f33053c83fb3122198234071885d43b280f6b8b6b89db",
-          "bytes": 87531
+          "sha256": "587d3a490c4209941993795d2bd2c3a0649c4a45ead8635f4b790020c4112081",
+          "bytes": 87737
         }
       ]
     },
@@ -179,13 +179,13 @@
       "files": [
         {
           "relativePath": "plugin.json",
-          "sha256": "ac1c6ae7d31a6c8d632191d30d1dd3e477b7dc533785ad36f293014eef140584",
-          "bytes": 543
+          "sha256": "4524ccfbed5af950374e9a557070a129330767789362ba73f01cb589b6ff63d1",
+          "bytes": 742
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "3c11c2900520eafe4eeb13d47669b0ccbd324771f4081d18ce98f3367cffbb38",
-          "bytes": 1467
+          "sha256": "09049a66a50eef6d51dd35b62ea32702ad0387ee0a3e577c5fdd8f5014d83b97",
+          "bytes": 1901
         }
       ]
     },
@@ -217,8 +217,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "6802a4c468f2b748ac68d8315ab03a4fbc8b79339171a83ca2a88ff33fd82a7c",
-          "bytes": 60662
+          "sha256": "d050a12a5c6146598631ef2c0f97d318a1c606d1f95925aeeae0c76e228b7006",
+          "bytes": 60868
         }
       ]
     },
@@ -231,8 +231,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "47cf0f83ddf020d444a813bb19b92600e042a3807d67244fc556ce526722e3ed",
-          "bytes": 59254
+          "sha256": "eceabf22379230409e0435cee27aecc8be9f697273b2c5dc708833772180a041",
+          "bytes": 59460
         }
       ]
     },
@@ -245,8 +245,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "95182f90c25643f87c0a726f21b5be807bcaecda996cf8c447023016fc105382",
-          "bytes": 65091
+          "sha256": "7beda10f6c351fa2f136e21ceb8293c5c16f346261fd7aab99ea7d68c1a773df",
+          "bytes": 65297
         },
         {
           "relativePath": "dist/system-speech.ps1",
@@ -264,8 +264,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "3c6160a4e25e79f6015555d03daaed502059ff7214768234ccf578741d59207b",
-          "bytes": 61620
+          "sha256": "bb4b07756503122512863390e98f5986b07de63643852dfc0bf6e2841051622e",
+          "bytes": 61826
         }
       ]
     },

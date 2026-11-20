@@ -167,14 +167,15 @@ export function validateManifest(input: unknown): Result<PluginManifest> {
       if (contribution.kind === 'command') commandIds.add(contribution.id);
     }
     assertUnique(contributionIds, 'duplicate-id');
-    // Buttons and hotkeys may only reference a command declared in this manifest;
-    // a command's own `handler` is a plugin-local handler name, not a reference.
     for (const contribution of manifestValue.contributes ?? []) {
-      if (contribution.kind === 'shortcut-button' || contribution.kind === 'hotkey') {
-        if (!commandIds.has(contribution.command)) {
-          throw new SemanticFailure('unknown-command');
-        }
-      }
+      const command =
+        'command' in contribution
+          ? contribution.command
+          : contribution.kind === 'settings'
+            ? contribution.invitationCommand
+            : undefined;
+      if (command !== undefined && !commandIds.has(command))
+        throw new SemanticFailure('unknown-command');
     }
 
     const workerIds = Object.keys(manifestValue.entries.workers ?? {});

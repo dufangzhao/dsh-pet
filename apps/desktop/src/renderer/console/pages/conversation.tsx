@@ -155,7 +155,7 @@ export function ConversationPage({
                 : '这台机器没有连接服务的通道。'}
             </p>
             <Button data-testid="conversation-go-start" onClick={onGoToStart}>
-              去连接服务
+              打开 Agent 连接
             </Button>
           </div>
         </article>

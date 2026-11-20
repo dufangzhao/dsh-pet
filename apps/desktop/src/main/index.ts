@@ -41,7 +41,11 @@ import {
 import { hasOneBotSource } from '../local-host/source-package.js';
 import { QQSetupController } from './qq-setup.js';
 import { handleQQSetupRequest } from './qq-setup-request.js';
-import { handlePluginSettingsRequest, qqSetupAvailable } from './plugin-settings-request.js';
+import {
+  handlePluginSettingsRequest,
+  hasSidebarSettingsSection,
+  qqSetupAvailable,
+} from './plugin-settings-request.js';
 import { DesktopHost } from './desktop-host.js';
 import { DesktopCompanionController } from './companion-client-controller.js';
 import { DesktopLocalHostController } from './local-host-controller.js';
@@ -381,6 +385,10 @@ const startup = app
     }
     await companion.initialize();
     const localPluginProfile = path.join(app.getPath('userData'), 'local-plugin-host');
+    const qqSetupChanged = () => {
+      broadcast(QQ_SETUP_IPC.changed);
+      broadcast(PLUGIN_SETTINGS_IPC.changed);
+    };
     localPlugins = new DesktopLocalHostController({
       companion,
       attach: () => attachLocalHost(localPluginProfile, app.getVersion()),
@@ -409,7 +417,7 @@ const startup = app
         }),
       changed: () => {
         broadcast(DESKTOP_LOCAL_HOST_IPC.changed);
-        broadcast(QQ_SETUP_IPC.changed);
+        qqSetupChanged();
       },
     });
     await localPlugins.initialize();
@@ -422,7 +430,7 @@ const startup = app
       freshProfile: () =>
         lstatSync(path.join(localPluginProfile, 'plugin-data'), { throwIfNoEntry: false }) ===
         undefined,
-      changed: () => broadcast(QQ_SETUP_IPC.changed),
+      changed: qqSetupChanged,
     });
     const activeCompanion = companion;
     const activeLocal = local;
@@ -455,7 +463,7 @@ const startup = app
     );
     for (const action of ['listSections', 'inspectConfig', 'saveConfig'] as const)
       ipcMain.handle(PLUGIN_SETTINGS_IPC[action], (event, ...args: unknown[]) =>
-        handlePluginSettingsRequest(requestSource(event), action, args, activeHost),
+        handlePluginSettingsRequest(requestSource(event), action, args, activeHost, qqSetup),
       );
     for (const action of [
       'getState',
@@ -550,7 +558,12 @@ const startup = app
         sourceFor(event, window, petUrl),
         args,
         () => settings.open(),
-        (request) => settings.current?.webContents.send(CONSOLE_IPC.navigate, request),
+        (request) => {
+          const target = settings.current;
+          if (!target || target.isDestroyed()) throw new Error('Settings unavailable');
+          target.webContents.send(CONSOLE_IPC.navigate, request);
+        },
+        (view) => hasSidebarSettingsSection(activeHost, view),
       ),
     );
     ipcMain.handle(CONSOLE_IPC.stopAll, (event, ...args: unknown[]) =>

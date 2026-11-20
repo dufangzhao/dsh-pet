@@ -28,7 +28,7 @@ const RAIL_COLLAPSE_LABEL = '收起侧栏';
 const RAIL_EXPAND_LABEL = '展开侧栏';
 const RAIL_STORAGE_KEY = 'pet.console.rail';
 
-export type SettingsNavGroup = 'main' | 'assistant' | 'plugins';
+export type SettingsNavGroup = 'main' | 'desktop' | 'plugins';
 
 export interface SettingsNavItem {
   /** 父级的入口标识；外壳只把它原样回传给 onSelect。 */

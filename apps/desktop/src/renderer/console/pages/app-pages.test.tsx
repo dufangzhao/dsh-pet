@@ -181,8 +181,8 @@ function tag(html: string, testId: string): string {
   return match?.[0] ?? '';
 }
 
-describe('开始页', () => {
-  it('没有连接通道：只说这件事，不给一份能填的假表单', () => {
+describe('Agent 连接页', () => {
+  it('没有连接通道时说明原因，不展示连接动作或手动表单', () => {
     const html = renderToStaticMarkup(
       <StartPage
         companion={companion({ available: false, state: null })}
@@ -191,11 +191,12 @@ describe('开始页', () => {
         notify={noop}
       />,
     );
-    expect(html).toContain('没有连接服务的通道');
+    expect(html).toContain('当前无法从设置连接 Agent。');
     expect(html).not.toContain('data-testid="start-connect-form"');
+    expect(html).not.toContain('data-testid="start-ask-token"');
   });
 
-  it('还没连接：状态说未连接，连接按钮在，令牌框默认不占位', () => {
+  it('首次连接只展示手动入口，明确目标是已启动的 Agent', () => {
     const html = renderToStaticMarkup(
       <StartPage
         companion={companion()}
@@ -205,11 +206,14 @@ describe('开始页', () => {
       />,
     );
     expect(html).toContain('未连接');
-    expect(html).toContain('data-testid="start-address"');
-    expect(html).toContain('data-testid="start-ask-token"');
-    // 令牌只在点开之后出现，不默认铺一个密码框。
+    expect(html).toContain('可手动连接一个已启动的 Agent。');
+    expect(html).toContain('手动连接 Agent');
+    expect(tag(html, 'start-ask-token')).toContain('aria-expanded="false"');
+    expect(tag(html, 'start-ask-token')).not.toContain('disabled');
+    expect(html).not.toContain('data-testid="start-connect-form"');
+    expect(html).not.toContain('data-testid="start-address"');
     expect(html).not.toContain('data-testid="start-token"');
-    expect(html).toContain('令牌只用于这一次连接');
+    expect(html).not.toContain('data-testid="start-reconnect"');
   });
 
   it('只保留连接服务：模型、QQ、本机接入、语音与桌宠都不在这一页', () => {
@@ -231,9 +235,7 @@ describe('开始页', () => {
     ]) {
       expect(html, testId).not.toContain(`data-testid="${testId}"`);
     }
-    expect(html).toContain('data-testid="start-connect-form"');
-    // 令牌只在这一次连接里使用，这句话必须仍让用户看到。
-    expect(html).toContain('令牌只用于这一次连接');
+    expect(html).toContain('data-testid="start-ask-token"');
   });
 
   it('已连接：显示服务里的名字、模式与人格修订，不拿本地名字冒充', () => {
@@ -321,33 +323,19 @@ describe('开始页', () => {
     expect(rebaseOnConnect(null, null)).toBe(null);
   });
 
-  it('令牌输入收起时不占位，且有一条显式取消的路', () => {
+  it('已保存的地址可直接查看，手动连接表单保持收起', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion()}
+        companion={companion({ state: snapshot({ baseUrl: 'http://127.0.0.1:4120' }) })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}
       />,
     );
-    // 没点开就没有密码框：不默认铺一个 secret 输入。
+    expect(html).toContain('已保存 Agent 地址 http://127.0.0.1:4120。');
+    expect(tag(html, 'start-ask-token')).toContain('aria-expanded="false"');
+    expect(html).not.toContain('data-testid="start-address"');
     expect(html).not.toContain('data-testid="start-token"');
-    expect(html).toContain('data-testid="start-ask-token"');
-    // 收起动作单独存在，用户不必靠提交来离开这一步。
-    expect(html).not.toContain('data-testid="start-cancel-token"');
-  });
-
-  it('地址字段与令牌字段是两件事：换地址不需要重新点开输入', () => {
-    const html = renderToStaticMarkup(
-      <StartPage
-        companion={companion()}
-        presentation={presentation()}
-        voice={voice()}
-        notify={noop}
-      />,
-    );
-    expect(html).toContain('data-testid="start-address"');
-    expect(html).toContain('令牌只用于这一次连接');
   });
 
   it('在线时也能提交换目标：按钮可点，措辞说的是「更新」', () => {
@@ -361,10 +349,10 @@ describe('开始页', () => {
     );
     // 这是换地址/换令牌的实际入口：不能因为已经在线就被禁掉。
     expect(tag(html, 'start-ask-token')).not.toContain('disabled');
-    expect(html).toContain('更新连接或更换令牌');
+    expect(html).toContain('更换 Agent 或管理令牌');
   });
 
-  it('断线时按钮可用，措辞是重新连接', () => {
+  it('断线后有当前会话时优先提供免填令牌的重新连接', () => {
     const html = renderToStaticMarkup(
       <StartPage
         companion={companion({ state: snapshot({ phase: 'offline', connectionId: 'c1' }) })}
@@ -373,21 +361,29 @@ describe('开始页', () => {
         notify={noop}
       />,
     );
+    expect(tag(html, 'start-reconnect')).not.toContain('disabled');
     expect(tag(html, 'start-ask-token')).not.toContain('disabled');
-    expect(html).toContain('输入令牌并重新连接');
+    expect(html).toContain('手动重新连接');
+    expect(html).not.toContain('data-testid="start-token"');
   });
 
-  it('未连接时按钮可用，措辞是初次连接', () => {
+  it('管理令牌被拒绝后引导核对，只保留手动重新连接', () => {
+    const state = snapshot({
+      phase: 'offline',
+      connectionId: 'c1',
+      error: { code: 'auth-failed', messageKey: 'errors.auth-failed', retryable: false },
+    });
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion()}
+        companion={companion({ state })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}
       />,
     );
+    expect(html).toContain('Agent 拒绝了管理令牌，请核对后重试。');
     expect(tag(html, 'start-ask-token')).not.toContain('disabled');
-    expect(html).toContain('输入令牌并连接');
+    expect(html).not.toContain('data-testid="start-reconnect"');
   });
 
   it('过渡相位禁用：connecting 与 retiring 都不给第二次提交', () => {
@@ -433,10 +429,82 @@ describe('开始页', () => {
 });
 
 describe('独立设置页', () => {
-  it('模型页只渲染模型连接卡', () => {
+  it('模型网关页在未连接 Agent 时提示入口', () => {
     const html = renderToStaticMarkup(<ModelPage companion={companion()} />);
     expect(html).toContain('data-testid="model-connection-card"');
-    expect(html).toContain('服务还没有提供模型信息。');
+    expect(html).toContain('连接 Agent 后可读取模型网关配置。');
+    expect(html).not.toContain('data-testid="model-open"');
+  });
+
+  it('模型网关展示 Magpie 地址、模型和免 Key 鉴权，断线时标明信息来源', () => {
+    const binding = { connectorId: 'magpie', configRevision: 4, credentialVersion: 'local' };
+    const state = snapshot({
+      phase: 'offline',
+      connectionId: 'c1',
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1,
+        agent: {
+          id: 'agent-1',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'model',
+          status: 'ready',
+          error: null,
+        },
+        messages: [],
+        tasks: [],
+        facts: [],
+        plugins: [],
+        model: {
+          profileRevision: 1,
+          desired: { mode: 'model', connectorId: 'magpie' },
+          applied: binding,
+          enabled: true,
+          connectors: [
+            {
+              id: 'magpie',
+              label: 'Magpie',
+              synthetic: false,
+              configRevision: 4,
+              settings: {
+                baseUrl: 'http://127.0.0.1:4000/v1',
+                model: 'chat',
+                authMode: 'local-client-id',
+              },
+              model: 'chat',
+              credential: {
+                required: false,
+                available: true,
+                source: 'local-client-id',
+                version: 'local',
+                writable: false,
+              },
+            },
+          ],
+          check: {
+            state: 'verified',
+            commandId: null,
+            binding,
+            startedAt: null,
+            checkedAt: 1,
+            elapsedMs: 1,
+            evidence: 'network',
+            error: null,
+          },
+          error: null,
+        },
+      },
+    });
+    const html = renderToStaticMarkup(<ModelPage companion={companion({ state })} />);
+    expect(html).toContain('以下是上次读取的配置。');
+    expect(html).toContain('http://127.0.0.1:4000/v1');
+    expect(html).toContain('>chat</span>');
+    expect(html).toContain('本机标识（免 Key）');
+    expect(html).not.toContain('模型回复 · Magpie');
   });
 
   it('QQ 页渲染服务端 QQ 状态', () => {

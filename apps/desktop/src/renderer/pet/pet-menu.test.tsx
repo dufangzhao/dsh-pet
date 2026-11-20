@@ -32,6 +32,14 @@ describe('紧凑菜单投影真实动作', () => {
     expect(html).not.toContain('Coopanion');
   });
 
+  it('有可用贡献时提供通用插件设置入口', () => {
+    const html = render({ onPluginSettings: () => {} });
+    expect(button(html, 'pet-menu-plugin-settings')).not.toContain('disabled');
+    expect(html).toContain('>插件设置</button>');
+    expect(html).not.toContain('QQ');
+    expect(render()).not.toContain('data-testid="pet-menu-plugin-settings"');
+  });
+
   it('没有连接与没有本机呈现时明确禁用，不伪造已开启状态', () => {
     const html = render();
     for (const id of ['pet-menu-chat', 'pet-menu-theme', 'pet-menu-sound']) {

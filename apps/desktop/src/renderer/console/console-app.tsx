@@ -113,9 +113,9 @@ export function ConsoleApp(): JSX.Element {
   const sectionKey = selectedSection ? pluginSectionKey(selectedSection) : null;
   const coreView = isCoreView(view) ? view : 'plugins';
   useEffect(() => {
-    if (isCoreView(view) || sections === null) return;
+    if (view !== 'qq' || sections === null) return;
     const next = sectionKey ?? 'plugins';
-    if (next !== view) setView((current) => (current === view ? next : current));
+    setView((current) => (current === 'qq' ? next : current));
   }, [view, sections, sectionKey]);
   const [configuring, setConfiguring] = useState<ConsolePlugin | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
@@ -156,27 +156,19 @@ export function ConsoleApp(): JSX.Element {
     [toasts],
   );
 
+  const { clearNotice } = companion;
   const select = useCallback(
-    (next: string) => {
-      // 换页只清掉一次性回执；各页的草稿留在它们自己那里。
-      companion.clearNotice();
+    (destination: string) => {
+      const next = isCoreView(destination) ? destination : resolveConsoleView(destination);
+      if (next === null) return;
+      clearNotice();
       setConfiguring(null);
-      const section = sections?.find((item) => pluginSectionKey(item) === next);
-      setView(section ? pluginSectionKey(section) : isCoreView(next) ? next : 'start');
+      setView(next);
     },
-    [companion, sections],
+    [clearNotice],
   );
 
-  useEffect(
-    () =>
-      window.petSettings?.onNavigate((request) => {
-        const next = isCoreView(request.view) ? request.view : resolveConsoleView(request.view);
-        if (next === null) return;
-        setConfiguring(null);
-        setView(next);
-      }),
-    [],
-  );
+  useEffect(() => window.petSettings?.onNavigate((request) => select(request.view)), [select]);
 
   const runPluginAction = useCallback(
     async (plugin: ConsolePlugin, action: ConsolePluginAction) => {
@@ -288,6 +280,15 @@ export function ConsoleApp(): JSX.Element {
           selected={currentConfig === null ? sectionKey : null}
           bridge={settingsBridge ?? null}
         />
+        <div hidden={coreView !== 'start' || currentConfig !== null}>
+          <StartPage
+            companion={companion}
+            presentation={presentation}
+            voice={voice.controller}
+            notify={notify}
+            active={coreView === 'start' && currentConfig === null}
+          />
+        </div>
         {renderBody()}
       </SettingsShell>
 
@@ -350,14 +351,7 @@ export function ConsoleApp(): JSX.Element {
     }
     switch (coreView) {
       case 'start':
-        return (
-          <StartPage
-            companion={companion}
-            presentation={presentation}
-            voice={voice.controller}
-            notify={notify}
-          />
-        );
+        return null;
       case 'conversation':
         return (
           <ConversationPage

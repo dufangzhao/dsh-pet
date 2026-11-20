@@ -1,16 +1,24 @@
 import { expect, it, vi } from 'vitest';
-import { CONSOLE_IPC, type Result } from '@pet/contracts';
+import { CONSOLE_IPC, pluginSectionKey, type Result } from '@pet/contracts';
 import { createSettingsLauncher } from './settings-launcher.js';
-it('freezes the launcher and supports opening with an optional fixed destination', async () => {
+
+const pluginView = pluginSectionKey({
+  owner: { pluginId: 'pet.page-qq', instanceId: 'default', generation: 3 },
+  id: 'setup',
+});
+
+it('freezes the launcher and forwards static and plugin destinations', async () => {
   const invoke = vi.fn(async () => ({ ok: true, value: null }));
   const bridge = createSettingsLauncher(invoke, () => () => {});
   expect(Object.isFrozen(bridge)).toBe(true);
   expect(Object.keys(bridge)).toEqual(['open', 'onNavigate']);
   expect(await bridge.open()).toEqual({ ok: true, value: null });
   expect(await bridge.open({ view: 'appearance' })).toEqual({ ok: true, value: null });
+  expect(await bridge.open({ view: pluginView })).toEqual({ ok: true, value: null });
   expect(invoke.mock.calls).toEqual([
     [CONSOLE_IPC.open],
     [CONSOLE_IPC.open, { view: 'appearance' }],
+    [CONSOLE_IPC.open, { view: pluginView }],
   ]);
 });
 it('rejects malformed optional payloads and extra arguments before transport', async () => {
@@ -23,6 +31,9 @@ it('rejects malformed optional payloads and extra arguments before transport', a
     [{}],
     ['voice'],
     [{ view: 'unknown' }],
+    [{ view: `${pluginView}?tab=0` }],
+    [{ view: 'plugin:pet.page-qq/default/03/setup' }],
+    [Object.defineProperty({}, 'view', { enumerable: true, get: () => pluginView })],
     [{ view: 'voice', path: 'x' }],
     [{ view: 'voice' }, {}],
   ])
@@ -42,13 +53,20 @@ it('subscribes only with one callback and delivers only valid navigation request
   expect(() => subscribe(null)).toThrow(TypeError);
   expect(() => subscribe(listener, 'extra')).toThrow(TypeError);
   const dispose = subscribe(listener);
-  for (const request of [null, {}, { view: 'unknown' }, { view: 'voice', extra: true }])
+  for (const request of [
+    null,
+    {},
+    { view: 'unknown' },
+    { view: 'voice', extra: true },
+    { view: `${pluginView}/extra` },
+  ])
     event(request);
   expect(listener).not.toHaveBeenCalled();
-  const request = { view: 'voice' };
+  event({ view: 'voice' });
+  const request = { view: pluginView };
   event(request);
-  request.view = 'about';
-  expect(listener).toHaveBeenCalledExactlyOnceWith({ view: 'voice' });
+  request.view = 'plugin:other/settings/1/id';
+  expect(listener.mock.calls).toEqual([[{ view: 'voice' }], [{ view: pluginView }]]);
   dispose();
   expect(off).toHaveBeenCalledOnce();
 });

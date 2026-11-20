@@ -4,14 +4,21 @@ import {
   ConfigService,
   MemoryConfigStore,
   PluginManager,
+  TaskSupervisor,
   CordisRuntimeDriver,
 } from '@pet/host-kernel';
-import type { PluginManifest } from '@pet/contracts';
+import { pluginSectionKey, type PluginManifest, type PluginSectionKey } from '@pet/contracts';
 import settingsManifest from '../../../../plugins/ui-settings/plugin.json' with { type: 'json' };
 import qqManifest from '../../../../plugins/page-qq/plugin.json' with { type: 'json' };
+import qqPlugin from '../../../../plugins/page-qq/src/index.js';
 import admission from './builtin-admission.json' with { type: 'json' };
 import { handleConsoleConfigRequest } from './console-config-request.js';
-import { handlePluginSettingsRequest, qqSetupAvailable } from './plugin-settings-request.js';
+import {
+  handlePluginSettingsRequest,
+  hasSidebarSettingsSection,
+  qqSetupAvailable,
+} from './plugin-settings-request.js';
+import { handleSettingsOpenRequest } from './settings-open-request.js';
 const source = {
   senderId: 7,
   expectedId: 7,
@@ -58,6 +65,14 @@ function setup(bubble?: boolean) {
   const manager = new PluginManager({
     driver: new CordisRuntimeDriver(async ({ manifest }) => ({
       activate(ctx) {
+        if (manifest.id === qqManifest.id) {
+          return qqPlugin.activate({
+            ...ctx,
+            get host(): never {
+              throw new Error('The invitation must only use the supplied account status');
+            },
+          });
+        }
         for (const item of manifest.contributes ?? []) ctx.contribute(item.id);
       },
     })),
@@ -79,7 +94,11 @@ function setup(bubble?: boolean) {
     configs = new ConfigService(store);
   configs.register(id, manifest);
   const owner = manager.get(id)!.owner;
-  return { host: { manager, configs, getPackage: () => null }, owner, store };
+  return {
+    host: { manager, tasks: new TaskSupervisor(manager), configs, getPackage: () => null },
+    owner,
+    store,
+  };
 }
 const consoleSource = { ...source, role: 'console' } as const;
 const petSource = {
@@ -207,6 +226,34 @@ it('keeps active QQ available in the plugin manager when the settings UI is disa
     expect((await host.manager.enable(qq)).ok).toBe(true);
     expect((await host.manager.enable(surfaceId)).ok).toBe(true);
     expect(qqSetupAvailable(reviewed, 'pet')).toBe(true);
+    const status = { installed: true, deferred: false, accountConfigured: false };
+    const native = { invitationState: vi.fn(async () => status) };
+    const list = (window: typeof petSource | typeof consoleSource) =>
+      handlePluginSettingsRequest(window, 'listSections', [], reviewed, native);
+    const section = {
+      id: 'setup',
+      section: 'qq',
+      title: 'QQ 接入',
+      view: 'qq-setup',
+      bubble: true,
+      owner: host.manager.get(qq)!.owner,
+    };
+    expect(await list(consoleSource)).toEqual({ ok: true, value: [section] });
+    expect(native.invitationState).not.toHaveBeenCalled();
+    expect(await list(petSource)).toMatchObject({
+      ok: true,
+      value: [
+        {
+          ...section,
+          invitation: {
+            text: '要在 QQ 上继续聊天吗？',
+            actionLabel: '打开 QQ 接入设置',
+          },
+        },
+      ],
+    });
+    status.accountConfigured = true;
+    expect(await list(petSource)).toEqual({ ok: true, value: [section] });
     expect((await host.manager.disable(surfaceId)).ok).toBe(true);
     expect(qqSetupAvailable(reviewed, 'pet')).toBe(false);
     expect(qqSetupAvailable(reviewed, 'console')).toBe(true);
@@ -254,6 +301,53 @@ it('keeps a settings-only contribution out of the pet configuration bridge', asy
     expect(
       (await handlePluginSettingsRequest(consoleSource, 'inspectConfig', [owner], host)).ok,
     ).toBe(true);
+  } finally {
+    await host.manager.shutdown();
+  }
+});
+
+it('opens only a registered sidebar section for the current generation', async () => {
+  const { host } = setup();
+  const open = vi.fn();
+  const navigate = vi.fn();
+  const inactive = { ok: false, error: { code: 'stale-owner' } };
+  const requestOpen = (view: PluginSectionKey, show = open) =>
+    handleSettingsOpenRequest(petSource, [{ view }], show, navigate, (key) =>
+      hasSidebarSettingsSection(host, key),
+    );
+  const viewFor = (sectionId = 'options') =>
+    pluginSectionKey({ owner: host.manager.get(id)!.owner, id: sectionId });
+
+  try {
+    expect((await host.manager.enable(id)).ok).toBe(true);
+    const first = viewFor();
+    expect(await requestOpen(first)).toMatchObject(inactive);
+    expect((await host.manager.enable(surfaceId)).ok).toBe(true);
+    expect(await requestOpen(viewFor('unknown'))).toMatchObject(inactive);
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(await requestOpen(first)).toEqual({ ok: true, value: null });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith({ view: first });
+
+    // A target can retire while Main waits for the settings window to open.
+    const retireWhileOpening = vi.fn(async () => {
+      expect((await host.manager.disable(id)).ok).toBe(true);
+    });
+    expect(await requestOpen(first, retireWhileOpening)).toMatchObject(inactive);
+    expect(retireWhileOpening).toHaveBeenCalledOnce();
+    expect((await host.manager.enable(id)).ok).toBe(true);
+    expect(await requestOpen(first)).toMatchObject(inactive);
+    expect(open).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledOnce();
+
+    const current = viewFor();
+    expect(current).not.toEqual(first);
+    expect(await requestOpen(current)).toEqual({ ok: true, value: null });
+    expect(navigate).toHaveBeenNthCalledWith(2, { view: current });
+    expect((await host.manager.disable(surfaceId)).ok).toBe(true);
+    expect(await requestOpen(current)).toMatchObject(inactive);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenCalledTimes(2);
   } finally {
     await host.manager.shutdown();
   }

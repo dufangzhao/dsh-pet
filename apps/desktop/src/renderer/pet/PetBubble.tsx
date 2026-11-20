@@ -9,7 +9,13 @@ export interface PetBubbleProps {
   label?: string;
   text?: string | null;
   composer?: React.ReactNode;
-  lifetimeMs?: number;
+  action?: {
+    label: string;
+    opening: boolean;
+    error: string | null;
+    onActivate(): void;
+  };
+  lifetimeMs?: number | null;
   reveal?: boolean;
   streaming?: boolean;
   speed?: number;
@@ -17,6 +23,7 @@ export interface PetBubbleProps {
   register?: (element: HTMLDivElement | null) => void;
   onGeometryChange?(): void;
   onDismiss?(): void;
+  onExit?(): void;
 }
 
 /** Content only comes from a host event; an idle pet has no fallback sentence. */
@@ -26,6 +33,7 @@ export function PetBubble({
   label,
   text,
   composer,
+  action,
   lifetimeMs = 7000,
   reveal = false,
   streaming = false,
@@ -34,6 +42,7 @@ export function PetBubble({
   register,
   onGeometryChange,
   onDismiss,
+  onExit,
 }: PetBubbleProps): React.JSX.Element | null {
   const [dismissed, setDismissed] = useState(false);
   const lineRef = useRef<HTMLParagraphElement | null>(null);
@@ -57,11 +66,19 @@ export function PetBubble({
 
   useEffect(() => {
     setExpired(false);
-    if (typing || streaming) return;
+    if (typing || streaming || lifetimeMs === null) return;
     const timer = setTimeout(() => setExpired(true), lifetimeMs);
     return () => clearTimeout(timer);
   }, [text, lifetimeMs, typing, streaming]);
   useEffect(() => onGeometryChange?.(), [closing, present, onGeometryChange]);
+  useEffect(() => {
+    if (!present && (dismissed || expired)) onExit?.();
+  }, [dismissed, expired, onExit, present]);
+
+  const dismiss = (): void => {
+    setDismissed(true);
+    onDismiss?.();
+  };
 
   if (!present) return null;
   return (
@@ -73,6 +90,15 @@ export function PetBubble({
         data-testid={variant === 'transcript' ? 'pet-transcript' : 'pet-bubble'}
         data-variant={variant}
         data-pet-surface
+        onKeyDown={
+          action
+            ? (event) => {
+                if (event.key !== 'Escape') return;
+                event.stopPropagation();
+                dismiss();
+              }
+            : undefined
+        }
       >
         {text ? (
           <div className="pet-bubble__header">
@@ -84,19 +110,44 @@ export function PetBubble({
                   followTail.current = line.scrollHeight - line.scrollTop - line.clientHeight < 12;
               }}
               className="pet-bubble__line"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-              aria-busy={typing || streaming}
-              aria-label={text}
             >
               <span className="pet-bubble__dot" aria-hidden="true" />
-              <span className="pet-bubble__text" aria-hidden="true">
-                {label ? <span className="pet-transcript__label">{label}</span> : null}
-                {shown}
-                {typing ? <span className="pet-bubble__caret" /> : null}
+              <span className="pet-bubble__text">
+                <span
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  aria-busy={typing || streaming}
+                  aria-label={text}
+                >
+                  <span aria-hidden="true">
+                    {label ? <span className="pet-transcript__label">{label}</span> : null}
+                    {shown}
+                    {typing ? <span className="pet-bubble__caret" /> : null}
+                  </span>
+                </span>
+                {action ? (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="pet-bubble__action"
+                      aria-busy={action.opening}
+                      aria-disabled={action.opening}
+                      data-pet-hit
+                      onClick={action.onActivate}
+                    >
+                      {action.label}
+                    </button>
+                  </>
+                ) : null}
               </span>
             </p>
+            {action?.error ? (
+              <p className="pet-bubble__action-error" role="alert">
+                {action.error}
+              </p>
+            ) : null}
             <button
               type="button"
               className="pet-popover__close"
@@ -105,10 +156,7 @@ export function PetBubble({
               data-testid={
                 variant === 'transcript' ? 'pet-transcript-dismiss' : 'pet-bubble-dismiss'
               }
-              onClick={() => {
-                setDismissed(true);
-                onDismiss?.();
-              }}
+              onClick={dismiss}
             >
               <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
                 <path d="m5 5 6 6m0-6-6 6" />

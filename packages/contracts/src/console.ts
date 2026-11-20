@@ -1,6 +1,8 @@
 import type { Result, KernelError } from './errors.js';
 import type { HostStatus } from './host-status.js';
 import type { OwnerRef } from './ids.js';
+import { LOCAL_ID_PATTERN, PLUGIN_ID_PATTERN } from './patterns.js';
+import type { PluginSectionKey } from './plugin-settings.js';
 import type { PluginLifecycleState } from './lifecycle.js';
 import type { PermissionDeclaration } from './permission.js';
 import type { ContributionKind } from './contribution.js';
@@ -93,8 +95,20 @@ export interface ConsoleBridge {
   onSecurityChanged(listener: () => void): () => void;
   restoreBuiltin(request: ConsoleBuiltinRestoreRequest): Promise<Result<ConsoleSecurityChange>>;
 }
-export type SettingsDestination =
-  'start' | 'persona' | 'appearance' | 'conversation' | 'voice' | 'qq' | 'plugins' | 'about';
+const STATIC_SETTINGS_DESTINATIONS = [
+  'start',
+  'persona',
+  'appearance',
+  'conversation',
+  'voice',
+  'qq',
+  'plugins',
+  'about',
+] as const;
+const pluginIdPattern = new RegExp(PLUGIN_ID_PATTERN);
+const localIdPattern = new RegExp(LOCAL_ID_PATTERN);
+
+export type SettingsDestination = (typeof STATIC_SETTINGS_DESTINATIONS)[number] | PluginSectionKey;
 export interface SettingsOpenRequest {
   readonly view: SettingsDestination;
 }
@@ -104,11 +118,23 @@ export interface SettingsLauncher {
 }
 export function isSettingsOpenRequest(value: unknown): value is SettingsOpenRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const row = value as Record<string, unknown>;
+  const keys = Object.keys(value);
+  if (keys.length !== 1 || keys[0] !== 'view') return false;
+  const view: unknown = Object.getOwnPropertyDescriptor(value, 'view')?.value;
+  if (typeof view !== 'string') return false;
+  if (STATIC_SETTINGS_DESTINATIONS.some((destination) => destination === view)) return true;
+
+  const prefix = 'plugin:';
+  if (!view.startsWith(prefix)) return false;
+  const [pluginId, instanceId, generationText, id, extra] = view.slice(prefix.length).split('/', 5);
+  const generation = Number(generationText);
   return (
-    Object.keys(row).join(',') === 'view' &&
-    ['start', 'persona', 'appearance', 'conversation', 'voice', 'qq', 'plugins', 'about'].includes(
-      row['view'] as string,
-    )
+    extra === undefined &&
+    pluginIdPattern.test(pluginId ?? '') &&
+    localIdPattern.test(instanceId ?? '') &&
+    Number.isSafeInteger(generation) &&
+    generation > 0 &&
+    String(generation) === generationText &&
+    localIdPattern.test(id ?? '')
   );
 }

@@ -14,7 +14,14 @@
       "kind": "settings",
       "section": "qq",
       "title": { "zh-CN": "QQ 接入", "en": "QQ connection" },
-      "bubble": true
+      "bubble": true,
+      "invitationCommand": "invite"
+    },
+    {
+      "id": "invite",
+      "kind": "command",
+      "title": { "zh-CN": "QQ 接入邀请", "en": "QQ setup invitation" },
+      "handler": "invite"
     }
   ]
 }

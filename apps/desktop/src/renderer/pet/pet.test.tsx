@@ -557,6 +557,24 @@ describe('气泡、提示与菜单', () => {
     expect(markup(<PetBubble state="listening" text={null} />)).toBe('');
   });
 
+  it('普通气泡邀请的文字入口独立于状态播报，并可收起', () => {
+    const html = markup(
+      <PetBubble
+        state="idle"
+        text="可以接入 QQ。"
+        lifetimeMs={null}
+        action={{ label: '打开 QQ 设置', opening: false, error: null, onActivate: () => {} }}
+      />,
+    );
+    const statusEnd = html.indexOf('</span></span>');
+    const action = html.indexOf('class="pet-bubble__action"');
+    expect(html).toContain('aria-label="可以接入 QQ。"');
+    expect(statusEnd).toBeGreaterThan(html.indexOf('role="status"'));
+    expect(action).toBeGreaterThan(statusEnd);
+    expect(html).toContain('>打开 QQ 设置</button>');
+    expect(html).toContain('aria-label="收起气泡"');
+  });
+
   it('菜单只有真实入口：设置、聊天、明暗、音效、停止这次回应与退出', () => {
     const html = markup(
       <PetMenu
@@ -607,20 +625,26 @@ describe('气泡、提示与菜单', () => {
     expect(tag(ready, 'pet-composer-input')).not.toContain('disabled');
     expect(tag(ready, 'pet-composer-send')).toContain('disabled');
     expect(ready).toContain(PET_COPY.sendPlaceholder);
+    expect(ready).not.toContain('data-testid="pet-composer-reason"');
 
+    const reason = '连接断开时不能发送，先重新连接。';
     const blocked = markup(
       <PetComposer
         canSend={false}
         sending={false}
-        blockedReason="连接断开时不能发送，先重新连接。"
+        blockedReason={reason}
+        disconnected
         onSend={async () => true}
       />,
     );
+    const indicator = tag(blocked, 'pet-composer-reason');
+    expect(blocked).toContain('data-icon="link-off"');
     expect(tag(blocked, 'pet-composer-input')).not.toContain('disabled');
     expect(tag(blocked, 'pet-composer-input')).toContain('rows="1"');
     expect(tag(blocked, 'pet-composer-send')).toContain('disabled');
-    // 不能发的原因写在输入框下面，不靠 tooltip。
-    expect(blocked).toContain('连接断开时不能发送');
+    expect(indicator).toContain(`aria-label="${reason}"`);
+    expect(indicator).toContain('tabindex="0"');
+    expect(blocked).toContain(`role="tooltip">${reason}</div>`);
   });
 });
 

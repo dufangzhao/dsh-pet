@@ -2,16 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { canSubmitDraft, draftAfterSubmit, isSubmitEnter } from './compose-rules.js';
 import { PET_COPY } from './copy.js';
-import type { PetPluginShortcut } from './PetPluginSettings.js';
 
 export interface PetComposerProps {
   canSend: boolean;
   sending: boolean;
   onSend(text: string): Promise<boolean>;
-  /** 现在不能发的原因；有值时写在输入框下面，而不是只靠 tooltip。 */
   blockedReason?: string | null;
+  disconnected?: boolean;
   onClose?(): void;
-  pluginShortcuts?: readonly PetPluginShortcut[];
 }
 
 export function PetComposer({
@@ -19,12 +17,14 @@ export function PetComposer({
   sending,
   onSend,
   blockedReason = null,
+  disconnected = false,
   onClose,
-  pluginShortcuts = [],
 }: PetComposerProps): React.JSX.Element {
   const [text, setText] = useState('');
   const [expanded, setExpanded] = useState(false);
   const inputId = useId();
+  const reason = canSend ? null : blockedReason;
+  const reasonId = `${inputId}-reason`;
   const input = useRef<HTMLTextAreaElement | null>(null);
   const inFlight = useRef(false);
   const composing = useRef(false);
@@ -53,6 +53,11 @@ export function PetComposer({
       data-testid="pet-composer"
       data-pet-surface
     >
+      {reason !== null ? (
+        <div className="pet-composer__tooltip" id={reasonId} role="tooltip">
+          {reason}
+        </div>
+      ) : null}
       <div className="pet-bubble__compose">
         <label className="pet-composer__field" htmlFor={inputId}>
           <span className="pet-composer__label">{PET_COPY.sendLabel}</span>
@@ -106,32 +111,39 @@ export function PetComposer({
             )}
           </svg>
         </button>
+        {reason !== null ? (
+          <span
+            className="pet-composer__reason"
+            data-testid="pet-composer-reason"
+            role="img"
+            aria-label={reason}
+            tabIndex={0}
+          >
+            {disconnected ? (
+              <svg viewBox="0 0 24 24" data-icon="link-off" aria-hidden="true" focusable="false">
+                <path d="m18.8 12.3 1.8-1.8a5 5 0 0 0-7.1-7.1l-1.8 1.8m-6.5 6.5-1.8 1.8a5 5 0 0 0 7.1 7.1l1.8-1.8M6 6l12 12" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <circle cx="8" cy="8" r="6" />
+                <path d="M8 5v3.5m0 2.5h.01" />
+              </svg>
+            )}
+          </span>
+        ) : null}
         <button
           type="button"
           className="pet-composer__send"
           data-testid="pet-composer-send"
           disabled={!canSubmit}
           aria-busy={sending}
-          title={canSend ? PET_COPY.send : (blockedReason ?? PET_COPY.sendBlocked)}
+          aria-describedby={reason === null ? undefined : reasonId}
+          title={canSend ? PET_COPY.send : reason === null ? PET_COPY.sendBlocked : undefined}
           onClick={() => void submit()}
         >
           {sending ? PET_COPY.sending : PET_COPY.send}
         </button>
       </div>
-      {blockedReason === null || canSend ? null : (
-        <p className="pet-composer__reason" role="status" data-testid="pet-composer-reason">
-          {blockedReason}
-        </p>
-      )}
-      {pluginShortcuts.length ? (
-        <div className="pet-composer__shortcuts">
-          {pluginShortcuts.map(({ id, label, open }) => (
-            <button type="button" key={id} className="pet-composer__setup" onClick={open}>
-              {label}
-            </button>
-          ))}
-        </div>
-      ) : null}
       {onClose ? (
         <button
           type="button"
