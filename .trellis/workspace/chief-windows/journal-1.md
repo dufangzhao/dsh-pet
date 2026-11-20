@@ -193,3 +193,37 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 ### 本地便携包
 
 - [Windows x64 便携版](../../../release/pet-plugin-settings-0.1.0-preview.12-win-x64.zip) 内的 3,758 个文件与实测包逐一核验。压缩包 SHA-256 为 `7673d43578301be701a916cd0f7091fdcc3e5800070c7f1ee84b104a64d52954`。
+
+
+## Session 6: 更换桌宠气泡后接续 QQ 设置
+
+**Date**: 2026-11-20
+**Task**: 更换桌宠气泡后接续 QQ 设置
+**Branch**: `main`
+
+### Summary
+
+停用默认界面后，用户仍能从 QQ 插件行保存配置。换上兼容气泡后，两个窗口继续读写同一账号和管理地址。
+
+### Main Changes
+
+- 插件管理器在 QQ 启用时提供独立配置入口。停用 QQ 后收回两个窗口的入口，并丢弃已经失效的读取结果。[设置入口约定](../../../docs/adr/0001-controlled-ui-contributions.md)
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b3e39b1` | fix(desktop): keep QQ settings available when the bubble changes |
+
+### Testing
+
+- Windows 桌面端 1,158 项测试、桌面类型检查、全仓 lint 与格式检查通过。Edge 使用便携包中的页面通过 25 项双窗口检查，QQ 状态和本机宿主页面也通过回归。便携版使用独立测试资料，通过 6 项[气泡替换检查](../../../.cache/qq-surface-swap-UG7zq3/report.json)和 3 项[气泡接入及重启检查](../../../.cache/qq-bubble-native-HPj0sx/report.json)。
+
+### Status
+
+气泡替换和插件管理器互通已验收。真实客户端连接、扫码和好友收件仍待联调。[QQ 接入验收进度](../../tasks/11-18-qq-client-onboarding/prd.md)
+
+### 本地便携包
+
+- 便携包的 3,758 个文件均与 Windows 实测目录逐一核对，压缩包 SHA-256 为 `3301aebfddbdab0c61a90ecdb42f99c3c74d3d7596c0d1ab6afc682e44280e3a`。[Windows x64 便携版](../../../release/pet-qq-settings-0.1.0-preview.13-win-x64.zip)

@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 5
-- **Last Active**: 2026-11-19
+- **Total Sessions**: 6
+- **Last Active**: 2026-11-20
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~195 | Active |
+| `journal-1.md` | ~229 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 6 | 2026-11-20 | 更换桌宠气泡后接续 QQ 设置 | `b3e39b1` | `main` |
 | 5 | 2026-11-19 | 桌宠插件自动注册设置栏与气泡表单 | `d18fe5b` | `main` |
 | 4 | 2026-11-19 | 在桌宠对话气泡完成 QQ 基础设置 | `a779cb6`, `883e358` | `main` |
 | 3 | 2026-11-19 | 桌宠主入口、Agent 生命周期与 QQ 插件设置 | `0a7f292`, `8e89f3d`, `c01aed8` | `main` |
