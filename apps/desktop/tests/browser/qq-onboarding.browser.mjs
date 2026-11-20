@@ -941,6 +941,7 @@ try {
   });
 
   await step('初次邀请出现在说话气泡，文字入口打开贡献的 QQ 设置栏', async () => {
+    await pet.waitForFunction(() => window.__pluginListReplies > 0);
     await expect(invite).toBeVisible();
     await expect(petBubble).toContainText(qqInvitation.text);
     await expect(petGuide).toHaveCount(0);
