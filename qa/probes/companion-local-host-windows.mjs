@@ -101,13 +101,15 @@ try {
   assert.equal(await page.evaluate(() => Object.isFrozen(window.petLocalHost)), true);
   const pet = application.windows().find((window) => window.url().endsWith('/pet/index.html'));
   assert.equal((await pet.evaluate(() => window.petLocalHost.start())).error.code, 'permission-denied');
-  stage = 'start-independent-host';
-  checked(await call('start'));
+  stage = 'automatic-start-of-independent-host';
+  const companion = await page.evaluate(() => window.petCompanion.getState());
+  assert.equal(checked(companion).mode, 'local-host');
+  await expect.poll(async () => (await state()).phase, { timeout: 70000 }).toBe('running');
   const running = await state();
   assert.equal(running.phase, 'running');
   target = { hostId: running.view.identity.hostId, bootId: running.view.identity.bootId };
   report.host = running.view.identity;
-  report.checks.push('Windows-production-Main-preload-start-private-directory-and-role-guards');
+  report.checks.push('Windows-Main-cold-starts-local-plugin-host-and-preload-keeps-role-guards');
 
   const listener = createServer();
   listener.listen(0, '127.0.0.1');

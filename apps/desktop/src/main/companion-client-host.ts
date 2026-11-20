@@ -101,8 +101,12 @@ export class DesktopCompanionHostAdapter implements DesktopCompanionHostPort {
       },
     };
   }
-  onConfigurationCommit(listener: (revision: number) => void): () => void {
-    return this.host.onConfigurationCommit(identity.pluginId, listener);
+  onConfigurationCommit(listener: (revision: number, baseUrl: string) => void): () => void {
+    return this.host.onConfigurationCommit(identity.pluginId, (snapshot) => {
+      const baseUrl = snapshot.data['baseUrl'];
+      if (snapshot.instanceId === identity.instanceId && typeof baseUrl === 'string')
+        listener(snapshot.revision, baseUrl);
+    });
   }
   async isCurrent(source: DesktopCompanionSource): Promise<boolean> {
     if (source.signal.aborted || !this.host.manager.isActive(source.owner)) return false;

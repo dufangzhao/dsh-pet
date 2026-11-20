@@ -162,7 +162,6 @@ try {
   const card = consolePage.getByTestId('qq-host-entry');
   await expect(card).toBeVisible();
   await expect(card.getByRole('combobox', { name: 'QQ 客户端' })).toHaveValue('');
-  assert.equal((await read()).hostPhase, 'stopped');
   await consolePage.screenshot({ path: path.join(evidence, 'settings.png') });
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows().find((window) =>
@@ -170,14 +169,13 @@ try {
     ).close();
   });
   await expect.poll(settingsVisible).toBe(false);
-  report.checks.push('新资料的说话气泡打开真实 QQ 设置窗口，接入宿主保持未运行');
+  await expect.poll(async () => (await read()).hostPhase, { timeout: 70000 }).toBe('running');
+  assert.equal((await read()).autoPrompt, true);
+  report.checks.push('本地插件服务自动启动，首次邀请仍可打开真实 QQ 设置窗口');
 
   await fromChat();
   await pet.screenshot({ path: path.join(evidence, 'choose.png'), omitBackground: true });
   await action('已有 OneBot 客户端').click();
-  await expect(action('启动本机接入')).toBeVisible();
-  assert.equal((await read()).hostPhase, 'stopped');
-  await action('启动本机接入').click();
   const field = guide().getByLabel('机器人的 QQ 号是多少？');
   await expect(field).toBeVisible({ timeout: 90000 });
   await field.fill(account);
@@ -204,7 +202,6 @@ try {
   assert.equal(saved.managementUrl, address);
   await expect(invitation()).toHaveCount(0);
   await fromChat();
-  await action('启动本机接入').click();
   const second = await summary();
   assert.equal(second.hostId, first.hostId);
   assert.notEqual(second.bootId, first.bootId);
@@ -218,7 +215,7 @@ try {
   await expect(input()).toBeFocused();
   await expect(invitation()).toHaveCount(0);
   assert.equal(await settingsVisible(), false);
-  report.checks.push('已配置重启不再邀请，通过通用菜单重启宿主并读回相同配置');
+  report.checks.push('已配置重启不再邀请，宿主自动启动后读回相同配置');
   await close();
   report.passed = true;
 } catch (error) {

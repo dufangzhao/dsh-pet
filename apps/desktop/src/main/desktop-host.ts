@@ -33,6 +33,7 @@ import {
   makeError,
   PLATFORM_TARGETS,
   DESKTOP_COMPANION_PLUGIN_ID,
+  type ConfigSnapshot,
   type OwnerRef,
   type PlatformTarget,
   type JsonObject,
@@ -55,7 +56,7 @@ export class DesktopHost {
   readonly getPackage: ReturnType<typeof createHostPermissions>['getPackage'];
   readonly verifyTrust: ReturnType<typeof createHostPermissions>['verifyTrust'];
   readonly credentials: CredentialBroker | undefined;
-  readonly #configurationObservers = new Map<string, Set<(revision: number) => void>>();
+  readonly #configurationObservers = new Map<string, Set<(snapshot: ConfigSnapshot) => void>>();
   #configurationObserverFaults = 0;
   #sharedCompanion = false;
   #closing: Promise<{ exitConfirmed: boolean; forced: boolean }> | undefined;
@@ -129,7 +130,7 @@ export class DesktopHost {
       manager?: PluginManager;
       tasks?: TaskSupervisor;
       hostPort?: RuntimeHostPort;
-      configurationCommit?: (pluginId: string, revision: number) => void;
+      configurationCommit?: (snapshot: ConfigSnapshot) => void;
     } = {};
     const builtins = await BuiltinRegistry.create(path.dirname(options.userDirectory));
     const approval = new ApprovalInbox(options.approvalTimeoutMs ?? 30000);
@@ -213,7 +214,7 @@ export class DesktopHost {
         const result = await super.save(...args);
         if (result.ok) {
           try {
-            reference.configurationCommit?.(args[0].pluginId, result.value.snapshot.revision);
+            reference.configurationCommit?.(result.value.snapshot);
             if (result.value.snapshot.revision !== args[2])
               options.onConfigCommitted?.(args[0].pluginId);
           } catch {
@@ -316,10 +317,10 @@ export class DesktopHost {
       credentials,
     );
     host.#sharedCompanion = options.sharedCompanion === true;
-    reference.configurationCommit = (pluginId, revision) => {
-      for (const observer of host.#configurationObservers.get(pluginId) ?? []) {
+    reference.configurationCommit = (snapshot) => {
+      for (const observer of host.#configurationObservers.get(snapshot.pluginId) ?? []) {
         try {
-          observer(revision);
+          observer(snapshot);
         } catch {
           host.#configurationObserverFaults++;
         }
@@ -353,9 +354,9 @@ export class DesktopHost {
   get configurationObserverFailures(): number {
     return this.#configurationObserverFaults;
   }
-  onConfigurationCommit(pluginId: string, observer: (revision: number) => void): () => void {
+  onConfigurationCommit(pluginId: string, observer: (snapshot: ConfigSnapshot) => void): () => void {
     const observers =
-      this.#configurationObservers.get(pluginId) ?? new Set<(revision: number) => void>();
+      this.#configurationObservers.get(pluginId) ?? new Set<(snapshot: ConfigSnapshot) => void>();
     this.#configurationObservers.set(pluginId, observers);
     observers.add(observer);
     return () => {

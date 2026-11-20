@@ -37,6 +37,7 @@ import type {
 import { makeError } from '@pet/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { readLocalHostBridge } from '../console/local-host/read-bridge.js';
 import { errorText, settleTarget, type TargetSettlement } from './companion-state.js';
 
 /** 一次动作的真实结论；只有 accepted 允许清草稿。 */
@@ -99,6 +100,8 @@ export interface CompanionView {
     token: string;
     expectedRevision: number;
   }): Promise<ConnectResult>;
+  /** 通过本机宿主桥启动插件服务。 */
+  start(): Promise<CompanionResult>;
   reconnect(): Promise<CompanionResult>;
   disconnect(): Promise<CompanionResult>;
   send(commandId: string, text: string): Promise<CompanionResult>;
@@ -275,6 +278,19 @@ export function useCompanion(): CompanionView {
     },
     [read, run, state],
   );
+
+  const start = useCallback(async (): Promise<CompanionResult> => {
+    const bridge = readLocalHostBridge();
+    if (bridge === null) return { outcome: 'failed', error: '当前无法管理本地插件服务。' };
+    try {
+      const reply = await bridge.start();
+      if (reply.ok && reply.value.phase === 'running') return OK;
+      const error = reply.ok ? reply.value.error : reply.error;
+      return { outcome: 'failed', error: errorText(error) ?? '本地插件服务未能启动。' };
+    } catch {
+      return { outcome: 'uncertain', error: '无法确认本地插件服务的启动结果。' };
+    }
+  }, []);
 
   const reconnect = useCallback(async (): Promise<CompanionResult> => {
     // 用这一帧渲染出来的连接：latest 可能已经前进，但界面上的按钮属于旧视图。
@@ -507,6 +523,7 @@ export function useCompanion(): CompanionView {
     notice,
     refresh,
     connect,
+    start,
     reconnect,
     disconnect,
     send,

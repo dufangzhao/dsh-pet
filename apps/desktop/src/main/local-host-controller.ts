@@ -6,6 +6,7 @@ import {
   type DesktopLocalHostAgentHandoff,
   type LocalHostConsoleTarget,
   type LocalHostConsoleMutation,
+  type LocalHostConsoleView,
   type Result,
   type KernelError,
 } from '@pet/contracts';
@@ -13,6 +14,14 @@ import { KernelFault } from '@pet/host-kernel';
 import type { LocalManagementClient } from '@pet/local-host';
 import { getSnapshot, getLocalHostSelection, selectLocalHost } from '@pet/text-client/protocol';
 import type { DesktopCompanionController } from './companion-client-controller.js';
+import { LOCAL_HOST_START_TIMEOUT_MS } from '../local-host/client.js';
+
+type OpeningIntent = 'attach' | 'auto' | 'manual';
+interface OpeningAttempt {
+  intent: OpeningIntent;
+  readonly controller: AbortController;
+  readonly result: Promise<Result<DesktopLocalHostState>>;
+}
 
 interface Session {
   readonly client: LocalManagementClient;
@@ -34,15 +43,17 @@ export class DesktopLocalHostController implements DesktopLocalHostBridge {
   readonly version = 1 as const;
   #state: DesktopLocalHostState = { revision: 0, phase: 'stopped', view: null, error: null };
   #session: Session | null = null;
-  #opening: Promise<Result<DesktopLocalHostState>> | null = null;
+  #opening: OpeningAttempt | null = null;
+  readonly #openingWork = new Set<Promise<void>>();
   #closed = false;
   readonly #listeners = new Set<() => void>();
   constructor(
     private readonly options: {
-      attach(): Promise<LocalManagementClient>;
-      start(): Promise<LocalManagementClient>;
+      attach(signal: AbortSignal): Promise<LocalManagementClient>;
+      start(signal: AbortSignal): Promise<LocalManagementClient>;
+      recordFirstInvitation?(signal: AbortSignal): Promise<void>;
       readonly companion: Pick<DesktopCompanionController, 'handoffCurrentAgent'>;
-      changed(): void;
+      changed(state: DesktopLocalHostState): void;
     },
   ) {}
   onChanged(listener: () => void): () => void {
@@ -54,33 +65,83 @@ export class DesktopLocalHostController implements DesktopLocalHostBridge {
   #publish(patch: Partial<DesktopLocalHostState>): void {
     if (this.#closed) return;
     this.#state = { ...this.#state, ...patch, revision: this.#state.revision + 1 };
-    this.options.changed();
+    this.options.changed(this.#state);
     for (const listener of this.#listeners) listener();
   }
   async getState(): Promise<Result<DesktopLocalHostState>> {
     return { ok: true, value: structuredClone(this.#state) };
   }
   async initialize(): Promise<void> {
-    await this.#open(false);
+    await this.#open('attach');
   }
-  start(): Promise<Result<DesktopLocalHostState>> {
-    return this.#open(true);
+  start(intent: 'manual' | 'auto' = 'manual'): Promise<Result<DesktopLocalHostState>> {
+    return this.#open(intent);
   }
-  #open(start: boolean): Promise<Result<DesktopLocalHostState>> {
+  cancelAutomaticStart(): void {
+    if (this.#opening?.intent === 'auto')
+      this.#opening.controller.abort(new KernelFault('cancelled'));
+  }
+  #open(intent: OpeningIntent): Promise<Result<DesktopLocalHostState>> {
     if (this.#closed) return Promise.resolve(failed('unavailable'));
-    if (this.#opening) return this.#opening;
+    const pending = this.#opening;
+    if (pending) {
+      if (intent === 'manual' || (intent === 'auto' && pending.intent === 'attach'))
+        pending.intent = intent;
+      return pending.result;
+    }
+    if (this.#session?.stopping) return Promise.resolve(failed('not-ready'));
     if (this.#session && !this.#session.client.signal.aborted)
       return this.#refresh(this.#session).then(() => this.getState());
-    this.#publish({ phase: 'starting', error: null });
-    const opening = (async (): Promise<Result<DesktopLocalHostState>> => {
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    let complete = (_result: Result<DesktopLocalHostState>): void => {
+      throw new Error('Local host attempt has no resolver');
+    };
+    const result = new Promise<Result<DesktopLocalHostState>>((resolve) => {
+      complete = resolve;
+    });
+    const attempt: OpeningAttempt = { intent, controller, result };
+    this.#opening = attempt;
+    const timeout = setTimeout(
+      () => controller.abort(new KernelFault('timeout')),
+      LOCAL_HOST_START_TIMEOUT_MS,
+    );
+    const finish = (patch: Partial<DesktopLocalHostState>, error?: KernelError) => {
+      if (this.#opening !== attempt) return;
+      this.#opening = null;
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', onAbort);
       try {
-        const client = await (start ? this.options.start() : this.options.attach());
-        if (this.#closed || client.signal.aborted) {
-          await client.close();
-          if (this.#closed) return failed('cancelled');
-          throw new KernelFault('unavailable');
+        this.#publish(patch);
+      } finally {
+        complete(error ? { ok: false, error } : { ok: true, value: structuredClone(this.#state) });
+      }
+    };
+    const onAbort = () => {
+      const error = problem(signal.reason);
+      finish(
+        error.code === 'timeout'
+          ? { phase: 'failed', view: null, error }
+          : { phase: 'stopped', view: null, error: null },
+        error,
+      );
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    // Preflight keeps the prior stopped projection until the first invitation is recorded.
+    const work = (async () => {
+      let session: Session | undefined;
+      let client: LocalManagementClient | undefined;
+      let adopted = false;
+      try {
+        client = await this.#connectLocal(attempt);
+        signal.throwIfAborted();
+        if (!client) {
+          finish({ phase: 'stopped', view: null, error: null });
+          return;
         }
-        const session: Session = {
+        if (client.signal.aborted) throw new KernelFault('unavailable');
+        session = {
           client,
           target: { hostId: client.identity.hostId, bootId: client.identity.bootId },
           off: () => {},
@@ -88,38 +149,81 @@ export class DesktopLocalHostController implements DesktopLocalHostBridge {
           again: false,
           stopping: false,
         };
-        this.#session = session;
+        const current = session;
         session.off = client.onChanged(() => {
-          void this.#refresh(session);
+          if (this.#session === current) void this.#refresh(current);
+          else current.again = true;
         });
+        const view = await client.view(session.target, signal);
+        signal.throwIfAborted();
+        if (this.#opening !== attempt) return;
+        if (!view.ok) {
+          finish({ phase: 'failed', view: null, error: view.error }, view.error);
+          return;
+        }
+        if (client.signal.aborted) throw new KernelFault('unavailable');
+        if (!this.#validView(session, view.value)) throw new KernelFault('invalid-input');
+        this.#session = session;
+        adopted = true;
         client.signal.addEventListener(
           'abort',
           () => {
-            if (this.#session === session && !session.stopping) {
-              session.off();
+            if (this.#session === current && !current.stopping) {
+              current.off();
               this.#session = null;
               this.#publish({ phase: 'failed', error: makeError('unavailable', false) });
             }
           },
           { once: true },
         );
-        await this.#refresh(session);
-        return this.getState();
+        finish({ phase: 'running', view: view.value, error: null });
+        if (current.again) void this.#refresh(current);
       } catch (error) {
         const fault = problem(error);
-        this.#publish({
-          phase: !start && fault.code === 'not-ready' ? 'stopped' : 'failed',
-          error: !start && fault.code === 'not-ready' ? null : fault,
-          view: null,
-        });
-        return !start && fault.code === 'not-ready' ? this.getState() : { ok: false, error: fault };
+        finish({ phase: 'failed', view: null, error: fault }, fault);
+      } finally {
+        if (client && !adopted) {
+          session?.off();
+          await client.close();
+        }
       }
     })();
-    this.#opening = opening;
-    void opening.finally(() => {
-      if (this.#opening === opening) this.#opening = null;
-    });
-    return opening;
+    this.#openingWork.add(work);
+    void work.then(
+      () => this.#openingWork.delete(work),
+      (error: unknown) => {
+        this.#openingWork.delete(work);
+        console.error('Local plugin management detach failed', problem(error).code);
+      },
+    );
+    return result;
+  }
+  async #connectLocal(attempt: OpeningAttempt): Promise<LocalManagementClient | undefined> {
+    const { signal } = attempt.controller;
+    signal.throwIfAborted();
+    if (attempt.intent !== 'manual') {
+      try {
+        return await this.options.attach(signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (problem(error).code !== 'not-ready') throw error;
+      }
+      if (attempt.intent === 'attach') return;
+      await this.options.recordFirstInvitation?.(signal);
+      signal.throwIfAborted();
+    }
+    this.#publish({ phase: 'starting', view: null, error: null });
+    signal.throwIfAborted();
+    return this.options.start(signal);
+  }
+  #validView(session: Session, value: LocalHostConsoleView): boolean {
+    return (
+      isLocalHostConsoleView(value) &&
+      value.identity.hostId === session.target.hostId &&
+      value.identity.bootId === session.target.bootId &&
+      value.identity.packageVersion === session.client.identity.packageVersion &&
+      value.identity.protocolVersion === session.client.identity.protocolVersion
+    );
   }
   #capture(target: LocalHostConsoleTarget): Session {
     const session = this.#session;
@@ -153,13 +257,7 @@ export class DesktopLocalHostController implements DesktopLocalHostBridge {
             this.#publish({ phase: 'failed', error: result.error });
             return;
           }
-          if (
-            !isLocalHostConsoleView(result.value) ||
-            result.value.identity.hostId !== session.target.hostId ||
-            result.value.identity.bootId !== session.target.bootId ||
-            result.value.identity.packageVersion !== session.client.identity.packageVersion ||
-            result.value.identity.protocolVersion !== session.client.identity.protocolVersion
-          ) {
+          if (!this.#validView(session, result.value)) {
             this.#publish({ phase: 'failed', error: makeError('invalid-input', false) });
             return;
           }
@@ -392,14 +490,18 @@ export class DesktopLocalHostController implements DesktopLocalHostBridge {
       return result;
     });
   }
-  async close(): Promise<void> {
+  beginClose(): void {
     this.#closed = true;
+    this.#opening?.controller.abort(new KernelFault('cancelled'));
+  }
+  async close(): Promise<void> {
+    this.beginClose();
     const session = this.#session;
     this.#session = null;
     session?.off();
     try {
       await session?.client.close();
-      await this.#opening;
+      await Promise.all(this.#openingWork);
       await session?.read;
     } finally {
       this.#listeners.clear();

@@ -60,6 +60,7 @@ function companion(over: Partial<CompanionView> = {}): CompanionView {
     notice: null,
     refresh: noop,
     connect: async () => ({ outcome: 'accepted', error: null, configRevision: null }),
+    start: async () => ({ outcome: 'accepted', error: null }),
     reconnect: async () => ({ outcome: 'accepted', error: null }),
     disconnect: async () => ({ outcome: 'accepted', error: null }),
     send: async () => ({ outcome: 'accepted', error: null }),
@@ -199,7 +200,7 @@ describe('Agent 连接页', () => {
   it('首次连接只展示手动入口，明确目标是已启动的 Agent', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion()}
+        companion={companion({ state: snapshot({ mode: 'remote' }) })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}
@@ -219,7 +220,7 @@ describe('Agent 连接页', () => {
   it('只保留连接服务：模型、QQ、本机接入、语音与桌宠都不在这一页', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion()}
+        companion={companion({ state: snapshot({ mode: 'remote' }) })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}
@@ -240,6 +241,7 @@ describe('Agent 连接页', () => {
 
   it('已连接：显示服务里的名字、模式与人格修订，不拿本地名字冒充', () => {
     const state = snapshot({
+      mode: 'remote',
       phase: 'live',
       connectionId: 'c1',
       confirmedAt: 1_700_000_000_000,
@@ -326,7 +328,9 @@ describe('Agent 连接页', () => {
   it('已保存的地址可直接查看，手动连接表单保持收起', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion({ state: snapshot({ baseUrl: 'http://127.0.0.1:4120' }) })}
+        companion={companion({
+          state: snapshot({ mode: 'remote', baseUrl: 'http://127.0.0.1:4120' }),
+        })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}
@@ -341,7 +345,7 @@ describe('Agent 连接页', () => {
   it('在线时也能提交换目标：按钮可点，措辞说的是「更新」', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion({ state: snapshot({ phase: 'live', connectionId: 'c1' }) })}
+        companion={companion({ state: snapshot({ mode: 'remote', phase: 'live', connectionId: 'c1' }) })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}
@@ -355,7 +359,7 @@ describe('Agent 连接页', () => {
   it('断线后有当前会话时优先提供免填令牌的重新连接', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion({ state: snapshot({ phase: 'offline', connectionId: 'c1' }) })}
+        companion={companion({ state: snapshot({ mode: 'remote', phase: 'offline', connectionId: 'c1' }) })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}
@@ -369,6 +373,7 @@ describe('Agent 连接页', () => {
 
   it('管理令牌被拒绝后引导核对，只保留手动重新连接', () => {
     const state = snapshot({
+      mode: 'remote',
       phase: 'offline',
       connectionId: 'c1',
       error: { code: 'auth-failed', messageKey: 'errors.auth-failed', retryable: false },
@@ -390,7 +395,7 @@ describe('Agent 连接页', () => {
     for (const phase of ['connecting', 'retiring'] as const) {
       const html = renderToStaticMarkup(
         <StartPage
-          companion={companion({ state: snapshot({ phase, connectionId: 'c1' }) })}
+          companion={companion({ state: snapshot({ mode: 'remote', phase, connectionId: 'c1' }) })}
           presentation={presentation()}
           voice={voice()}
           notify={noop}
@@ -404,7 +409,9 @@ describe('Agent 连接页', () => {
     for (const source of ['disabled', 'unavailable'] as const) {
       const html = renderToStaticMarkup(
         <StartPage
-          companion={companion({ state: snapshot({ source, phase: 'live', connectionId: 'c1' }) })}
+          companion={companion({
+            state: snapshot({ source, mode: 'remote', phase: 'live', connectionId: 'c1' }),
+          })}
           presentation={presentation()}
           voice={voice()}
           notify={noop}
@@ -417,7 +424,7 @@ describe('Agent 连接页', () => {
   it('源被停用：不给连接按钮，指向插件页恢复', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion({ state: snapshot({ source: 'disabled' }) })}
+        companion={companion({ state: snapshot({ source: 'disabled', mode: 'remote' }) })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}

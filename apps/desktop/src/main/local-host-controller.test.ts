@@ -13,6 +13,7 @@ import type * as TextClientProtocol from '@pet/text-client/protocol';
 import { KernelFault } from '@pet/host-kernel';
 import { DesktopLocalHostController } from './local-host-controller.js';
 import { handleDesktopLocalHostRequest } from './local-host-request.js';
+import { LOCAL_HOST_START_TIMEOUT_MS } from '../local-host/client.js';
 import type { DemoRequestSource } from './demo-request.js';
 
 const network = vi.hoisted(() => ({
@@ -168,6 +169,91 @@ it('an absent existing host does not start another daemon during initialization'
   expect(state.ok && state.value.phase).toBe('stopped');
   await controller.close();
 });
+it('broadcasts an automatic startup timeout and allows a manual retry before the old view returns', async () => {
+  vi.useFakeTimers();
+  const initial = fixture();
+  const retry = fixture();
+  const late = deferred<Result<LocalHostConsoleView>>();
+  const read = vi.spyOn(initial.client, 'view').mockReturnValueOnce(late.promise);
+  const changed = vi.fn();
+  const controller = new DesktopLocalHostController({
+    attach: async () => {
+      throw new KernelFault('not-ready');
+    },
+    start: vi.fn().mockResolvedValueOnce(initial.client).mockResolvedValueOnce(retry.client),
+    companion,
+    changed,
+  });
+  try {
+    const opening = controller.start('auto');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledWith(target, expect.any(AbortSignal));
+    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'starting' }));
+    await vi.advanceTimersByTimeAsync(LOCAL_HOST_START_TIMEOUT_MS);
+    expect(await opening).toMatchObject({ ok: false, error: { code: 'timeout' } });
+    expect(changed.mock.lastCall?.[0]).toMatchObject({
+      phase: 'failed',
+      view: null,
+      error: { code: 'timeout' },
+    });
+    expect(read.mock.calls[0]?.[1]?.aborted).toBe(true);
+
+    const started = await controller.start();
+    expect(started).toMatchObject({ ok: true, value: { phase: 'running', error: null } });
+    late.resolve({ ok: true, value: view() });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await controller.getState()).toEqual(started);
+    expect(initial.counts()).toEqual({ closes: 1, stops: 0 });
+    expect(retry.counts()).toEqual({ closes: 0, stops: 0 });
+  } finally {
+    late.resolve({ ok: true, value: view() });
+    await controller.close();
+    vi.useRealTimers();
+  }
+});
+
+it('cancels only the automatic attempt and detaches its late client without stopping the host', async () => {
+  const initial = fixture();
+  const retry = fixture();
+  const entered = deferred<AbortSignal>();
+  const late = deferred<LocalManagementClient>();
+  const manual = deferred<LocalManagementClient>();
+  const controller = new DesktopLocalHostController({
+    attach: async () => {
+      throw new KernelFault('not-ready');
+    },
+    start: vi
+      .fn<(signal: AbortSignal) => Promise<LocalManagementClient>>()
+      .mockImplementationOnce((signal) => {
+        entered.resolve(signal);
+        return late.promise;
+      })
+      .mockReturnValueOnce(manual.promise),
+    companion,
+    changed() {},
+  });
+  try {
+    const opening = controller.start('auto');
+    const signal = await entered.promise;
+    controller.cancelAutomaticStart();
+    expect(signal.aborted).toBe(true);
+    expect(await opening).toMatchObject({ ok: false, error: { code: 'cancelled' } });
+    expect(await controller.getState()).toMatchObject({ value: { phase: 'stopped' } });
+
+    const retrying = controller.start();
+    controller.cancelAutomaticStart();
+    late.resolve(initial.client);
+    manual.resolve(retry.client);
+    expect(await retrying).toMatchObject({ ok: true, value: { phase: 'running' } });
+    expect(initial.counts()).toEqual({ closes: 1, stops: 0 });
+    expect(retry.counts()).toEqual({ closes: 0, stops: 0 });
+  } finally {
+    late.resolve(initial.client);
+    manual.resolve(retry.client);
+    await controller.close();
+  }
+});
+
 it('stale boot cannot stop the new host and a valid stop waits actual local cleanup', async () => {
   const release = deferred<Result<null>>();
   const setup = fixture(() => release.promise);

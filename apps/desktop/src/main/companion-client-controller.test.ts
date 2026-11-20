@@ -120,14 +120,14 @@ async function fixture(
     baseUrl,
     signal: abort.signal,
   });
-  let listener = (_revision: number) => {};
+  let listener = (_revision: number, _baseUrl: string) => {};
   const host: DesktopCompanionHostPort = {
     readEndpoint: async () => ({ ok: true, value: { baseUrl, revision } }),
     readSource: async () => ({ ok: true, value: source() }),
     saveEndpoint: async (_url, expected) => {
       if (expected !== revision) return { ok: false, error: makeError('conflict', false) };
       revision++;
-      listener(revision);
+      listener(revision, baseUrl);
       return {
         ok: true,
         value: { baseUrl, configRevision: revision, source: { ok: true, value: source() } },
@@ -187,6 +187,40 @@ async function fixture(
   };
 }
 describe('shared desktop contract seam', () => {
+  it('restores a saved remote endpoint and publishes a new mode as soon as its write commits', async () => {
+    const { controller, host, baseUrl } = await fixture();
+    expect(await controller.getState()).toMatchObject({
+      value: { source: 'ready', mode: 'remote', baseUrl, configRevision: 1, phase: 'idle' },
+    });
+    host.readEndpoint = async () => ({ ok: true, value: { baseUrl: '', revision: 1 } });
+    await controller.initialize();
+    expect(await controller.getState()).toMatchObject({
+      value: { source: 'ready', mode: 'local-host', baseUrl: '', configRevision: 1 },
+    });
+    const saveEndpoint = host.saveEndpoint;
+    let release = () => {};
+    const afterCommit = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    host.saveEndpoint = async (url, expected) => {
+      const saved = await saveEndpoint(url, expected);
+      await afterCommit;
+      return saved;
+    };
+    const connecting = controller.connect({ baseUrl, token: 't'.repeat(24), expectedRevision: 1 });
+    try {
+      await vi.waitFor(async () =>
+        expect(await controller.getState()).toMatchObject({
+          value: { source: 'ready', mode: 'remote', baseUrl, configRevision: 2, phase: 'idle' },
+        }),
+      );
+    } finally {
+      release();
+      await connecting;
+    }
+    expect(await connecting).toMatchObject({ ok: true, value: { mode: 'remote', phase: 'live' } });
+  });
+
   it('hands the selected Agent to one native callback under the real current token lifetime', async () => {
     const f = await fixture();
     const connected = await f.controller.connect({

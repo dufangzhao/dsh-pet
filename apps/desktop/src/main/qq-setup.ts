@@ -12,6 +12,7 @@ import { exactKeys, KernelFault, record, type ConfigStore } from '@pet/host-kern
 import { parseWebAddress } from '../web-address.js';
 
 const identity = { pluginId: 'host.qq-setup', instanceId: 'default' };
+const firstInvitationIdentity = { pluginId: 'host.qq-first-invitation', instanceId: 'default' };
 type ManagementUrls = Partial<Record<QQClientChoice, string>>;
 type SavedProgress = QQSetupProgress & { progressRevision: number; managementUrls: ManagementUrls };
 const unwrap = <T>(result: Result<T>): T => {
@@ -36,6 +37,15 @@ function currentSource(host: DesktopLocalHostState) {
   return { row, settings: row.settings, target: host.view.identity };
 }
 
+function isInitialSource({ row, settings }: NonNullable<ReturnType<typeof currentSource>>) {
+  return (
+    !settings.accountId &&
+    !row.desiredEnabled &&
+    !row.credential.available &&
+    row.configRevision <= 1
+  );
+}
+
 function reverseUrl(host: string, port: number, path: string): string {
   if (!port || host === '0.0.0.0' || host === '::' || host === '[::]') return '';
   const address = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
@@ -45,6 +55,8 @@ function reverseUrl(host: string, port: number, path: string): string {
 /** Main stores setup progress and service URLs. The daemon owns the account and transport. */
 export class QQSetupController {
   #current: SavedProgress | undefined;
+  #firstInvitationRetired = false;
+  #retiringFirstInvitation: Promise<void> | undefined;
   #writing = false;
   constructor(
     private readonly options: {
@@ -56,6 +68,73 @@ export class QQSetupController {
       changed(): void;
     },
   ) {}
+
+  // Called only after the attach-only probe confirmed there is no running host to read.
+  async recordFirstInvitation(signal: AbortSignal): Promise<void> {
+    if (!this.options.packageInstalled || !this.options.freshProfile()) return;
+    const previous = await this.readFirstInvitation();
+    signal.throwIfAborted();
+    if (previous || !this.options.freshProfile()) return;
+    if (
+      !(await this.options.store.compareAndSet(
+        firstInvitationIdentity,
+        null,
+        {
+          ...firstInvitationIdentity,
+          format: 1,
+          schemaVersion: 1,
+          revision: 1,
+          data: { recorded: true },
+        },
+        signal,
+      ))
+    )
+      throw new KernelFault('conflict');
+  }
+
+  async observeLocalHost(host: DesktopLocalHostState): Promise<void> {
+    const live = currentSource(host);
+    if (!live || isInitialSource(live)) return;
+    this.#firstInvitationRetired = true;
+    this.#retiringFirstInvitation ??= (async () => {
+      const previous = await this.readFirstInvitation();
+      if (!previous || previous.data['recorded'] !== true) return;
+      if (
+        !(await this.options.store.compareAndSet(firstInvitationIdentity, previous.revision, {
+          ...previous,
+          revision: previous.revision + 1,
+          data: { recorded: false },
+        }))
+      )
+        throw new KernelFault('conflict');
+    })();
+    try {
+      await this.#retiringFirstInvitation;
+    } catch (error) {
+      this.#retiringFirstInvitation = undefined;
+      throw error;
+    }
+  }
+
+  private async readFirstInvitation() {
+    const value = await this.options.store.read(firstInvitationIdentity);
+    if (
+      value &&
+      (value.schemaVersion !== 1 ||
+        !exactKeys(value.data, ['recorded']) ||
+        typeof value.data['recorded'] !== 'boolean')
+    )
+      throw new KernelFault('invalid-input');
+    return value;
+  }
+
+  private async unconfirmedFirstInvitation(host: DesktopLocalHostState, progress: SavedProgress) {
+    if (host.phase === 'stopped' && this.options.freshProfile()) return true;
+    if (this.#firstInvitationRetired || progress.selection !== null || progress.deferred)
+      return false;
+    const record = await this.readFirstInvitation();
+    return !this.#firstInvitationRetired && record?.data['recorded'] === true;
+  }
 
   private async readProgress(): Promise<SavedProgress> {
     const stored = await this.options.store.read(identity);
@@ -94,10 +173,10 @@ export class QQSetupController {
 
   async invitationState() {
     const { progress, host, live, installed } = await this.snapshot();
-    // An existing stopped host owns the saved account. Asking must never start it.
+    // A saved first-run fact covers the interval before an authoritative source view arrives.
     const accountConfigured = live
       ? Boolean(live.settings.accountId)
-      : host.phase === 'stopped' && this.options.freshProfile()
+      : (await this.unconfirmedFirstInvitation(host, progress))
         ? false
         : null;
     return { installed, deferred: progress.deferred, accountConfigured };
@@ -109,12 +188,7 @@ export class QQSetupController {
       installed &&
       progress.selection === null &&
       !progress.deferred &&
-      (live
-        ? !live.settings.accountId &&
-          !live.row.desiredEnabled &&
-          !live.row.credential.available &&
-          live.row.configRevision <= 1
-        : host.phase === 'stopped' && this.options.freshProfile());
+      (live ? isInitialSource(live) : await this.unconfirmedFirstInvitation(host, progress));
     return {
       selection: progress.selection,
       deferred: progress.deferred,

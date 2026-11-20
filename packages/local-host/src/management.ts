@@ -532,7 +532,7 @@ export interface LocalManagementClient {
   readonly identity: LocalHostRuntimeIdentity;
   readonly signal: AbortSignal;
   onChanged(listener: () => void): () => void;
-  view(input: LocalHostConsoleTarget): Promise<Result<LocalHostConsoleView>>;
+  view(input: LocalHostConsoleTarget, signal?: AbortSignal): Promise<Result<LocalHostConsoleView>>;
   reviewSource(input: LocalHostSourceReviewCommand): Promise<Result<LocalHostSourceReview>>;
   confirmSourceTrust(input: LocalHostSourceTrustCommand): Promise<Result<LocalHostConsoleMutation>>;
   setSourcePreset(input: LocalHostSourcePresetCommand): Promise<Result<LocalHostConsoleMutation>>;
@@ -554,14 +554,19 @@ export interface LocalManagementClient {
 }
 export async function attachLocalManagement(
   input: LocalHostRendezvous,
+  signal?: AbortSignal,
 ): Promise<LocalManagementClient> {
+  signal?.throwIfAborted();
   if (!isLocalHostRendezvous(input)) throw new KernelFault('invalid-input');
   const captured = Object.freeze({ ...input, endpoint: Object.freeze({ ...input.endpoint }) });
   const socket = createConnection(captured.endpoint);
   const transport = new ManagementTransport(socket);
+  const abort = () => socket.destroy();
+  signal?.addEventListener('abort', abort, { once: true });
   try {
     const challenge = fields(await transport.take()),
       identity = challenge && fields(challenge['identity']);
+    signal?.throwIfAborted();
     if (
       !challenge ||
       !exact(challenge, ['type', 'identity', 'nonce']) ||
@@ -589,7 +594,9 @@ export async function attachLocalManagement(
         clientNonce,
       ]),
     });
+    signal?.throwIfAborted();
     const welcome = fields(await transport.take());
+    signal?.throwIfAborted();
     if (
       !welcome ||
       !exact(welcome, ['type', 'sessionId', 'proof']) ||
@@ -659,11 +666,16 @@ export async function attachLocalManagement(
       inputGuard: (v: unknown) => boolean,
       outputGuard: (v: unknown) => v is T,
       wait = false,
+      requestSignal?: AbortSignal,
     ): Promise<Result<T>> => {
       if (!inputGuard(input)) return { ok: false, error: makeError('invalid-input', false) };
       const body = jsonPreflight(input);
       if (!body.ok) return { ok: false, error: makeError('invalid-input', false) };
-      const result = await rpc.request(method, body.value, { waitForWork: wait, budgetMs: 60000 });
+      const result = await rpc.request(method, body.value, {
+        waitForWork: wait,
+        budgetMs: 60000,
+        ...(requestSignal ? { signal: requestSignal } : {}),
+      });
       return result.ok
         ? outputGuard(result.value)
           ? { ok: true, value: result.value }
@@ -681,8 +693,15 @@ export async function attachLocalManagement(
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
-      view: (input) =>
-        call('local-host.view', input, isLocalHostConsoleTarget, isLocalHostConsoleView),
+      view: (input, requestSignal) =>
+        call(
+          'local-host.view',
+          input,
+          isLocalHostConsoleTarget,
+          isLocalHostConsoleView,
+          false,
+          requestSignal,
+        ),
       reviewSource: (input) =>
         call('local-host.review', input, isLocalHostSourceReviewCommand, isLocalHostSourceReview),
       confirmSourceTrust: (input) =>
@@ -771,6 +790,9 @@ export async function attachLocalManagement(
   } catch (error) {
     transport.close();
     await transport.settled;
+    signal?.throwIfAborted();
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', abort);
   }
 }

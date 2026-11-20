@@ -1,7 +1,8 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { access, realpath } from 'node:fs/promises';
+import { access, lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { KernelFault } from '@pet/host-kernel';
 import {
   attachLocalManagement,
@@ -12,16 +13,44 @@ import {
   readRendezvous,
 } from '../../../../packages/local-host/src/rendezvous.js';
 
+// Windows verifies native ACLs while opening and publishing the new profile.
+export const LOCAL_HOST_START_TIMEOUT_MS = process.platform === 'win32' ? 60_000 : 30_000;
+
+async function managementDirectory(profileDirectory: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (process.platform === 'win32') await openPrivateDirectory(profileDirectory);
+  signal?.throwIfAborted();
+  return openPrivateDirectory(path.join(profileDirectory, 'management'));
+}
+
+async function discoverLocalHost(
+  directory: Awaited<ReturnType<typeof managementDirectory>>,
+  packageVersion: string,
+  signal?: AbortSignal,
+): Promise<LocalManagementClient | null> {
+  signal?.throwIfAborted();
+  const captured = await readRendezvous(directory);
+  signal?.throwIfAborted();
+  if (!captured) return null;
+  if (captured.packageVersion !== packageVersion) throw new KernelFault('conflict');
+  return attachLocalManagement(captured, signal);
+}
+
 export async function attachLocalHost(
   profileDirectory: string,
   packageVersion: string,
+  signal?: AbortSignal,
 ): Promise<LocalManagementClient> {
-  if (process.platform === 'win32') await openPrivateDirectory(profileDirectory);
-  const directory = await openPrivateDirectory(path.join(profileDirectory, 'management'));
-  const captured = await readRendezvous(directory);
-  if (!captured) throw new KernelFault('not-ready');
-  if (captured.packageVersion !== packageVersion) throw new KernelFault('conflict');
-  return attachLocalManagement(captured);
+  signal?.throwIfAborted();
+  // Discovery of a cold profile must leave its directories to the explicit start path.
+  await lstat(path.join(profileDirectory, 'management')).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') throw new KernelFault('not-ready');
+    throw error;
+  });
+  const directory = await managementDirectory(profileDirectory, signal);
+  const client = await discoverLocalHost(directory, packageVersion, signal);
+  if (!client) throw new KernelFault('not-ready');
+  return client;
 }
 /** OS-native startup only; a GUI environment is not an implicit credential or Node-loader handoff. */
 export function localHostEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -66,51 +95,61 @@ export interface LocalHostLaunch {
   /** Explicit Linux acceptance environment only; never a claim of OS sandbox verification. */
   readonly noSandbox?: boolean;
 }
+// A retry can join a child launched by this Main before it published its rendezvous.
+const children = new Map<string, ChildProcess>();
+
 export async function startOrAttachLocalHost(options: {
   readonly profileDirectory: string;
   readonly packageVersion: string;
   readonly launch: LocalHostLaunch;
+  readonly signal?: AbortSignal;
 }): Promise<LocalManagementClient> {
-  if (process.platform === 'win32') await openPrivateDirectory(options.profileDirectory);
-  const directory = await openPrivateDirectory(path.join(options.profileDirectory, 'management'));
-  const captured = await readRendezvous(directory);
-  if (captured) {
-    if (captured.packageVersion !== options.packageVersion) throw new KernelFault('conflict');
-    // A failed proof is not permission to kill/take over the old process or start a duplicate.
-    return attachLocalManagement(captured);
-  }
-  for (const name of [options.launch.executablePath, options.launch.entryPath]) {
-    if (!path.isAbsolute(name) || (await realpath(name)) !== name)
-      throw new KernelFault('permission-denied');
-    await access(name);
-  }
-  const child = spawn(
-    options.launch.executablePath,
-    [
-      ...(options.launch.noSandbox ? ['--no-sandbox'] : []),
-      options.launch.entryPath,
-      `--local-host-profile=${options.profileDirectory}`,
-    ],
-    {
-      detached: true,
-      stdio: 'ignore',
-      env: options.launch.environment ?? localHostEnvironment(),
-    },
-  );
-  await once(child, 'spawn');
-  child.unref();
-  // On Windows, verifying a new profile and publishing its record can take over 30 seconds.
-  const discoveryTimeoutMs = process.platform === 'win32' ? 60_000 : 30_000;
-  const expires = performance.now() + discoveryTimeoutMs;
-  // Bounded startup discovery only; no Agent IO/offline command retry or PID liveness inference.
-  while (performance.now() < expires) {
-    const ready = await readRendezvous(directory);
-    if (ready) {
-      if (ready.packageVersion !== options.packageVersion) throw new KernelFault('conflict');
-      return attachLocalManagement(ready);
+  const signal = options.signal ?? AbortSignal.timeout(LOCAL_HOST_START_TIMEOUT_MS);
+  try {
+    const directory = await managementDirectory(options.profileDirectory, signal);
+    const attached = await discoverLocalHost(directory, options.packageVersion, signal);
+    // Failed authentication of an existing record propagates before we consider a spawn.
+    if (attached) return attached;
+    for (const name of [options.launch.executablePath, options.launch.entryPath]) {
+      if (!path.isAbsolute(name) || (await realpath(name)) !== name)
+        throw new KernelFault('permission-denied');
+      signal.throwIfAborted();
+      await access(name);
+      signal.throwIfAborted();
     }
-    if (child.exitCode !== null || child.signalCode !== null) throw new KernelFault('unavailable');
-    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    let child = children.get(directory.path);
+    if (!child) {
+      const launched = spawn(
+        options.launch.executablePath,
+        [
+          ...(options.launch.noSandbox ? ['--no-sandbox'] : []),
+          options.launch.entryPath,
+          `--local-host-profile=${options.profileDirectory}`,
+        ],
+        {
+          detached: true,
+          stdio: 'ignore',
+          env: options.launch.environment ?? localHostEnvironment(),
+        },
+      );
+      const forget = () => {
+        if (children.get(directory.path) === launched) children.delete(directory.path);
+      };
+      children.set(directory.path, launched);
+      launched.once('exit', forget);
+      launched.once('error', forget);
+      await once(launched, 'spawn');
+      launched.unref();
+      child = launched;
+    }
+    for (;;) {
+      const ready = await discoverLocalHost(directory, options.packageVersion, signal);
+      if (ready) return ready;
+      if (children.get(directory.path) !== child) throw new KernelFault('unavailable');
+      await delay(25, undefined, { signal });
+    }
+  } catch (error) {
+    if (signal.aborted) throw options.signal ? signal.reason : new KernelFault('timeout');
+    throw error;
   }
-  throw new KernelFault('timeout');
 }

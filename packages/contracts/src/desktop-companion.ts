@@ -34,6 +34,7 @@ export interface DesktopCompanionState {
   readonly version: 1;
   readonly revision: number;
   readonly source: 'ready' | 'disabled' | 'unavailable';
+  readonly mode: 'local-host' | 'remote' | null;
   readonly baseUrl: string;
   readonly configRevision: number;
   readonly connectionId: string | null;

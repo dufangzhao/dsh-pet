@@ -96,6 +96,7 @@ export function initialDesktopCompanionState(): DesktopCompanionState {
     version: 1,
     revision: 0,
     source: 'unavailable',
+    mode: null,
     baseUrl: '',
     configRevision: 0,
     connectionId: null,
@@ -202,16 +203,40 @@ export class DesktopCompanionController {
     private readonly changed: () => void,
     private readonly openExternal?: (url: string) => Promise<void>,
   ) {
-    this.#offCommit = host.onConfigurationCommit((revision) => {
-      if (!this.#connection || this.#connection.source.configRevision === revision) return;
-      const retiring = this.#retire(); // fence token/I/O before any fallible notification
-      this.#publish({ snapshot: null, confirmedAt: null, pending: [] });
-      void retiring
-        .then(async () => {
-          if (!this.#control) await this.initialize();
-        })
-        .catch((error: unknown) => this.#publish({ source: 'unavailable', error: problem(error) }));
+    this.#offCommit = host.onConfigurationCommit((revision, baseUrl) => {
+      if (revision < this.#state.configRevision) return;
+      const active = this.#connection;
+      if (active && active.source.configRevision !== revision) {
+        const retiring = this.#retire(); // fence token/I/O before any fallible notification
+        this.#adoptEndpoint(baseUrl, revision, { snapshot: null, confirmedAt: null, pending: [] });
+        void retiring
+          .then(async () => {
+            if (!this.#control) await this.initialize();
+          })
+          .catch((error: unknown) =>
+            this.#publish({ source: 'unavailable', error: problem(error) }),
+          );
+      } else this.#adoptEndpoint(baseUrl, revision);
     });
+  }
+  get mode(): DesktopCompanionState['mode'] {
+    return this.#state.mode;
+  }
+  #adoptEndpoint(
+    baseUrl: string,
+    configRevision: number,
+    patch?: Partial<DesktopCompanionState>,
+  ): void {
+    if (
+      configRevision < this.#state.configRevision ||
+      (!patch &&
+        this.#state.baseUrl === baseUrl &&
+        this.#state.configRevision === configRevision &&
+        this.#state.mode !== null)
+    )
+      return;
+    this.#initialization++;
+    this.#publish({ ...patch, baseUrl, configRevision });
   }
   async initialize(): Promise<void> {
     const issued = ++this.#initialization;
@@ -234,6 +259,8 @@ export class DesktopCompanionController {
     const next: DesktopCompanionState = {
       ...this.#state,
       ...patch,
+      mode:
+        patch.baseUrl === undefined ? this.#state.mode : patch.baseUrl ? 'remote' : 'local-host',
       revision: this.#state.revision + 1,
     };
     if (
@@ -546,21 +573,18 @@ export class DesktopCompanionController {
       const saved = await this.host.saveEndpoint(baseUrl, input.expectedRevision);
       if (!saved.ok) return saved;
       committed = saved.value;
+      const retiring = this.#retire();
+      this.#adoptEndpoint(committed.baseUrl, committed.configRevision);
       try {
-        await this.#retire();
+        await retiring;
       } catch (error) {
-        this.#publish({
-          baseUrl,
-          configRevision: saved.value.configRevision,
-          error: problem(error),
-          source: 'unavailable',
-        });
+        if (this.#state.configRevision > committed.configRevision) return fail('conflict');
+        this.#publish({ error: problem(error), source: 'unavailable' });
         return this.getState();
       }
+      if (this.#state.configRevision > committed.configRevision) return fail('conflict');
       if (!committed.source.ok) {
         this.#publish({
-          baseUrl: committed.baseUrl,
-          configRevision: committed.configRevision,
           source: 'unavailable',
           phase: 'offline',
           error: committed.source.error,
@@ -568,13 +592,9 @@ export class DesktopCompanionController {
         return this.getState();
       }
       const current = await this.host.readSource();
+      if (this.#state.configRevision > committed.configRevision) return fail('conflict');
       if (!current.ok) {
-        this.#publish({
-          baseUrl,
-          configRevision: saved.value.configRevision,
-          error: current.error,
-          source: 'unavailable',
-        });
+        this.#publish({ error: current.error, source: 'unavailable' });
         return this.getState();
       }
       if (
@@ -619,9 +639,8 @@ export class DesktopCompanionController {
         connection.source.signal.removeEventListener('abort', sourceAborted);
       if (connection.source.signal.aborted) {
         await this.retireSource(connection.source.owner);
+        if (this.#state.configRevision > committed.configRevision) return fail('conflict');
         this.#publish({
-          baseUrl: committed.baseUrl,
-          configRevision: committed.configRevision,
           source: 'unavailable',
           phase: 'offline',
           error: makeError('stale-owner', false),
@@ -650,12 +669,8 @@ export class DesktopCompanionController {
         } catch (drainError) {
           failure = problem(drainError);
         }
-        this.#publish({
-          baseUrl: committed.baseUrl,
-          configRevision: committed.configRevision,
-          source: 'unavailable',
-          error: failure,
-        });
+        if (this.#state.configRevision > committed.configRevision) return fail('conflict');
+        this.#publish({ source: 'unavailable', error: failure });
         return this.getState();
       }
       return { ok: false, error: problem(error) };

@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -6,6 +6,7 @@ import { makeError, QQ_SETUP_IPC, type DesktopLocalHostState, type Result } from
 import { FileConfigStore, MemoryConfigStore } from '@pet/host-kernel';
 import { createQQSetupBridge } from '../preload/companion-bridge.js';
 import { hasOneBotSource } from '../local-host/source-package.js';
+import { attachLocalHost } from '../local-host/client.js';
 import { QQSetupController } from './qq-setup.js';
 import { handleQQSetupRequest } from './qq-setup-request.js';
 
@@ -77,6 +78,46 @@ it('offers the installed source on fresh profiles and preserves existing profile
   }
   expect(local.start).not.toHaveBeenCalled();
   expect(local.saveSource).not.toHaveBeenCalled();
+});
+
+it('keeps the first invitation visible through automatic startup and across a cold restart', async () => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'pet-qq-first-invitation-')));
+  const profile = path.join(root, 'local-plugin-host');
+  const local = host();
+  let fresh = true;
+  const create = () =>
+    new QQSetupController({
+      host: local,
+      store: new FileConfigStore(root),
+      packageInstalled: true,
+      freshProfile: () => fresh,
+      openExternal: vi.fn(),
+      changed() {},
+    });
+  try {
+    const controller = create();
+    await expect(attachLocalHost(profile, '0.0.0')).rejects.toMatchObject({
+      error: { code: 'not-ready' },
+    });
+    await expect(lstat(profile)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await controller.invitationState()).toMatchObject({ accountConfigured: false });
+    await controller.recordFirstInvitation(new AbortController().signal);
+
+    fresh = false;
+    local.getState.mockResolvedValue({ ok: true, value: { ...stopped, phase: 'starting' } });
+    expect(await controller.getState()).toMatchObject({ hostPhase: 'starting', autoPrompt: true });
+    expect(await controller.invitationState()).toMatchObject({ accountConfigured: false });
+
+    local.getState.mockResolvedValue({ ok: true, value: stopped });
+    const restarted = create();
+    expect(await restarted.getState()).toMatchObject({ progressRevision: 0, autoPrompt: true });
+    await restarted.updateProgress({ expectedRevision: 0, selection: null, deferred: true });
+    expect(await create().getState()).toMatchObject({ progressRevision: 1, autoPrompt: false });
+    expect(local.start).not.toHaveBeenCalled();
+  } finally {
+    expect(path.dirname(await realpath(root))).toBe(await realpath(tmpdir()));
+    await rm(root, { recursive: true });
+  }
 });
 
 it('persists one choice and deferral for both trusted frames and a restarted Main', async () => {

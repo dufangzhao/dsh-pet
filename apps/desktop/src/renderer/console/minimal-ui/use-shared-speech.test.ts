@@ -162,6 +162,7 @@ const companionState = (connectionId: string | null): DesktopCompanionState => (
   version: 1,
   revision: 1,
   source: 'ready',
+  mode: 'remote',
   baseUrl: 'https://synthetic-service.invalid',
   configRevision: 1,
   connectionId,

@@ -14,9 +14,12 @@ import type {
   CompanionTask,
   DesktopCompanionBridge,
   DesktopCompanionState,
+  DesktopLocalHostBridge,
+  DesktopLocalHostState,
   Result,
 } from '@pet/contracts';
-import { makeError } from '@pet/contracts';
+import { DESKTOP_LOCAL_HOST_IPC, errorMessage, makeError } from '@pet/contracts';
+import { createDesktopLocalHostBridge } from '../../preload/companion-bridge.js';
 
 const harness = vi.hoisted(() => ({
   /** 与 React 一样：一条按调用顺序排列的 hook 槽。 */
@@ -127,6 +130,7 @@ const state = (
   version: 1,
   revision,
   source: 'ready',
+  mode: 'remote',
   baseUrl: 'http://127.0.0.1:4120',
   configRevision: 1,
   connectionId,
@@ -235,8 +239,8 @@ function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
 }
 
 /** 挂载：第一次提交就是首帧。 */
-function mount(bridge: DesktopCompanionBridge): void {
-  vi.stubGlobal('window', { petCompanion: bridge });
+function mount(bridge: DesktopCompanionBridge, localHost?: DesktopLocalHostBridge): void {
+  vi.stubGlobal('window', { petCompanion: bridge, petLocalHost: localHost });
   harness.hooks.length = 0;
   harness.pending.length = 0;
   harness.cleanups.length = 0;
@@ -273,6 +277,33 @@ afterEach(() => {
   harness.hooks.length = 0;
   harness.pending.length = 0;
   vi.unstubAllGlobals();
+});
+
+it('无需远端连接即可由本机 IPC 启动，报告超时后还可以重试', async () => {
+  const local = state(1, null, { mode: 'local-host', baseUrl: '' });
+  const timeout = makeError('timeout', true);
+  const invoke = vi
+    .fn<(...args: unknown[]) => Promise<Result<DesktopLocalHostState>>>()
+    .mockResolvedValueOnce({ ok: false, error: timeout })
+    .mockResolvedValueOnce({
+      ok: true,
+      value: { revision: 3, phase: 'running', view: null, error: null },
+    });
+  const reconnect = vi.fn();
+  mount(
+    bridgeWith([{ ok: true, value: local }], { reconnect }),
+    createDesktopLocalHostBridge(invoke, () => () => {}),
+  );
+  await flush();
+
+  expect(await view().start()).toEqual({ outcome: 'failed', error: errorMessage(timeout) });
+  expect(await view().start()).toEqual({ outcome: 'accepted', error: null });
+  expect(invoke.mock.calls).toEqual([
+    [DESKTOP_LOCAL_HOST_IPC.start],
+    [DESKTOP_LOCAL_HOST_IPC.start],
+  ]);
+  expect(reconnect).not.toHaveBeenCalled();
+  expect(current()).toEqual(local);
 });
 
 describe('换代栅栏：纯判定', () => {

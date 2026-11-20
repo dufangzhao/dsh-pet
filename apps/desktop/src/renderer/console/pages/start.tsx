@@ -5,6 +5,7 @@ import type {
   CompanionModelTestCommand,
   DesktopLocalHostBridge,
 } from '@pet/contracts';
+import { errorMessage } from '@pet/contracts';
 import { useEffect, useId, useRef, useState, type CSSProperties, type JSX } from 'react';
 
 import { PetAvatar } from '../../pet/PetAvatar.js';
@@ -12,6 +13,7 @@ import { usePokeableAvatar } from '../preview-behavior.js';
 import { PET_PALETTES } from '../palettes.js';
 import type { CompanionView } from '../../shared/use-companion.js';
 import type { LocalPresentationView } from '../../shared/use-local-presentation.js';
+import { usePetLocalHost } from '../../shared/use-pet-local-host.js';
 import {
   agentModeLabel,
   canConnect,
@@ -64,6 +66,7 @@ function toneOf(tone: string): StatusTone {
 
 export function StartPage({ companion, notify, active = true }: StartPageProps): JSX.Element {
   const state = companion.state;
+  const localHost = usePetLocalHost();
   // 地址和读入时的 Config 版本一起保留，外部更新不能覆盖这份草稿。
   const [draft, setDraft] = useState<{ baseUrl: string; revision: number | null } | null>(null);
   const [token, setToken] = useState('');
@@ -71,6 +74,8 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
   const [missingToken, setMissingToken] = useState(false);
   const [asking, setAsking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // 用户主动选择的模式,优先级高于state.mode
+  const [userMode, setUserMode] = useState<'local' | 'remote' | null>(null);
   const addressInput = useRef<HTMLInputElement>(null);
   const tokenInput = useRef<HTMLInputElement>(null);
   const manualButton = useRef<HTMLButtonElement>(null);
@@ -78,7 +83,23 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
   const busy = submitting || state?.phase === 'connecting' || state?.phase === 'retiring';
   const eligible = companion.available && state?.source === 'ready';
   const canSubmit = state !== null && canConnect(state) && !busy;
-  const showForm = active && asking && eligible;
+  
+  // 决定当前应该显示的模式: 用户选择 > state.mode > 兼容逻辑(有baseUrl则远端)
+  // 当source不是ready时,强制远端模式(保持原有行为)
+  const effectiveMode: 'local' | 'remote' =
+    state?.source !== 'ready'
+      ? 'remote'
+      : userMode !== null
+        ? userMode
+        : state?.mode === 'local-host'
+          ? 'local'
+          : state?.mode === 'remote'
+            ? 'remote'
+            : state?.baseUrl !== ''
+              ? 'remote'
+              : 'local';
+  
+  const showForm = active && asking && eligible && effectiveMode === 'remote';
   const authFailed = state?.error?.code === 'auth-failed';
   const reconnect = state !== null && eligible && canReconnect(state) && !authFailed;
   const updates = state !== null && updatesConnection(state);
@@ -173,6 +194,75 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
         </p>
       )}
 
+      {/* 本地模式UI */}
+      {eligible && effectiveMode === 'local' && localHost.available && localHost.state !== null ? (
+        <div className="rows" data-testid="start-local-mode">
+          <div className="row">
+            <span className="row__text">
+              <span className="row__label">本地插件服务</span>
+            </span>
+            <span className="row__value">
+              {localHost.state.phase === 'starting' ? (
+                <Status tone="warn">正在启动</Status>
+              ) : localHost.state.phase === 'running' ? (
+                <Status tone="ok">已连接</Status>
+              ) : localHost.state.phase === 'failed' ? (
+                <Status tone="danger">启动失败</Status>
+              ) : (
+                <Status tone="muted">未启动</Status>
+              )}
+            </span>
+          </div>
+          {localHost.state.phase === 'failed' && localHost.state.error !== null ? (
+            <>
+              <p className="field__error" role="alert" data-testid="start-local-error">
+                {localHost.state.error.code === 'timeout'
+                  ? '启动超时,请检查服务是否正常。'
+                  : localHost.state.error.code === 'conflict'
+                    ? '端口冲突,请关闭占用端口的程序。'
+                    : localHost.state.error.code === 'unavailable'
+                      ? '服务不可用,请检查安装。'
+                      : `启动失败: ${errorMessage(localHost.state.error)}`}
+              </p>
+              <div className="card__foot">
+                <Button
+                  variant="primary"
+                  icon={<Icon name="refresh" />}
+                  data-testid="start-local-retry"
+                  disabled={localHost.loading}
+                  onClick={() => void localHost.start()}
+                >
+                  重新启动
+                </Button>
+                <Button
+                  variant="secondary"
+                  data-testid="start-switch-to-remote"
+                  onClick={() => {
+                    setUserMode('remote');
+                    setAsking(false);
+                  }}
+                >
+                  切换到远端 Agent
+                </Button>
+              </div>
+            </>
+          ) : localHost.state.phase !== 'running' ? (
+            <div className="card__foot">
+              <Button
+                variant="secondary"
+                data-testid="start-switch-to-remote"
+                onClick={() => {
+                  setUserMode('remote');
+                  setAsking(false);
+                }}
+              >
+                切换到远端 Agent
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {state !== null && state.phase === 'live' && state.snapshot !== null ? (
         <div className="rows" data-testid="start-identity">
           <Row label="Agent" value={state.snapshot.agent.name} />
@@ -199,7 +289,7 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
           Agent 地址已在其他位置更新。你的原始草稿仍可在手动连接中核对。
         </p>
       ) : null}
-      {companion.available ? (
+      {companion.available && effectiveMode === 'remote' ? (
         <div className="card__foot">
           {reconnect ? (
             <Button
@@ -246,6 +336,20 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
           >
             {submitting ? '正在连接…' : manualLabel}
           </Button>
+          {/* 只在有baseUrl或用户手动切到远端时显示返回按钮 */}
+          {(state?.baseUrl !== '' || userMode === 'remote') && state?.mode === 'local-host' ? (
+            <Button
+              variant="ghost"
+              data-testid="start-back-to-local"
+              onClick={() => {
+                setUserMode('local');
+                setAsking(false);
+                setToken('');
+              }}
+            >
+              返回本地模式
+            </Button>
+          ) : null}
           <IconButton
             label="重新读取连接状态"
             data-testid="start-refresh"

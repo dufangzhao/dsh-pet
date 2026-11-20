@@ -193,6 +193,7 @@ function stopSpeech(): void {
 async function quit(exitCode = 0): Promise<void> {
   if (quitting) return;
   quitting = true;
+  localPlugins?.beginClose();
   tray?.destroy();
   presentation.ownerClosed();
   let speechCleanupFailed = false;
@@ -322,7 +323,10 @@ const startup = app
           return selected.canceled || signal.aborted ? null : (selected.filePath ?? null);
         },
       },
-      () => broadcast(DESKTOP_COMPANION_IPC.changed),
+      () => {
+        if (companion?.mode === 'remote') localPlugins?.cancelAutomaticStart();
+        broadcast(DESKTOP_COMPANION_IPC.changed);
+      },
       (url) => shell.openExternal(url),
     );
     voice = new SharedVoiceController(
@@ -391,11 +395,12 @@ const startup = app
     };
     localPlugins = new DesktopLocalHostController({
       companion,
-      attach: () => attachLocalHost(localPluginProfile, app.getVersion()),
-      start: () =>
+      attach: (signal) => attachLocalHost(localPluginProfile, app.getVersion(), signal),
+      start: (signal) =>
         startOrAttachLocalHost({
           profileDirectory: localPluginProfile,
           packageVersion: app.getVersion(),
+          signal,
           launch: {
             executablePath: process.execPath,
             entryPath: path.resolve(here, '../local-host-app'),
@@ -415,14 +420,17 @@ const startup = app
               : {}),
           },
         }),
-      changed: () => {
+      recordFirstInvitation: (signal) => qqSetup.recordFirstInvitation(signal),
+      changed: (state) => {
+        void qqSetup.observeLocalHost(state).catch(() => {
+          console.error('QQ first invitation retirement failed');
+        });
         broadcast(DESKTOP_LOCAL_HOST_IPC.changed);
         qqSetupChanged();
       },
     });
-    await localPlugins.initialize();
     const activeLocalPlugins = localPlugins;
-    const qqSetup = new QQSetupController({
+    const qqSetup: QQSetupController = new QQSetupController({
       store: new FileConfigStore(path.join(app.getPath('userData'), 'host-settings')),
       host: activeLocalPlugins,
       packageInstalled: await hasOneBotSource(),
@@ -679,6 +687,13 @@ const startup = app
       },
       quit: () => app.quit(),
     });
+    if (!quitting) {
+      const localStartup =
+        activeCompanion.mode === 'local-host'
+          ? activeLocalPlugins.start('auto')
+          : activeLocalPlugins.initialize();
+      void localStartup.catch(() => console.error('Local plugin service startup failed'));
+    }
   })
   .catch(() => {
     console.error('Shared desktop startup failed');

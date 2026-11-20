@@ -20,7 +20,7 @@ export interface DesktopCompanionHostPort {
     baseUrl: string,
     expectedRevision: number,
   ): Promise<Result<DesktopCompanionEndpointSave>>;
-  onConfigurationCommit(listener: (revision: number) => void): () => void;
+  onConfigurationCommit(listener: (revision: number, baseUrl: string) => void): () => void;
   isCurrent(source: DesktopCompanionSource): Promise<boolean>;
   withToken<T>(
     source: DesktopCompanionSource,

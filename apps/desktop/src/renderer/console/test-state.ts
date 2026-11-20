@@ -9,6 +9,7 @@ export function initialDesktopCompanionState(): DesktopCompanionState {
     version: 1,
     revision: 0,
     source: 'unavailable',
+    mode: null,
     baseUrl: '',
     configRevision: 0,
     connectionId: null,
