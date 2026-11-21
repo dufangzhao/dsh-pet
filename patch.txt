@@ -1,0 +1,5 @@
+121a122,124
+>   console.log('[Debug] dataDirectory:', dataDirectory);
+>   console.log('[Debug] tokenPath:', tokenPath);
+>   console.log('[Debug] token file exists:', existsSync(tokenPath));
+.
