@@ -231,13 +231,6 @@ if (!app.isPackaged) {
   mkdirSync(profile, { recursive: true });
   app.setPath('userData', profile);
 }
-
-// Disable sandbox on Windows to work around Electron 45 + Windows 10/11 compatibility issue
-// https://github.com/electron/electron/issues/44046
-if (process.platform === 'win32') {
-  app.commandLine.appendSwitch('no-sandbox');
-}
-
 if (!app.requestSingleInstanceLock()) app.exit(0);
 const localRoles = [
   SETTINGS_UI_PLUGIN_ID,
