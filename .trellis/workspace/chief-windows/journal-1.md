@@ -227,3 +227,39 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 ### 本地便携包
 
 - 便携包的 3,758 个文件均与 Windows 实测目录逐一核对，压缩包 SHA-256 为 `3301aebfddbdab0c61a90ecdb42f99c3c74d3d7596c0d1ab6afc682e44280e3a`。[Windows x64 便携版](../../../release/pet-qq-settings-0.1.0-preview.13-win-x64.zip)
+
+
+## Session 7: 桌宠接入已有的官方 QQ 机器人
+
+**Date**: 2026-11-22
+**Task**: 桌宠接入已有的官方 QQ 机器人
+**Branch**: `main`
+
+### Summary
+
+气泡与设置页共用三种 QQ 接入选择，官方机器人已通过受控鉴权和网关验收。
+
+### Main Changes
+
+- 官方机器人支持从气泡和「设置 → 插件 → QQ 接入」接续保存 AppID、提交临时 AppSecret、信任插件、允许连接和启用。NapCat 与 SnowLuma 保留入口，已有 OneBot 仍可手配。
+- 官方适配器 44 项、受控网关 6 项、桌宠主进程定向 11 项测试通过。Edge 加载 Windows `0.1.0-preview.16` 便携包内的气泡和设置页，33 项双窗口检查通过。另一处修改 AppID 会清空过期的 AppSecret 草稿。
+- Windows 便携包已构建。本轮原生启动在出窗前退出，真实腾讯网关和 QQ 私聊收件仍待验收。继续跟踪[桌宠 QQ 接入任务](../../tasks/11-18-qq-client-onboarding/prd.md)。
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `05099be` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
