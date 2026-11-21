@@ -399,7 +399,7 @@ export async function packagePortable({
     ];
     if (provisionCache) report.steps.push(await run('pnpm', install, production, env));
     report.steps.push(
-      await run('pnpm', [...install, '--offline', '--frozen-store'], production, env),
+      await run('pnpm', [...install, '--offline'], production, env),
     );
     const copiedModules = await copyProductionModules(
       production,
