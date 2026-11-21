@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { makeError, QQ_SETUP_IPC, type DesktopLocalHostState, type Result } from '@pet/contracts';
 import { FileConfigStore, MemoryConfigStore } from '@pet/host-kernel';
 import { createQQSetupBridge } from '../preload/companion-bridge.js';
-import { hasOneBotSource } from '../local-host/source-package.js';
+import { hasQQSource } from '../local-host/source-package.js';
 import { attachLocalHost } from '../local-host/client.js';
 import { QQSetupController } from './qq-setup.js';
 import { handleQQSetupRequest } from './qq-setup-request.js';
@@ -17,11 +17,16 @@ const host = () => ({
     value: stopped,
   })),
   start: vi.fn(async (): Promise<Result<never>> => ({ ok: false, error: makeError('not-ready') })),
-  saveSource: vi.fn(async (): Promise<Result<never>> => ({
-    ok: false,
-    error: makeError('not-ready'),
-  })),
+  saveSource: vi.fn(unavailable),
+  setSourceCredential: vi.fn(unavailable),
+  setSourceEnabled: vi.fn(unavailable),
+  reviewSource: vi.fn(unavailable),
+  confirmSourceTrust: vi.fn(unavailable),
+  setSourcePreset: vi.fn(unavailable),
 });
+async function unavailable(): Promise<Result<never>> {
+  return { ok: false, error: makeError('not-ready') };
+}
 const frame = (name: 'pet' | 'console') => ({
   role: name,
   senderId: name === 'pet' ? 7 : 8,
@@ -41,6 +46,8 @@ function bridge(name: 'pet' | 'console', controller: QQSetupController) {
           'saveAccount',
           'saveManagementUrl',
           'openManagement',
+          'reviewOfficial',
+          'manageOfficial',
         ] as const
       ).find((key) => QQ_SETUP_IPC[key] === channel);
       if (!action) throw new Error('Unexpected setup channel');
@@ -52,14 +59,16 @@ function bridge(name: 'pet' | 'console', controller: QQSetupController) {
 
 it('offers the installed source on fresh profiles and preserves existing profiles when the host is stopped', async () => {
   const local = host();
-  const installed = await hasOneBotSource();
-  expect(installed).toBe(process.arch === 'x64' && ['linux', 'win32'].includes(process.platform));
+  const supported = process.arch === 'x64' && ['linux', 'win32'].includes(process.platform);
+  expect(await hasQQSource('onebot-v11')).toBe(supported);
+  expect(await hasQQSource('official')).toBe(supported);
   let fresh = true;
   for (const packageInstalled of [false, true]) {
     const controller = new QQSetupController({
       host: local,
       store: new MemoryConfigStore(),
       packageInstalled,
+      officialPackageInstalled: false,
       openExternal: vi.fn(),
       freshProfile: () => fresh,
       changed() {},
@@ -90,6 +99,7 @@ it('keeps the first invitation visible through automatic startup and across a co
       host: local,
       store: new FileConfigStore(root),
       packageInstalled: true,
+      officialPackageInstalled: true,
       freshProfile: () => fresh,
       openExternal: vi.fn(),
       changed() {},
@@ -129,6 +139,7 @@ it('persists one choice and deferral for both trusted frames and a restarted Mai
       store: new FileConfigStore(root),
       host: local,
       packageInstalled: true,
+      officialPackageInstalled: true,
       openExternal: vi.fn(),
       freshProfile: () => true,
       changed,
@@ -183,6 +194,7 @@ it('opens only the saved page of the selected service, including after a version
       store,
       host: host(),
       packageInstalled: true,
+      officialPackageInstalled: true,
       freshProfile: () => false,
       openExternal,
       changed() {},
@@ -256,6 +268,8 @@ it('accepts only fixed requests from the exact Main-owned frame', async () => {
     saveAccount: vi.fn(),
     saveManagementUrl: vi.fn(),
     openManagement: vi.fn(),
+    reviewOfficial: vi.fn(),
+    manageOfficial: vi.fn(),
   };
   const source = frame('pet'),
     command = {
@@ -281,6 +295,33 @@ it('accepts only fixed requests from the exact Main-owned frame', async () => {
     { ...command, expectedProgressRevision: 0.5 },
   ])
     expect(await handleQQSetupRequest(source, 'saveAccount', [input], actions)).toMatchObject({
+      error: { code: 'invalid-input' },
+    });
+  const official = {
+    hostId: command.hostId,
+    bootId: command.bootId,
+    expectedProgressRevision: command.expectedProgressRevision,
+    expectedConfigRevision: command.expectedConfigRevision,
+    expectedCredentialVersion: 'credential-version',
+    kind: 'set-secret',
+    value: 'synthetic-official-secret',
+  };
+  expect(
+    await handleQQSetupRequest(
+      { ...source, mainFrame: false },
+      'manageOfficial',
+      [official],
+      actions,
+    ),
+  ).toMatchObject({ error: { code: 'permission-denied' } });
+  for (const input of [
+    { ...official, protocol: 'onebot-v11' },
+    { ...official, value: null },
+    { ...official, value: 'invalid\nsecret' },
+    { ...official, expectedCredentialVersion: '' },
+    { ...official, kind: 'unknown' },
+  ])
+    expect(await handleQQSetupRequest(source, 'manageOfficial', [input], actions)).toMatchObject({
       error: { code: 'invalid-input' },
     });
   for (const [action, args] of [

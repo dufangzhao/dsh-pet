@@ -15,6 +15,7 @@ import {
   useQQSetup,
   type QQSetupView,
 } from '../../shared/use-qq-setup.js';
+import { OfficialQQSettings } from '../../shared/official-qq-settings.js';
 import { Button, Card, Field, Select, Status } from '../minimal-ui/controls.js';
 import { canStartHost, hostErrorText, hostLabel, nativeLabel } from './local-host-view.js';
 import { readLocalHostBridge } from './read-bridge.js';
@@ -155,7 +156,7 @@ function ClientSettings({
   setup: QQSetupView;
   state: QQSetupState;
 }): JSX.Element {
-  const { selection, managementUrl } = state;
+  const { selection, managementUrl, officialSource } = state;
   const address = useQQManagementAddress(setup);
   const blocked = setup.busy || !!setup.readError;
 
@@ -175,7 +176,25 @@ function ClientSettings({
           />
         )}
       </Field>
-      {selection ? (
+      {selection === 'official' && state.deferred ? (
+        <Button disabled={blocked} onClick={() => void setup.progress(selection)}>
+          继续接入
+        </Button>
+      ) : selection === 'official' && officialSource ? (
+        <OfficialQQSettings
+          setup={setup}
+          official={officialSource}
+          progressRevision={state.progressRevision}
+        />
+      ) : selection === 'official' ? (
+        <p className="host-note">
+          {!state.officialInstalled
+            ? '本机未安装官方 QQ 机器人插件。'
+            : state.hostPhase === 'running'
+              ? '本机宿主未提供官方机器人配置。'
+              : '请先启动本机接入以配置官方机器人。'}
+        </p>
+      ) : selection ? (
         <form
           className="qq-service-settings"
           onSubmit={(event) => {
@@ -243,7 +262,7 @@ export function QQHostEntry({ onOpenDetails }: { onOpenDetails: () => void }): J
       <HostControls onOpenDetails={onOpenDetails} />
       {setup.state?.installed ? <ClientSettings setup={setup} state={setup.state} /> : null}
       {setup.state && !setup.state.installed ? (
-        <p className="host-note">本机未检测到 OneBot 插件。</p>
+        <p className="host-note">本机未检测到 QQ 接入插件。</p>
       ) : null}
       {!setup.available ? <p className="host-note">当前设置窗口无法读取 QQ 接入进度。</p> : null}
       {setup.available && !setup.state && !setup.readError ? (

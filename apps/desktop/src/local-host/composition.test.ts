@@ -124,6 +124,7 @@ it(
     const setup = new QQSetupController({
       host,
       packageInstalled: true,
+      officialPackageInstalled: true,
       openExternal: vi.fn(),
       freshProfile: () => true,
       store: new MemoryConfigStore(),
@@ -173,6 +174,7 @@ it(
       host,
       store: new MemoryConfigStore(),
       packageInstalled: true,
+      officialPackageInstalled: true,
       openExternal: vi.fn(),
       freshProfile: () => false,
       changed() {},
@@ -222,6 +224,108 @@ it(
   },
   nativeTimeout,
 );
+it(
+  'applies official QQ setup through the authenticated desktop host and reports a credential refusal',
+  async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      expect(String(url)).toBe('https://api.bot.qq.com/app/getAppAccessToken');
+      return Response.json({ code: 100016 });
+    });
+    const { client, target } = await fixture();
+    const host = new DesktopLocalHostController({
+      start: async () => client,
+      attach: async () => client,
+      changed() {},
+      companion: {
+        handoffCurrentAgent: async () => ({ ok: false, error: makeError('unavailable') }),
+      },
+    });
+    cleanup.push(() => host.close());
+    const setup = new QQSetupController({
+      host,
+      store: new MemoryConfigStore(),
+      packageInstalled: true,
+      officialPackageInstalled: true,
+      freshProfile: () => true,
+      openExternal: vi.fn(),
+      changed() {},
+    });
+    await setup.updateProgress({ selection: 'official', deferred: false, expectedRevision: 0 });
+    await setup.prepare({ expectedRevision: 1 });
+    const captured = { ...target, expectedProgressRevision: 1 };
+    const source = async () => {
+      const current = (await setup.getState()).officialSource;
+      if (!current) throw new Error('Missing authenticated official source');
+      return current;
+    };
+    const appId = '12345';
+    await setup.manageOfficial({
+      ...captured,
+      kind: 'save-app-id',
+      expectedConfigRevision: (await source()).configRevision,
+      appId,
+    });
+    const saved = await source();
+    const draft = {
+      ...captured,
+      kind: 'set-secret' as const,
+      expectedConfigRevision: saved.configRevision,
+      expectedCredentialVersion: saved.credential.version,
+      value: 'synthetic-desktop-source-secret',
+    };
+    await setup.manageOfficial(draft);
+    await expect(setup.manageOfficial(draft)).rejects.toMatchObject({
+      error: { code: 'conflict' },
+    });
+    const review = await setup.reviewOfficial(captured);
+    const policy = {
+      ...captured,
+      expectedDigest: review.digest,
+      expectedPermissionEpoch: review.permissionEpoch,
+    };
+    expect(review).toMatchObject({ trusted: false, preset: 'deny' });
+    await expect(setup.manageOfficial({ ...policy, kind: 'allow' })).rejects.toMatchObject({
+      error: { code: 'permission-denied' },
+    });
+    await setup.manageOfficial({ ...policy, kind: 'trust' });
+    const trusted = await setup.reviewOfficial(captured);
+    expect(trusted).toMatchObject({ trusted: true, preset: 'deny' });
+    await setup.manageOfficial({
+      ...policy,
+      kind: 'allow',
+      expectedPermissionEpoch: trusted.permissionEpoch,
+    });
+    expect(request).not.toHaveBeenCalled();
+    const enabled = await source();
+    await setup.manageOfficial({
+      ...captured,
+      kind: 'set-enabled',
+      enabled: true,
+      expectedControlRevision: enabled.controlRevision,
+      expectedConfigRevision: enabled.configRevision,
+      expectedCredentialVersion: enabled.credential.version,
+    });
+    await vi.waitFor(async () => {
+      expect(await source()).toMatchObject({
+        appId,
+        desiredEnabled: true,
+        phase: 'failed',
+        error: { code: 'auth-failed' },
+      });
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(await setup.getState())).not.toContain(draft.value);
+    expect(await client.view(target)).toMatchObject({
+      value: {
+        sources: expect.arrayContaining([
+          expect.objectContaining({ protocol: 'official', phase: 'failed' }),
+        ]),
+      },
+    });
+  },
+  nativeTimeout,
+);
+
 it(
   'returns the Agent target commit receipt even when another writer changes target and key version before the facade resumes',
   async () => {

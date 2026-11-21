@@ -21,4 +21,11 @@
 
 2026 年 11 月 20 日，Windows 便携版 `0.1.0-preview.13` 在独立测试资料中通过了气泡替换和[重启验收](../../../qa/probes/qq-bubble-onboarding-windows.mjs)。默认气泡保存账号后，停用界面插件仍可从 QQ 插件行保存地址。启用只提供气泡入口的插件后，它能读回原账号，改过的地址也同步到已打开的管理器。桌宠和宿主重启后，气泡仍读到已保存的账号与地址。Edge 加载这份便携包的页面，25 项[双窗口检查](../../../apps/desktop/tests/browser/qq-onboarding.browser.mjs)全部通过。
 
-NapCat 的隔离部署仍缺本项目已核验的发行物，SnowLuma 的第三方自动部署仍缺所需授权。两个选项目前提供手配指引。
+## 2026 年 11 月 21 日范围调整
+
+同一个入口提供官方 QQ 机器人、NapCat 和 SnowLuma。NapCat 与 SnowLuma 本轮只保留入口，已有 OneBot 的手配流程继续可用。官方机器人使用已有 AppID 和 AppSecret，操作步骤见[桌宠 QQ 接入](../../../docs/40-qq-platform-entry.md#从桌宠开始接入)。本轮验收以以下条目为准：
+
+- [x] [双窗口检查](../../../apps/desktop/tests/browser/qq-onboarding.browser.mjs)验证两处读回同一份选择、AppID、鉴权失败和已连接状态。另一处修改 AppID 后清空尚未提交的 AppSecret，切换方案后仍可继续已有 OneBot 的手配。
+- [x] 本机宿主支持保存 AppID、写入临时凭据、信任、放行和启用。过期凭据版本被拒绝，模拟鉴权拒绝显示为 `auth-failed`。
+- [x] 受控官方 WebSocket 经 `READY` 后才进入已连接状态。
+- [ ] 用户以自己的凭据完成腾讯网关连接，并核对真实 QQ 私聊的回复。

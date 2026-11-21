@@ -43,7 +43,7 @@
   user-select: text;
 }
 .qq-setup__note {
-  color: var(--pet-popover-muted);
+  color: var(--pet-popover-muted, var(--ink-quiet));
   user-select: text;
 }
 .qq-setup button,

@@ -9,6 +9,7 @@ import {
   QQ_SETUP_IPC,
   type QQSetupBridge,
   type QQSetupState,
+  type LocalHostSourceReview,
   DESKTOP_PRESENTATION_IPC,
   makeError,
   type DesktopCompanionBridge,
@@ -93,6 +94,8 @@ export function createQQSetupBridge(
     saveAccount: call<null>(invoke, QQ_SETUP_IPC.saveAccount, 1),
     saveManagementUrl: call<null>(invoke, QQ_SETUP_IPC.saveManagementUrl, 1),
     openManagement: call<null>(invoke, QQ_SETUP_IPC.openManagement, 1),
+    reviewOfficial: call<LocalHostSourceReview>(invoke, QQ_SETUP_IPC.reviewOfficial, 1),
+    manageOfficial: call<null>(invoke, QQ_SETUP_IPC.manageOfficial, 1),
     onChanged: subscription(listen),
   });
 }

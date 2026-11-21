@@ -38,7 +38,7 @@ import {
   KernelFault,
   type SecretCipher,
 } from '@pet/host-kernel';
-import { hasOneBotSource } from '../local-host/source-package.js';
+import { hasQQSource } from '../local-host/source-package.js';
 import { QQSetupController } from './qq-setup.js';
 import { handleQQSetupRequest } from './qq-setup-request.js';
 import {
@@ -430,10 +430,15 @@ const startup = app
       },
     });
     const activeLocalPlugins = localPlugins;
+    const [packageInstalled, officialPackageInstalled] = await Promise.all([
+      hasQQSource('onebot-v11'),
+      hasQQSource('official'),
+    ]);
     const qqSetup: QQSetupController = new QQSetupController({
       store: new FileConfigStore(path.join(app.getPath('userData'), 'host-settings')),
       host: activeLocalPlugins,
-      packageInstalled: await hasOneBotSource(),
+      packageInstalled,
+      officialPackageInstalled,
       openExternal: (url) => shell.openExternal(url),
       freshProfile: () =>
         lstatSync(path.join(localPluginProfile, 'plugin-data'), { throwIfNoEntry: false }) ===
@@ -480,6 +485,8 @@ const startup = app
       'saveAccount',
       'saveManagementUrl',
       'openManagement',
+      'reviewOfficial',
+      'manageOfficial',
     ] as const)
       ipcMain.handle(QQ_SETUP_IPC[action], (event, ...args: unknown[]) => {
         const source = requestSource(event);

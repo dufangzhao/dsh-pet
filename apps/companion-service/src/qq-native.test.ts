@@ -200,7 +200,12 @@ it('keeps official credentials host-private and drains a real controlled gateway
     new AbortController().signal,
   );
   expect(sent).toMatchObject({ ok: true, value: { status: 200 } });
-  expect(urls.every((url) => url.startsWith('https://api.bot.qq.com/'))).toBe(true);
+  expect(urls).toEqual([
+    'https://api.bot.qq.com/app/getAppAccessToken',
+    'https://api.bot.qq.com/gateway',
+    'https://api.bot.qq.com/app/getAppAccessToken',
+    'https://api.bot.qq.com/v2/users/user1/messages',
+  ]);
   expect(headers.some((value) => value.get('authorization') === `QQBot ${access}`)).toBe(true);
   const before = urls.length;
   const cancelled = AbortSignal.abort();

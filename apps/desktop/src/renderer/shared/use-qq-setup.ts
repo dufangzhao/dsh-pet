@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { parseWebAddress } from '../../web-address.js';
 
 export const QQ_CLIENT_LABELS = {
+  official: '官方 QQ 机器人',
   napcat: 'NapCat',
   snowluma: 'SnowLuma',
   existing: '已有 OneBot 客户端',
@@ -137,6 +138,7 @@ export function useQQSetup(contributionKey?: string | null) {
 export type QQSetupView = ReturnType<typeof useQQSetup>;
 
 export const QQ_CLIENT_HINT = {
+  official: '官方 QQ 机器人由 Agent 插件直接启动，无需另外安装客户端。',
   napcat: 'NapCat 自动部署尚缺经核验的发行包。可接入已安装的实例。',
   snowluma: 'SnowLuma 自动部署尚缺第三方部署授权。可接入已安装的实例。',
   existing: '可填写已有客户端的管理页地址。',

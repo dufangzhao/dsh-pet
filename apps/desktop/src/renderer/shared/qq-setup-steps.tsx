@@ -1,6 +1,7 @@
 import { isOneBotId, type QQSetupAccount, type QQSetupState } from '@pet/contracts';
 import { useId, useState, type JSX } from 'react';
 import { canStartHost, hostLabel, nativeLabel } from '../console/local-host/local-host-view.js';
+import { OfficialQQSettings } from './official-qq-settings.js';
 import {
   QQ_CLIENT_CHOICES,
   QQ_CLIENT_HINT,
@@ -241,12 +242,14 @@ export function QQSetupSteps({
   const { state, busy, error, readError, progress } = setup;
   const [choosingAt, setChoosingAt] = useState<number | null>(null);
   const blocked = busy || !!readError;
+  const official = state?.selection === 'official';
+  const configured = official ? state.officialSource?.desiredEnabled : state?.source?.accountId;
   let body: JSX.Element;
   if (!state?.installed) {
     body = (
       <p role="status">
         {state
-          ? '本机未检测到 OneBot 插件。'
+          ? '本机未检测到 QQ 接入插件。'
           : readError
             ? '暂时无法取得接入进度。'
             : '正在读取接入进度…'}
@@ -287,6 +290,7 @@ export function QQSetupSteps({
     );
   } else {
     const phase = state.hostPhase;
+    const canStart = canStartHost({ phase });
     body = (
       <>
         <div className="qq-setup__heading">
@@ -300,14 +304,27 @@ export function QQSetupSteps({
             更换客户端
           </button>
         </div>
-        {state.source ? (
+        {official && state.officialSource ? (
+          <OfficialQQSettings
+            setup={setup}
+            official={state.officialSource}
+            progressRevision={state.progressRevision}
+            onDone={onDismiss}
+          />
+        ) : official && !state.officialInstalled ? (
+          <p role="status">本机未安装官方 QQ 机器人插件。</p>
+        ) : !official && state.source ? (
           <ClientQuestions setup={setup} state={state} source={state.source} onDone={onDismiss} />
         ) : (
           <>
             <p role="status">
-              {canStartHost({ phase })
-                ? '启动本机 QQ 接入后，就能在这里填写机器人账号。'
-                : `本机接入${hostLabel({ phase })}。`}
+              {canStart
+                ? official
+                  ? '启动本机 QQ 接入后，就能在这里配置官方机器人。'
+                  : '启动本机 QQ 接入后，就能在这里填写机器人账号。'
+                : official && phase === 'running'
+                  ? '本机宿主未提供官方机器人配置。'
+                  : `本机接入${hostLabel({ phase })}。`}
             </p>
             {state.selection !== 'existing' ? (
               <p className="qq-setup__note">{QQ_CLIENT_HINT[state.selection]}</p>
@@ -315,7 +332,7 @@ export function QQSetupSteps({
             <button
               type="button"
               className="qq-setup__primary"
-              disabled={blocked || !canStartHost({ phase })}
+              disabled={blocked || !canStart}
               onClick={() =>
                 void setup.run(
                   (api) => api.prepare({ expectedRevision: state.progressRevision }),
@@ -346,7 +363,7 @@ export function QQSetupSteps({
           </button>
         </p>
       ) : null}
-      {state?.installed && !state.deferred && !state.source?.accountId ? (
+      {state?.installed && !state.deferred && !configured ? (
         <button
           type="button"
           className="qq-setup__link"
@@ -357,7 +374,7 @@ export function QQSetupSteps({
         >
           稍后再说
         </button>
-      ) : !state?.source?.accountId || state.deferred ? (
+      ) : !configured || state?.deferred ? (
         <button type="button" className="qq-setup__link" onClick={onDismiss}>
           收起
         </button>

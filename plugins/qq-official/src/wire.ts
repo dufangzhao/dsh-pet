@@ -308,12 +308,18 @@ export function decodeOfficialTokenResponse(
 ): Result<{ access_token: string; expires_in: number }> {
   if (httpStatus === 401 || httpStatus === 403)
     return { ok: false, error: makeError('auth-failed', false) };
+  if (httpStatus === 429) return { ok: false, error: makeError('rate-limited') };
   if (httpStatus !== 200) return { ok: false, error: makeError('unavailable', false) };
   try {
     if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > OFFICIAL_WIRE_MAX_BYTES)
       throw new Error();
     const raw = object(JSON.parse(text) as unknown);
-    if (raw['code'] !== undefined && raw['code'] !== 0) throw new Error();
+    const code = raw['code'];
+    if (code === 100016) return { ok: false, error: makeError('auth-failed', false) };
+    if (code === 100001) return { ok: false, error: makeError('rate-limited') };
+    if (code === 100007 || code === 10004)
+      return { ok: false, error: makeError('unavailable', false) };
+    if (code !== undefined && code !== 0) throw new Error();
     const expires = raw['expires_in'];
     const seconds =
       typeof expires === 'string' && /^[1-9]\d*$/u.test(expires) ? Number(expires) : expires;

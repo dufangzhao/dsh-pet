@@ -196,9 +196,19 @@ test('token and gateway auth codecs preserve wire fields without echoing failed 
   const result = encodeOfficialIdentify('fixture-secret\r\nAuthorization: bad');
   assert.equal(result.ok, false);
   assert.equal(JSON.stringify(result).includes('fixture-secret'), false);
-  const refused = decodeOfficialTokenResponse(401, 'fixture-secret');
-  assert.equal(refused.ok, false);
-  if (!refused.ok) assert.equal(refused.error.code, 'auth-failed');
+  for (const [status, body, code] of [
+    [401, 'fixture-secret', 'auth-failed'],
+    [200, '{"code":100016,"message":"fixture-secret"}', 'auth-failed'],
+    [200, '{"code":100007}', 'unavailable'],
+    [200, '{"code":10004}', 'unavailable'],
+    [200, '{"code":100001}', 'rate-limited'],
+    [429, '', 'rate-limited'],
+  ] as const) {
+    const refused = decodeOfficialTokenResponse(status, body);
+    assert.equal(refused.ok, false);
+    if (!refused.ok) assert.equal(refused.error.code, code);
+    assert.equal(JSON.stringify(refused).includes('fixture-secret'), false);
+  }
 });
 
 test('outgoing official text retains content and distinct passive/display reference fields', () => {

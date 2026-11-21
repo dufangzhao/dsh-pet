@@ -10,6 +10,7 @@
  * - 启动和保存失败时停在当前步骤，确认读回后完成设置并回到聊天草稿。
  * - 设置 → 插件在 Agent 离线且未选客户端时也可启停本机宿主。
  * - 管理页地址按客户端保存，过期修订不能写入地址或打开其他实例。
+ * - 气泡保存官方机器人的 AppID，设置页继续配置，并同步显示腾讯网关的连接状态。
  * - 桌宠和设置共用宿主配置，手配冲突保留原草稿，页面重载后读回已保存项。
  * - 插件管理启停 QQ 设置贡献，通用表单跨窗口读写并保护草稿。
  *
@@ -167,6 +168,33 @@ const world = {
       path: '/onebot',
     },
   },
+  official: {
+    protocol: 'official',
+    sourcePluginId: 'pet.qq-official',
+    instanceId: 'default',
+    desiredEnabled: false,
+    source: 'ready',
+    configRevision: 1,
+    appliedRevision: 1,
+    settings: { protocol: 'official', appId: '', scenes: ['private'] },
+    account: null,
+    bindingId: null,
+    phase: 'disabled',
+    credential: { available: false, writable: true, version: 'v1', source: 'none' },
+    installedVersion: '1.0.0',
+    media: { text: 'available', image: 'available', voice: 'available', file: 'available' },
+    cleanup: null,
+    error: null,
+  },
+  officialReview: {
+    protocol: 'official',
+    digest: 'b'.repeat(64),
+    trusted: false,
+    preset: 'deny',
+    blocked: false,
+    permissionEpoch: 0,
+    cleanup: 'settled',
+  },
   starts: 0,
   managementUrls: {},
   prepareRequests: [],
@@ -315,24 +343,7 @@ const notify = () => {
 function sourceRows() {
   const host = world.host;
   return [
-    {
-      protocol: 'official',
-      sourcePluginId: 'pet.qq-official',
-      instanceId: 'default',
-      desiredEnabled: false,
-      source: 'ready',
-      configRevision: 1,
-      appliedRevision: 1,
-      settings: { protocol: 'official', appId: 'app-1', scenes: ['private'] },
-      account: null,
-      bindingId: null,
-      phase: 'disabled',
-      credential: { available: false, writable: true, version: 'v1', source: 'none' },
-      installedVersion: '1.0.0',
-      media: { text: 'available', image: 'available', voice: 'available', file: 'available' },
-      cleanup: null,
-      error: null,
-    },
+    world.official,
     {
       protocol: 'onebot-v11',
       sourcePluginId: ONE_BOT,
@@ -386,14 +397,29 @@ function hostState() {
 }
 
 function setupState() {
-  const { progress, host } = world;
+  const { progress, host, official } = world;
   const live = host.phase === 'running';
   return {
     ...progress,
     revision: host.revision + progress.progressRevision,
     managementUrl: world.managementUrls[progress.selection] ?? null,
     installed: true,
+    officialInstalled: true,
     hostPhase: host.phase,
+    officialSource: live
+      ? {
+          hostId: host.hostId,
+          bootId: host.bootId,
+          appId: official.settings.appId,
+          configRevision: official.configRevision,
+          appliedRevision: official.appliedRevision,
+          controlRevision: host.revision,
+          desiredEnabled: official.desiredEnabled,
+          phase: official.phase,
+          credential: official.credential,
+          error: official.error,
+        }
+      : null,
     source: live
       ? {
           hostId: host.hostId,
@@ -471,6 +497,16 @@ const hostApi = {
   setAgentCredential: () => ok({ view: hostView(), error: null }),
 };
 
+function officialTargetError(input) {
+  const { progress, host } = world;
+  if (input.expectedProgressRevision !== progress.progressRevision) return 'conflict';
+  if (progress.selection !== 'official' || progress.deferred) return 'not-ready';
+  if (host.phase !== 'running' || host.hostId !== input.hostId || host.bootId !== input.bootId) {
+    return 'stale-owner';
+  }
+  return null;
+}
+
 /** 与 `QQSetupController` 同语义：进度 CAS、显式启动、账号保存。 */
 const setupApi = {
   getState: () => ok(setupState()),
@@ -532,6 +568,59 @@ const setupApi = {
       settings: { ...host.settings, accountId: input.accountId },
     });
     return saved.ok ? ok(null) : saved;
+  },
+  reviewOfficial(input) {
+    const error = officialTargetError(input);
+    return error ? fail(error) : ok(world.officialReview);
+  },
+  manageOfficial(input) {
+    const error = officialTargetError(input);
+    if (error) return fail(error);
+    const { host, official, officialReview: review } = world;
+    if (
+      'expectedConfigRevision' in input &&
+      input.expectedConfigRevision !== official.configRevision
+    )
+      return fail('conflict');
+    if (
+      'expectedCredentialVersion' in input &&
+      input.expectedCredentialVersion !== official.credential.version
+    )
+      return fail('conflict');
+    switch (input.kind) {
+      case 'save-app-id':
+        official.settings = { ...official.settings, appId: input.appId };
+        official.configRevision += 1;
+        break;
+      case 'set-secret':
+        assert.equal(input.value, 'test-only-app-secret');
+        official.credential = { available: true, writable: true, version: 'v2', source: 'memory' };
+        break;
+      case 'trust':
+      case 'allow':
+        if (
+          input.expectedDigest !== review.digest ||
+          input.expectedPermissionEpoch !== review.permissionEpoch
+        )
+          return fail('conflict');
+        if (input.kind === 'allow' && !review.trusted) return fail('permission-denied');
+        if (input.kind === 'trust') review.trusted = true;
+        else review.preset = 'allow';
+        review.permissionEpoch += 1;
+        break;
+      case 'set-enabled':
+        if (input.expectedControlRevision !== host.revision) return fail('conflict');
+        if (input.enabled && review.preset !== 'allow') return fail('permission-denied');
+        official.desiredEnabled = input.enabled;
+        official.phase = input.enabled ? 'connecting' : 'disabled';
+        official.error = null;
+        break;
+      default:
+        throw new Error(`unknown official operation ${input.kind}`);
+    }
+    host.revision += 1;
+    notify();
+    return ok(null);
   },
 };
 
@@ -640,6 +729,8 @@ async function installStubs(page, label, hasPluginSettings = true) {
         saveAccount: (input) => window.__bridgeCall('setup', 'saveAccount', input),
         saveManagementUrl: (input) => window.__bridgeCall('setup', 'saveManagementUrl', input),
         openManagement: (input) => window.__bridgeCall('setup', 'openManagement', input),
+        reviewOfficial: (input) => window.__bridgeCall('setup', 'reviewOfficial', input),
+        manageOfficial: (input) => window.__bridgeCall('setup', 'manageOfficial', input),
         onChanged: (listener) => {
           qqListeners.add(listener);
           return () => qqListeners.delete(listener);
@@ -1315,6 +1406,77 @@ try {
     await client.selectOption('existing');
     await expect(address).toHaveValue(existingUrl);
     await screenshot(card, 'settings-qq-client.png');
+  });
+
+  await step('气泡保存官方 AppID，设置页完成授权，两处读回同一连接状态', async () => {
+    const label = '官方 QQ 机器人';
+    const initialAppId = '102345678';
+    const correctedAppId = '102345679';
+    const replacementAppId = '102345680';
+    await button(petGuide, '更换客户端').click();
+    await button(petGuide, label).click();
+    await expect(client).toHaveValue('official');
+    await expect(address).toHaveCount(0);
+    await expect(openService).toHaveCount(0);
+    await petGuide.getByLabel('AppID', { exact: true }).fill(initialAppId);
+    await button(petGuide, '保存 AppID').click();
+    await expect(petGuide).toContainText(initialAppId);
+
+    await consolePage.reload();
+    await qqSettingsNav(consolePage).click();
+    await expect(client).toHaveValue('official');
+    await expect(card).toContainText(initialAppId);
+    await button(card, '修改 AppID').click();
+    const appId = card.getByLabel('AppID', { exact: true });
+    await expect(appId).toHaveValue(initialAppId);
+    await appId.clear();
+    await expect(appId).toHaveValue('');
+    await expect(button(card, '保存 AppID')).toBeDisabled();
+    await appId.fill(correctedAppId);
+    await button(card, '保存 AppID').click();
+    await expect(petGuide).toContainText(correctedAppId);
+
+    const secret = card.getByLabel('AppSecret（临时）');
+    await expect(secret).toHaveAttribute('type', 'password');
+    await secret.fill('stale-test-app-secret');
+    await button(petGuide, '修改 AppID').click();
+    await petGuide.getByLabel('AppID', { exact: true }).fill(replacementAppId);
+    await button(petGuide, '保存 AppID').click();
+    await expect(card).toContainText(replacementAppId);
+    await expect(secret).toHaveValue('');
+    assert.equal(world.official.credential.available, false);
+    await secret.fill('test-only-app-secret');
+    await button(card, '保存并继续').click();
+    await button(card, '查看插件权限').click();
+    await button(card, '信任此插件').click();
+    await expect(card).not.toContainText('连接已允许');
+    await button(card, '允许连接').click();
+    await button(card, '启用').click();
+    await expect(card).toContainText('正在连接平台');
+    await expect(card).not.toContainText('平台已连接');
+
+    await pet.reload();
+    await resumeFromMenu();
+    await expect(petGuide).toContainText(replacementAppId);
+    await expect(petGuide).toContainText('正在连接平台');
+    assert.doesNotMatch(JSON.stringify(setupState()), /test-only-app-secret/);
+
+    world.official.phase = 'failed';
+    world.official.error = fail('auth-failed').error;
+    world.host.revision += 1;
+    notify();
+    for (const surface of [petGuide, card]) {
+      await expect(surface).toContainText('认证失败');
+      await expect(button(surface, '修改 AppSecret')).toBeVisible();
+    }
+
+    world.official.phase = 'ready';
+    world.official.error = null;
+    world.host.revision += 1;
+    notify();
+    for (const surface of [petGuide, card]) await expect(surface).toContainText('平台已连接');
+    await client.selectOption('existing');
+    await expect(address).toHaveValue(existingUrl);
   });
 
   await step('旧 QQ 页可手配，外部账号修改使气泡草稿过期', async () => {

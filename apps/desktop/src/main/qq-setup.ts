@@ -1,11 +1,15 @@
 import {
+  QQ_OFFICIAL_PLUGIN_ID,
   QQ_ONEBOT_PLUGIN_ID,
   type DesktopLocalHostBridge,
   type DesktopLocalHostState,
   type QQClientChoice,
   type QQSetupAccount,
+  type QQSetupOfficialCommand,
+  type QQSetupOfficialTarget,
   type QQSetupProgress,
   type QQSetupState,
+  type QQSourceView,
   type Result,
 } from '@pet/contracts';
 import { exactKeys, KernelFault, record, type ConfigStore } from '@pet/host-kernel';
@@ -13,14 +17,17 @@ import { parseWebAddress } from '../web-address.js';
 
 const identity = { pluginId: 'host.qq-setup', instanceId: 'default' };
 const firstInvitationIdentity = { pluginId: 'host.qq-first-invitation', instanceId: 'default' };
-type ManagementUrls = Partial<Record<QQClientChoice, string>>;
+type OneBotChoice = Exclude<QQClientChoice, 'official'>;
+type ManagementUrls = Partial<Record<OneBotChoice, string>>;
 type SavedProgress = QQSetupProgress & { progressRevision: number; managementUrls: ManagementUrls };
 const unwrap = <T>(result: Result<T>): T => {
   if (!result.ok) throw new KernelFault(result.error.code);
   return result.value;
 };
+const isOneBotChoice = (value: unknown): value is OneBotChoice =>
+  value === 'napcat' || value === 'snowluma' || value === 'existing';
 export const isQQSetupSelection = (value: unknown): value is QQClientChoice | null =>
-  value === null || value === 'napcat' || value === 'snowluma' || value === 'existing';
+  value === null || value === 'official' || isOneBotChoice(value);
 
 function managementAddress(input: string): string {
   const url = parseWebAddress(input);
@@ -28,7 +35,7 @@ function managementAddress(input: string): string {
   return url.href;
 }
 
-function currentSource(host: DesktopLocalHostState) {
+function oneBotSource(host: DesktopLocalHostState) {
   if (host.phase !== 'running' || !host.view) return null;
   const row = host.view.sources.find(
     (source) => source.protocol === 'onebot-v11' && source.sourcePluginId === QQ_ONEBOT_PLUGIN_ID,
@@ -37,12 +44,31 @@ function currentSource(host: DesktopLocalHostState) {
   return { row, settings: row.settings, target: host.view.identity };
 }
 
-function isInitialSource({ row, settings }: NonNullable<ReturnType<typeof currentSource>>) {
+function officialSource(host: DesktopLocalHostState) {
+  if (host.phase !== 'running' || !host.view) return null;
+  const row = host.view.sources.find(
+    (source) => source.protocol === 'official' && source.sourcePluginId === QQ_OFFICIAL_PLUGIN_ID,
+  );
+  if (row?.settings.protocol !== 'official') return null;
+  return {
+    row,
+    settings: row.settings,
+    target: host.view.identity,
+    revision: host.view.sourcesRevision,
+  };
+}
+
+function isInitialSource(row: QQSourceView, accountId: string) {
+  return !accountId && !row.desiredEnabled && !row.credential.available && row.configRevision <= 1;
+}
+
+function hasConfiguredSource(
+  oneBot: ReturnType<typeof oneBotSource>,
+  official: ReturnType<typeof officialSource>,
+): boolean {
   return (
-    !settings.accountId &&
-    !row.desiredEnabled &&
-    !row.credential.available &&
-    row.configRevision <= 1
+    (oneBot !== null && !isInitialSource(oneBot.row, oneBot.settings.accountId)) ||
+    (official !== null && !isInitialSource(official.row, official.settings.appId))
   );
 }
 
@@ -61,8 +87,19 @@ export class QQSetupController {
   constructor(
     private readonly options: {
       store: ConfigStore;
-      host: Pick<DesktopLocalHostBridge, 'getState' | 'start' | 'saveSource'>;
+      host: Pick<
+        DesktopLocalHostBridge,
+        | 'getState'
+        | 'start'
+        | 'saveSource'
+        | 'setSourceCredential'
+        | 'setSourceEnabled'
+        | 'reviewSource'
+        | 'confirmSourceTrust'
+        | 'setSourcePreset'
+      >;
       packageInstalled: boolean;
+      officialPackageInstalled: boolean;
       freshProfile(): boolean;
       openExternal(url: string): Promise<void>;
       changed(): void;
@@ -71,7 +108,11 @@ export class QQSetupController {
 
   // Called only after the attach-only probe confirmed there is no running host to read.
   async recordFirstInvitation(signal: AbortSignal): Promise<void> {
-    if (!this.options.packageInstalled || !this.options.freshProfile()) return;
+    if (
+      (!this.options.packageInstalled && !this.options.officialPackageInstalled) ||
+      !this.options.freshProfile()
+    )
+      return;
     const previous = await this.readFirstInvitation();
     signal.throwIfAborted();
     if (previous || !this.options.freshProfile()) return;
@@ -93,8 +134,7 @@ export class QQSetupController {
   }
 
   async observeLocalHost(host: DesktopLocalHostState): Promise<void> {
-    const live = currentSource(host);
-    if (!live || isInitialSource(live)) return;
+    if (!hasConfiguredSource(oneBotSource(host), officialSource(host))) return;
     this.#firstInvitationRetired = true;
     this.#retiringFirstInvitation ??= (async () => {
       const previous = await this.readFirstInvitation();
@@ -149,7 +189,7 @@ export class QQSetupController {
       const urls = record(stored.data['managementUrls'] ?? null);
       if (!urls) throw new KernelFault('invalid-input');
       for (const [client, url] of Object.entries(urls)) {
-        if (!isQQSetupSelection(client) || typeof url !== 'string')
+        if (!isOneBotChoice(client) || typeof url !== 'string')
           throw new KernelFault('invalid-input');
         managementUrls[client] = managementAddress(url);
       }
@@ -166,38 +206,67 @@ export class QQSetupController {
     // Keep the progress revision paired with the host read started for this snapshot.
     const progress = this.#current;
     const host = unwrap(await this.options.host.getState());
-    const live = currentSource(host);
-    const installed = host.phase === 'running' ? live !== null : this.options.packageInstalled;
-    return { progress, host, live, installed };
+    const live = oneBotSource(host);
+    const official = officialSource(host);
+    const officialInstalled =
+      host.phase === 'running' ? official !== null : this.options.officialPackageInstalled;
+    const oneBotInstalled =
+      host.phase === 'running' ? live !== null : this.options.packageInstalled;
+    return {
+      progress,
+      host,
+      live,
+      official,
+      officialInstalled,
+      installed: officialInstalled || oneBotInstalled,
+    };
   }
 
   async invitationState() {
-    const { progress, host, live, installed } = await this.snapshot();
+    const { progress, host, live, official, installed } = await this.snapshot();
     // A saved first-run fact covers the interval before an authoritative source view arrives.
-    const accountConfigured = live
-      ? Boolean(live.settings.accountId)
-      : (await this.unconfirmedFirstInvitation(host, progress))
-        ? false
-        : null;
+    const accountConfigured =
+      live || official
+        ? Boolean(live?.settings.accountId || official?.settings.appId)
+        : (await this.unconfirmedFirstInvitation(host, progress))
+          ? false
+          : null;
     return { installed, deferred: progress.deferred, accountConfigured };
   }
 
   async getState(): Promise<QQSetupState> {
-    const { progress, host, live, installed } = await this.snapshot();
+    const { progress, host, live, official, installed, officialInstalled } = await this.snapshot();
     const autoPrompt =
       installed &&
       progress.selection === null &&
       !progress.deferred &&
-      (live ? isInitialSource(live) : await this.unconfirmedFirstInvitation(host, progress));
+      (live || official
+        ? !hasConfiguredSource(live, official)
+        : await this.unconfirmedFirstInvitation(host, progress));
     return {
       selection: progress.selection,
       deferred: progress.deferred,
       progressRevision: progress.progressRevision,
-      managementUrl: (progress.selection && progress.managementUrls[progress.selection]) ?? null,
+      managementUrl: isOneBotChoice(progress.selection)
+        ? (progress.managementUrls[progress.selection] ?? null)
+        : null,
       revision: host.revision + progress.progressRevision,
       installed,
+      officialInstalled,
       autoPrompt,
       hostPhase: host.phase,
+      officialSource: official && {
+        hostId: official.target.hostId,
+        bootId: official.target.bootId,
+        appId: official.settings.appId,
+        configRevision: official.row.configRevision,
+        controlRevision: official.revision,
+        appliedRevision: official.row.appliedRevision,
+        desiredEnabled: official.row.desiredEnabled,
+        credential: official.row.credential,
+        phase: official.row.phase,
+        error: official.row.error,
+      },
       source: live && {
         hostId: live.target.hostId,
         bootId: live.target.bootId,
@@ -215,17 +284,17 @@ export class QQSetupController {
   }
 
   // A selection change in the other window cannot overtake an account save or explicit start.
-  private async change(
+  private async change<T>(
     expectedRevision: number,
-    action: (progress: SavedProgress, live: ReturnType<typeof currentSource>) => Promise<void>,
-  ): Promise<void> {
+    action: (state: Awaited<ReturnType<QQSetupController['snapshot']>>) => Promise<T>,
+  ): Promise<T> {
     if (this.#writing) throw new KernelFault('conflict');
     this.#writing = true;
     try {
-      const { progress, installed, live } = await this.snapshot();
-      if (progress.progressRevision !== expectedRevision) throw new KernelFault('conflict');
-      if (!installed) throw new KernelFault('not-ready');
-      await action(progress, live);
+      const state = await this.snapshot();
+      if (state.progress.progressRevision !== expectedRevision) throw new KernelFault('conflict');
+      if (!state.installed) throw new KernelFault('not-ready');
+      return await action(state);
     } finally {
       this.#writing = false;
     }
@@ -251,16 +320,16 @@ export class QQSetupController {
     deferred,
     expectedRevision,
   }: QQSetupProgress & { expectedRevision: number }) {
-    return this.change(expectedRevision, async (previous) => {
+    return this.change(expectedRevision, async ({ progress: previous }) => {
       if (selection === previous.selection && deferred === previous.deferred) return;
       await this.persist({ ...previous, selection, deferred });
     });
   }
 
   saveManagementUrl(input: { expectedRevision: number; url: string | null }) {
-    return this.change(input.expectedRevision, async (progress) => {
+    return this.change(input.expectedRevision, async ({ progress }) => {
       const { selection } = progress;
-      if (!selection) throw new KernelFault('not-ready');
+      if (!isOneBotChoice(selection)) throw new KernelFault('not-ready');
       const url = input.url === null ? null : managementAddress(input.url);
       if ((progress.managementUrls[selection] ?? null) === url) return;
       const managementUrls = { ...progress.managementUrls };
@@ -271,24 +340,32 @@ export class QQSetupController {
   }
 
   openManagement(input: { expectedRevision: number }) {
-    return this.change(input.expectedRevision, async ({ selection, managementUrls }) => {
-      const url = selection && managementUrls[selection];
-      if (!url) throw new KernelFault('not-ready');
-      await this.options.openExternal(url);
-    });
+    return this.change(
+      input.expectedRevision,
+      async ({ progress: { selection, managementUrls } }) => {
+        const url = isOneBotChoice(selection) && managementUrls[selection];
+        if (!url) throw new KernelFault('not-ready');
+        await this.options.openExternal(url);
+      },
+    );
   }
 
   prepare(input: { expectedRevision: number }) {
-    return this.change(input.expectedRevision, async (progress) => {
+    return this.change(input.expectedRevision, async ({ progress, officialInstalled }) => {
       if (!progress.selection || progress.deferred) throw new KernelFault('not-ready');
+      if (progress.selection === 'official' && !officialInstalled)
+        throw new KernelFault('not-ready');
       const started = unwrap(await this.options.host.start());
-      if (!currentSource(started)) throw new KernelFault(started.error?.code ?? 'not-ready');
+      const live =
+        progress.selection === 'official' ? officialSource(started) : oneBotSource(started);
+      if (!live) throw new KernelFault(started.error?.code ?? 'not-ready');
     });
   }
 
   saveAccount(input: QQSetupAccount) {
-    return this.change(input.expectedProgressRevision, async (progress, live) => {
-      if (!progress.selection || progress.deferred) throw new KernelFault('not-ready');
+    return this.change(input.expectedProgressRevision, async ({ progress, live }) => {
+      if (!isOneBotChoice(progress.selection) || progress.deferred)
+        throw new KernelFault('not-ready');
       if (!live || live.target.hostId !== input.hostId || live.target.bootId !== input.bootId)
         throw new KernelFault('stale-owner');
       if (live.row.configRevision !== input.expectedConfigRevision)
@@ -303,6 +380,99 @@ export class QQSetupController {
         }),
       );
       if (saved.error) throw new KernelFault(saved.error.code);
+    });
+  }
+
+  private changeOfficial<T>(
+    input: QQSetupOfficialTarget,
+    action: (source: NonNullable<ReturnType<typeof officialSource>>) => Promise<T>,
+  ): Promise<T> {
+    return this.change(input.expectedProgressRevision, async ({ progress, official }) => {
+      if (progress.selection !== 'official' || progress.deferred)
+        throw new KernelFault('not-ready');
+      if (
+        !official ||
+        official.target.hostId !== input.hostId ||
+        official.target.bootId !== input.bootId
+      )
+        throw new KernelFault('stale-owner');
+      return action(official);
+    });
+  }
+
+  reviewOfficial(input: QQSetupOfficialTarget) {
+    return this.changeOfficial(input, async () =>
+      unwrap(
+        await this.options.host.reviewSource({
+          hostId: input.hostId,
+          bootId: input.bootId,
+          protocol: 'official',
+        }),
+      ),
+    );
+  }
+
+  manageOfficial(input: QQSetupOfficialCommand) {
+    return this.changeOfficial(input, async ({ settings, row }) => {
+      const host = this.options.host;
+      const target = { hostId: input.hostId, bootId: input.bootId, protocol: 'official' as const };
+      const check = async (pending: ReturnType<DesktopLocalHostBridge['saveSource']>) => {
+        const saved = unwrap(await pending);
+        if (saved.error) throw new KernelFault(saved.error.code);
+      };
+      switch (input.kind) {
+        case 'save-app-id':
+          return check(
+            host.saveSource({
+              ...target,
+              expectedRevision: input.expectedConfigRevision,
+              settings: { ...settings, appId: input.appId },
+            }),
+          );
+        case 'set-secret':
+          if (!settings.appId) throw new KernelFault('not-ready');
+          return check(
+            host.setSourceCredential({
+              ...target,
+              expectedRevision: input.expectedConfigRevision,
+              expectedCredentialVersion: input.expectedCredentialVersion,
+              value: input.value,
+            }),
+          );
+        case 'set-enabled':
+          if (input.enabled && (!settings.appId || !row.credential.available))
+            throw new KernelFault('not-ready');
+          return check(
+            host.setSourceEnabled({
+              ...target,
+              enabled: input.enabled,
+              expectedControlRevision: input.expectedControlRevision,
+              expectedConfigRevision: input.expectedConfigRevision,
+              expectedCredentialVersion: input.expectedCredentialVersion,
+            }),
+          );
+        case 'trust':
+          return check(
+            host.confirmSourceTrust({
+              ...target,
+              expectedDigest: input.expectedDigest,
+              expectedPermissionEpoch: input.expectedPermissionEpoch,
+              trusted: true,
+            }),
+          );
+        case 'allow': {
+          const review = unwrap(await host.reviewSource(target));
+          if (!review.trusted) throw new KernelFault('permission-denied');
+          return check(
+            host.setSourcePreset({
+              ...target,
+              expectedDigest: input.expectedDigest,
+              expectedPermissionEpoch: input.expectedPermissionEpoch,
+              preset: 'allow',
+            }),
+          );
+        }
+      }
     });
   }
 }
