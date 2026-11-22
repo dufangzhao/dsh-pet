@@ -68,12 +68,9 @@ await bundle({
 });
 // A packaged Electron executable boots resources/app even when passed a role directory.
 // Dispatch only the fixed native role; no module path is accepted from caller input.
-// Set --no-sandbox BEFORE importing anything to work around Electron 45 + Windows 10/11 sandbox crash.
 await fs.writeFile(
   path.join(root, 'dist/main/index.mjs'),
-  "import { app } from 'electron';\n" +
-    "if (process.platform === 'win32') app.commandLine.appendSwitch('no-sandbox');\n" +
-    "if (process.argv.some((value) => value.startsWith('--local-host-profile='))) {\n" +
+  "if (process.argv.some((value) => value.startsWith('--local-host-profile='))) {\n" +
     "  await import('../local-host-app/main.mjs');\n" +
     "} else {\n" +
     "  await import('./desktop.mjs');\n" +
