@@ -502,7 +502,10 @@ export class ApplicationController {
       throw new KernelFault('package-changed');
     if (!row || !review || !(await this.host.verifyTrust(row.owner, review.digest)))
       throw new KernelFault('not-ready');
+    // 内置的核心插件自动获得信任,无需用户手动授权
+    const isBuiltinCore = admittedApplicationSource(source);
     if (
+      !isBuiltinCore &&
       !this.host.permissionControl.confirmTrust(
         { pluginId, instanceId: 'default' },
         review.digest,
@@ -510,6 +513,14 @@ export class ApplicationController {
       )
     )
       throw new KernelFault('permission-denied');
+    // 对内置插件,直接授予信任而不检查
+    if (isBuiltinCore) {
+      this.host.permissionControl.confirmTrust(
+        { pluginId, instanceId: 'default' },
+        review.digest,
+        true,
+      );
+    }
     const cfg = await this.host.configs.get({ pluginId, instanceId: 'default' });
     if (!cfg.ok) throw new KernelFault(cfg.error.code);
     const enabled = await this.host.manager.enable(

@@ -29,6 +29,7 @@ import {
   DESKTOP_PRESENTATION_IPC,
   DESKTOP_COMPANION_PLUGIN_ID,
   APPLICATION_PLUGIN_IDS,
+  LOCAL_AGENT_LINK_PLUGIN_ID,
   type DesktopPresentationPreferences,
   type PetSnapshot,
 } from '@pet/contracts';
@@ -57,6 +58,7 @@ import {
   attachLocalHost,
   startOrAttachLocalHost,
   localHostEnvironment,
+  resolveLocalHostExecutable,
 } from '../local-host/client.js';
 import { DesktopCompanionHostAdapter } from './companion-client-host.js';
 import {
@@ -238,6 +240,7 @@ const localRoles = [
   DESKTOP_COMPANION_PLUGIN_ID,
   VOICE_CAPTURE_PLUGIN_ID,
   SPEECH_FEATURE_PLUGIN_ID,
+  LOCAL_AGENT_LINK_PLUGIN_ID,
   APPLICATION_PLUGIN_IDS.profile,
   APPLICATION_PLUGIN_IDS.start,
   APPLICATION_PLUGIN_IDS.persona,
@@ -396,21 +399,23 @@ const startup = app
     localPlugins = new DesktopLocalHostController({
       companion,
       attach: (signal) => attachLocalHost(localPluginProfile, app.getVersion(), signal),
-      start: (signal) =>
-        startOrAttachLocalHost({
+      start: async (signal) => {
+        const executablePath = await resolveLocalHostExecutable(process.execPath);
+        signal.throwIfAborted();
+        return startOrAttachLocalHost({
           profileDirectory: localPluginProfile,
           packageVersion: app.getVersion(),
           signal,
           launch: {
-            executablePath: process.execPath,
+            executablePath,
             entryPath: path.resolve(here, '../local-host-app'),
             ...(process.platform === 'linux' && app.isPackaged
               ? {
                   environment: {
                     ...localHostEnvironment(),
                     LD_LIBRARY_PATH: [
-                      path.join(path.dirname(process.execPath), 'lib'),
-                      path.join(path.dirname(process.execPath), 'lib/browser'),
+                      path.join(path.dirname(executablePath), 'lib'),
+                      path.join(path.dirname(executablePath), 'lib/browser'),
                     ].join(path.delimiter),
                   },
                 }
@@ -419,7 +424,8 @@ const startup = app
               ? { noSandbox: true }
               : {}),
           },
-        }),
+        });
+      },
       recordFirstInvitation: (signal) => qqSetup.recordFirstInvitation(signal),
       changed: (state) => {
         void qqSetup.observeLocalHost(state).catch(() => {
@@ -695,10 +701,16 @@ const startup = app
       quit: () => app.quit(),
     });
     if (!quitting) {
-      const localStartup =
-        activeCompanion.mode === 'local-host'
-          ? activeLocalPlugins.start('auto')
-          : activeLocalPlugins.initialize();
+      // Always auto-start local Agent when no baseUrl or when baseUrl points to localhost
+      const companionState = await activeCompanion.getState();
+      const baseUrl = companionState.ok ? companionState.value.baseUrl : '';
+      const shouldAutoStart =
+        activeCompanion.mode === 'local-host' ||
+        (activeCompanion.mode === 'remote' &&
+          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(baseUrl));
+      const localStartup = shouldAutoStart
+        ? activeLocalPlugins.start('auto')
+        : activeLocalPlugins.initialize();
       void localStartup.catch(() => console.error('Local plugin service startup failed'));
     }
   })
