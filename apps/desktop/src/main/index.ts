@@ -399,13 +399,14 @@ const startup = app
     localPlugins = new DesktopLocalHostController({
       companion,
       attach: (signal) => attachLocalHost(localPluginProfile, app.getVersion(), signal),
-      start: async (signal) => {
+      start: async (signal, beforeStart) => {
         const executablePath = await resolveLocalHostExecutable(process.execPath);
         signal.throwIfAborted();
         return startOrAttachLocalHost({
           profileDirectory: localPluginProfile,
           packageVersion: app.getVersion(),
           signal,
+          ...(beforeStart ? { beforeStart } : {}),
           launch: {
             executablePath,
             entryPath: path.resolve(here, '../local-host-app'),
@@ -433,6 +434,55 @@ const startup = app
         });
         broadcast(DESKTOP_LOCAL_HOST_IPC.changed);
         qqSetupChanged();
+
+        // 自动连接到本地 Agent
+        if (state.phase === 'running') {
+          void (async () => {
+            try {
+              // 读取 rendezvous 信息获取连接地址和令牌
+              const { managementDirectory, readRendezvous } = await import('@pet/local-host');
+              const directory = await managementDirectory(localPluginProfile);
+              const rendezvous = await readRendezvous(directory);
+              
+              if (!rendezvous) {
+                console.error('Local host is running but rendezvous not found');
+                return;
+              }
+
+              const baseUrl = `http://${rendezvous.endpoint.host}:${rendezvous.endpoint.port}`;
+              const token = rendezvous.managementCapability;
+
+              // 获取当前 Companion 状态
+              const companionState = await companion.getState();
+              if (!companionState.ok) {
+                console.error('Failed to get companion state');
+                return;
+              }
+
+              // 只在未连接或连接到不同地址时才连接
+              const current = companionState.value;
+              if (
+                current.phase === 'offline' ||
+                (current.mode === 'local-host' && current.baseUrl !== baseUrl)
+              ) {
+                console.log(`Auto-connecting to local Agent at ${baseUrl}`);
+                const result = await companion.connect({
+                  baseUrl,
+                  token,
+                  expectedRevision: current.configRevision,
+                });
+                
+                if (result.outcome === 'accepted') {
+                  console.log('Auto-connected to local Agent successfully');
+                } else {
+                  console.error('Failed to auto-connect to local Agent:', result.outcome);
+                }
+              }
+            } catch (error) {
+              console.error('Auto-connect to local Agent failed:', error);
+            }
+          })();
+        }
       },
     });
     const activeLocalPlugins = localPlugins;
