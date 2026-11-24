@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
+import { once } from 'node:events';
 import { afterEach, expect, it } from 'vitest';
 import { LOCAL_HOST_PROTOCOL_VERSION } from '@pet/contracts';
-import { startLocalManagement, attachLocalManagement } from './management.js';
+import {
+  startLocalManagement,
+  attachLocalManagement,
+  LocalManagementConnectionRefused,
+} from './management.js';
 import { newManagementCapability, type LocalHostRendezvous } from './rendezvous.js';
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -38,6 +43,28 @@ async function fixture(
   };
   return { record, stopped: () => stopped };
 }
+it('classifies only a refused initial TCP connect as a stale dead endpoint', async () => {
+  const server = net.createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+  await new Promise<void>((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+  const record: LocalHostRendezvous = {
+    protocolVersion: LOCAL_HOST_PROTOCOL_VERSION,
+    packageVersion: '0.1.0',
+    hostId: randomUUID(),
+    bootId: randomUUID(),
+    format: 1,
+    endpoint: { host: '127.0.0.1', port: address.port },
+    managementCapability: newManagementCapability(),
+  };
+  await expect(attachLocalManagement(record)).rejects.toBeInstanceOf(
+    LocalManagementConnectionRefused,
+  );
+});
 it('mutually proves the captured boot, detaches clients without stopping the daemon and never projects its cap', async () => {
   let closes = 0;
   const f = await fixture(async () => {

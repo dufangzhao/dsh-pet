@@ -1,5 +1,5 @@
 /**
- * 本地插件服务状态订阅。
+ * 本地 Agent 服务状态订阅。
  * 
  * 读取 petLocalHost 桥的状态,监听变化,提供start()方法。
  */
@@ -7,16 +7,16 @@ import { useEffect, useState } from 'react';
 import type { DesktopLocalHostBridge, DesktopLocalHostState } from '@pet/contracts';
 
 export interface PetLocalHostView {
-  /** 桥存在时为 true;false 就是这台机器没有本地插件服务。 */
+  /** 桥存在时为 true;false 就是这台机器没有本地 Agent 服务。 */
   available: boolean;
   /** 最近一次成功读取的状态;读取失败时保留上一份。 */
   state: DesktopLocalHostState | null;
   loading: boolean;
   /** 读取失败的一句话。 */
   readError: string | null;
-  /** 启动本地插件服务。 */
+  /** 启动本地 Agent 服务。 */
   start(): Promise<void>;
-  /** 停止本地插件服务。 */
+  /** 停止本地 Agent 服务。 */
   stop(): Promise<void>;
   /** 手动刷新状态。 */
   refresh(): void;

@@ -528,6 +528,12 @@ export async function startLocalManagement(options: {
     },
   };
 }
+export class LocalManagementConnectionRefused extends KernelFault {
+  constructor() {
+    super('not-ready');
+    this.name = 'LocalManagementConnectionRefused';
+  }
+}
 export interface LocalManagementClient {
   readonly identity: LocalHostRuntimeIdentity;
   readonly signal: AbortSignal;
@@ -560,6 +566,14 @@ export async function attachLocalManagement(
   if (!isLocalHostRendezvous(input)) throw new KernelFault('invalid-input');
   const captured = Object.freeze({ ...input, endpoint: Object.freeze({ ...input.endpoint }) });
   const socket = createConnection(captured.endpoint);
+  let connected = false;
+  let connectionRefused = false;
+  socket.once('connect', () => {
+    connected = true;
+  });
+  socket.on('error', (error: NodeJS.ErrnoException) => {
+    if (!connected && error.code === 'ECONNREFUSED') connectionRefused = true;
+  });
   const transport = new ManagementTransport(socket);
   const abort = () => socket.destroy();
   signal?.addEventListener('abort', abort, { once: true });
@@ -791,6 +805,7 @@ export async function attachLocalManagement(
     transport.close();
     await transport.settled;
     signal?.throwIfAborted();
+    if (connectionRefused) throw new LocalManagementConnectionRefused();
     throw error;
   } finally {
     signal?.removeEventListener('abort', abort);

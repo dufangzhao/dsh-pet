@@ -50,7 +50,7 @@ export class DesktopLocalHostController implements DesktopLocalHostBridge {
   constructor(
     private readonly options: {
       attach(signal: AbortSignal): Promise<LocalManagementClient>;
-      start(signal: AbortSignal): Promise<LocalManagementClient>;
+      start(signal: AbortSignal, beforeStart?: () => Promise<void>): Promise<LocalManagementClient>;
       recordFirstInvitation?(signal: AbortSignal): Promise<void>;
       readonly companion: Pick<DesktopCompanionController, 'handoffCurrentAgent'>;
       changed(state: DesktopLocalHostState): void;
@@ -128,7 +128,7 @@ export class DesktopLocalHostController implements DesktopLocalHostBridge {
       );
     };
     signal.addEventListener('abort', onAbort, { once: true });
-    // Preflight keeps the prior stopped projection until the first invitation is recorded.
+    // Keep the prior stopped projection until discovery confirms a start is needed.
     const work = (async () => {
       let session: Session | undefined;
       let client: LocalManagementClient | undefined;
@@ -201,16 +201,22 @@ export class DesktopLocalHostController implements DesktopLocalHostBridge {
   async #connectLocal(attempt: OpeningAttempt): Promise<LocalManagementClient | undefined> {
     const { signal } = attempt.controller;
     signal.throwIfAborted();
-    if (attempt.intent !== 'manual') {
+    if (attempt.intent === 'attach') {
       try {
         return await this.options.attach(signal);
       } catch (error) {
         signal.throwIfAborted();
-        if (problem(error).code !== 'not-ready') throw error;
+        if (problem(error).code === 'not-ready') return;
+        throw error;
       }
-      if (attempt.intent === 'attach') return;
-      await this.options.recordFirstInvitation?.(signal);
-      signal.throwIfAborted();
+    }
+    if (attempt.intent === 'auto') {
+      return this.options.start(signal, async () => {
+        signal.throwIfAborted();
+        if (attempt.intent === 'auto') await this.options.recordFirstInvitation?.(signal);
+        signal.throwIfAborted();
+        this.#publish({ phase: 'starting', view: null, error: null });
+      });
     }
     this.#publish({ phase: 'starting', view: null, error: null });
     signal.throwIfAborted();

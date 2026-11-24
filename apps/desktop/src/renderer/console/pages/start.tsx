@@ -83,7 +83,7 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
   const busy = submitting || state?.phase === 'connecting' || state?.phase === 'retiring';
   const eligible = companion.available && state?.source === 'ready';
   const canSubmit = state !== null && canConnect(state) && !busy;
-  
+
   // 决定当前应该显示的模式: 用户选择 > state.mode > 兼容逻辑(有baseUrl则远端)
   // 当source不是ready时,强制远端模式(保持原有行为)
   const effectiveMode: 'local' | 'remote' =
@@ -98,7 +98,7 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
             : state?.baseUrl !== ''
               ? 'remote'
               : 'local';
-  
+
   const showForm = active && asking && eligible && effectiveMode === 'remote';
   const authFailed = state?.error?.code === 'auth-failed';
   const reconnect = state !== null && eligible && canReconnect(state) && !authFailed;
@@ -199,13 +199,26 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
         <div className="rows" data-testid="start-local-mode">
           <div className="row">
             <span className="row__text">
-              <span className="row__label">本地插件服务</span>
+              <span className="row__label">Agent 状态</span>
             </span>
             <span className="row__value">
               {localHost.state.phase === 'starting' ? (
-                <Status tone="warn">正在启动</Status>
-              ) : localHost.state.phase === 'running' ? (
-                <Status tone="ok">已连接</Status>
+                <Status tone="warn">正在启动 Agent 服务...</Status>
+              ) : localHost.state.phase === 'running' && state !== null ? (
+                (() => {
+                  const connection = connectionView(state);
+                  // 启动成功后,根据连接状态显示
+                  if (connection.label === '未连接') {
+                    return <Status tone="warn">启动成功,正在连接...</Status>;
+                  } else if (connection.label === '正在连接') {
+                    return <Status tone="warn">正在连接...</Status>;
+                  } else if (connection.label === '已连接') {
+                    return <Status tone="ok">已连接</Status>;
+                  } else if (connection.label === '连接已断开') {
+                    return <Status tone="danger">连接已断开</Status>;
+                  }
+                  return <Status tone={toneOf(connection.tone)}>{connection.label}</Status>;
+                })()
               ) : localHost.state.phase === 'failed' ? (
                 <Status tone="danger">启动失败</Status>
               ) : (
@@ -246,7 +259,7 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
                 </Button>
               </div>
             </>
-          ) : localHost.state.phase !== 'running' ? (
+          ) : (
             <div className="card__foot">
               <Button
                 variant="secondary"
@@ -259,7 +272,7 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
                 切换到远端 Agent
               </Button>
             </div>
-          ) : null}
+          )}
         </div>
       ) : null}
 

@@ -6,11 +6,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { KernelFault } from '@pet/host-kernel';
 import {
   attachLocalManagement,
+  LocalManagementConnectionRefused,
   type LocalManagementClient,
 } from '../../../../packages/local-host/src/management.js';
 import {
   openPrivateDirectory,
-  readRendezvous,
+  readRendezvousSnapshot,
+  type LocalHostRendezvousSnapshot,
 } from '../../../../packages/local-host/src/rendezvous.js';
 
 // Windows verifies native ACLs while opening and publishing the new profile.
@@ -23,17 +25,52 @@ async function managementDirectory(profileDirectory: string, signal?: AbortSigna
   return openPrivateDirectory(path.join(profileDirectory, 'management'));
 }
 
+type RendezvousFileIdentity = LocalHostRendezvousSnapshot['file'];
+interface LocalHostDiscovery {
+  readonly client: LocalManagementClient | null;
+  readonly refused: LocalHostRendezvousSnapshot | null;
+}
+function sameRendezvousFile(a: RendezvousFileIdentity, b: RendezvousFileIdentity): boolean {
+  return (
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.size === b.size &&
+    a.mtimeMs === b.mtimeMs &&
+    a.ctimeMs === b.ctimeMs
+  );
+}
+async function currentRendezvousFile(file: string): Promise<RendezvousFileIdentity | null> {
+  try {
+    const info = await lstat(file);
+    return {
+      dev: info.dev,
+      ino: info.ino,
+      size: info.size,
+      mtimeMs: info.mtimeMs,
+      ctimeMs: info.ctimeMs,
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
 async function discoverLocalHost(
   directory: Awaited<ReturnType<typeof managementDirectory>>,
   packageVersion: string,
   signal?: AbortSignal,
-): Promise<LocalManagementClient | null> {
+): Promise<LocalHostDiscovery> {
   signal?.throwIfAborted();
-  const captured = await readRendezvous(directory);
+  const snapshot = await readRendezvousSnapshot(directory);
   signal?.throwIfAborted();
-  if (!captured) return null;
-  if (captured.packageVersion !== packageVersion) throw new KernelFault('conflict');
-  return attachLocalManagement(captured, signal);
+  if (!snapshot) return { client: null, refused: null };
+  if (snapshot.value.packageVersion !== packageVersion) throw new KernelFault('conflict');
+  try {
+    return { client: await attachLocalManagement(snapshot.value, signal), refused: null };
+  } catch (error) {
+    if (error instanceof LocalManagementConnectionRefused)
+      return { client: null, refused: snapshot };
+    throw error;
+  }
 }
 
 export async function attachLocalHost(
@@ -48,7 +85,7 @@ export async function attachLocalHost(
     throw error;
   });
   const directory = await managementDirectory(profileDirectory, signal);
-  const client = await discoverLocalHost(directory, packageVersion, signal);
+  const { client } = await discoverLocalHost(directory, packageVersion, signal);
   if (!client) throw new KernelFault('not-ready');
   return client;
 }
@@ -107,13 +144,15 @@ export async function startOrAttachLocalHost(options: {
   readonly packageVersion: string;
   readonly launch: LocalHostLaunch;
   readonly signal?: AbortSignal;
+  readonly beforeStart?: () => Promise<void>;
 }): Promise<LocalManagementClient> {
   const signal = options.signal ?? AbortSignal.timeout(LOCAL_HOST_START_TIMEOUT_MS);
   try {
     const directory = await managementDirectory(options.profileDirectory, signal);
-    const attached = await discoverLocalHost(directory, options.packageVersion, signal);
-    // Failed authentication of an existing record propagates before we consider a spawn.
-    if (attached) return attached;
+    const initial = await discoverLocalHost(directory, options.packageVersion, signal);
+    if (initial.client) return initial.client;
+    // Only a confirmed refusal at the old record's endpoint permits replacing it.
+    let refused = initial.refused;
     for (const name of [options.launch.executablePath, options.launch.entryPath]) {
       if (!path.isAbsolute(name) || (await realpath(name)) !== name)
         throw new KernelFault('permission-denied');
@@ -121,6 +160,8 @@ export async function startOrAttachLocalHost(options: {
       await access(name);
       signal.throwIfAborted();
     }
+    await options.beforeStart?.();
+    signal.throwIfAborted();
     let child = children.get(directory.path);
     if (!child) {
       const launched = spawn(
@@ -146,9 +187,18 @@ export async function startOrAttachLocalHost(options: {
       launched.unref();
       child = launched;
     }
+    const rendezvousPath = path.join(directory.path, 'rendezvous.json');
     for (;;) {
-      const ready = await discoverLocalHost(directory, options.packageVersion, signal);
-      if (ready) return ready;
+      signal.throwIfAborted();
+      const current =
+        process.platform === 'win32' ? await currentRendezvousFile(rendezvousPath) : null;
+      if (process.platform === 'win32' && !current) refused = null;
+      const sameRefusedRecord = !!current && !!refused && sameRendezvousFile(current, refused.file);
+      if (process.platform !== 'win32' || (current && !sameRefusedRecord)) {
+        const next = await discoverLocalHost(directory, options.packageVersion, signal);
+        if (next.client) return next.client;
+        refused = next.refused;
+      }
       if (children.get(directory.path) !== child) throw new KernelFault('unavailable');
       await delay(25, undefined, { signal });
     }

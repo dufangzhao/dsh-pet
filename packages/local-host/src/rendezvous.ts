@@ -206,6 +206,18 @@ async function read(
     await file.close();
   }
 }
+export interface LocalHostRendezvousSnapshot {
+  readonly value: LocalHostRendezvous;
+  readonly file: Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs' | 'ctimeMs'>;
+}
+export async function readRendezvousSnapshot(
+  directory: PrivateDirectory,
+): Promise<LocalHostRendezvousSnapshot | null> {
+  const captured = await read(directory);
+  if (!captured) return null;
+  const { dev, ino, size, mtimeMs, ctimeMs } = captured.identity;
+  return { value: captured.value, file: { dev, ino, size, mtimeMs, ctimeMs } };
+}
 export async function readRendezvous(
   directory: PrivateDirectory,
 ): Promise<LocalHostRendezvous | null> {

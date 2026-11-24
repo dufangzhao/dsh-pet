@@ -176,19 +176,33 @@ it('broadcasts an automatic startup timeout and allows a manual retry before the
   const late = deferred<Result<LocalHostConsoleView>>();
   const read = vi.spyOn(initial.client, 'view').mockReturnValueOnce(late.promise);
   const changed = vi.fn();
+  const attach = vi.fn(async () => {
+    throw new KernelFault('not-ready');
+  });
+  const start = vi
+    .fn<
+      (signal: AbortSignal, beforeStart?: () => Promise<void>) => Promise<LocalManagementClient>
+    >()
+    .mockImplementationOnce(async (_signal, beforeStart) => {
+      await beforeStart?.();
+      return initial.client;
+    })
+    .mockResolvedValueOnce(retry.client);
+  const recordFirstInvitation = vi.fn(async () => {});
   const controller = new DesktopLocalHostController({
-    attach: async () => {
-      throw new KernelFault('not-ready');
-    },
-    start: vi.fn().mockResolvedValueOnce(initial.client).mockResolvedValueOnce(retry.client),
+    attach,
+    start,
+    recordFirstInvitation,
     companion,
     changed,
   });
   try {
     const opening = controller.start('auto');
     await vi.advanceTimersByTimeAsync(0);
+    expect(attach).not.toHaveBeenCalled();
+    expect(recordFirstInvitation).toHaveBeenCalledOnce();
+    expect(changed).toHaveBeenCalledWith(expect.objectContaining({ phase: 'starting' }));
     expect(read).toHaveBeenCalledWith(target, expect.any(AbortSignal));
-    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'starting' }));
     await vi.advanceTimersByTimeAsync(LOCAL_HOST_START_TIMEOUT_MS);
     expect(await opening).toMatchObject({ ok: false, error: { code: 'timeout' } });
     expect(changed.mock.lastCall?.[0]).toMatchObject({

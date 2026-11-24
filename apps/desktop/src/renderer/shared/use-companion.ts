@@ -281,14 +281,14 @@ export function useCompanion(): CompanionView {
 
   const start = useCallback(async (): Promise<CompanionResult> => {
     const bridge = readLocalHostBridge();
-    if (bridge === null) return { outcome: 'failed', error: '当前无法管理本地插件服务。' };
+    if (bridge === null) return { outcome: 'failed', error: '当前无法管理本地 Agent 服务。' };
     try {
       const reply = await bridge.start();
       if (reply.ok && reply.value.phase === 'running') return OK;
       const error = reply.ok ? reply.value.error : reply.error;
-      return { outcome: 'failed', error: errorText(error) ?? '本地插件服务未能启动。' };
+      return { outcome: 'failed', error: errorText(error) ?? '本地 Agent 服务未能启动。' };
     } catch {
-      return { outcome: 'uncertain', error: '无法确认本地插件服务的启动结果。' };
+      return { outcome: 'uncertain', error: '无法确认本地 Agent 服务的启动结果。' };
     }
   }, []);
 
