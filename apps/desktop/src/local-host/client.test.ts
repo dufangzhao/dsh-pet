@@ -23,6 +23,7 @@ it.skipIf(process.platform !== 'win32')(
 it('preserves only explicit OS-native paths display locale and per-user directories', () => {
   const source = {
     SystemRoot: 'C:\\Windows',
+    SystemDrive: 'C:',
     PATH: '/fixed/os/bin',
     HOME: '/private/home',
     USERPROFILE: 'C:\\Users\\fixture',

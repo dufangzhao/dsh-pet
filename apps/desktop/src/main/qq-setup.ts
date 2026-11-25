@@ -106,7 +106,7 @@ export class QQSetupController {
     },
   ) {}
 
-  // Called only after the attach-only probe confirmed there is no running host to read.
+  // Called only after discovery confirms there is no attachable host to read.
   async recordFirstInvitation(signal: AbortSignal): Promise<void> {
     if (
       (!this.options.packageInstalled && !this.options.officialPackageInstalled) ||

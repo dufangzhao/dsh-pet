@@ -89,6 +89,7 @@ export async function attachLocalHost(
   if (!client) throw new KernelFault('not-ready');
   return client;
 }
+
 /** OS-native startup only; a GUI environment is not an implicit credential or Node-loader handoff. */
 export async function resolveLocalHostExecutable(executablePath: string): Promise<string> {
   return realpath(executablePath);
@@ -98,6 +99,7 @@ export function localHostEnvironment(source: NodeJS.ProcessEnv = process.env): N
   const environment: NodeJS.ProcessEnv = {};
   for (const name of [
     'SystemRoot',
+    'SystemDrive',
     'WINDIR',
     'TEMP',
     'TMP',

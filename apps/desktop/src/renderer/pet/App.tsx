@@ -66,6 +66,7 @@ import { useQQSetup } from '../shared/use-qq-setup.js';
 import { pluginSectionKey, usePluginSettings } from '../shared/use-plugin-settings.js';
 import { PetPluginSettings, type PetPluginPanel } from './PetPluginSettings.js';
 import { usePluginInvitation } from './use-plugin-invitation.js';
+import { useDeploymentPrompt } from './use-deployment-prompt.js';
 import { useLocalPresentation } from '../shared/use-local-presentation.js';
 import {
   clipBubbleText,
@@ -452,6 +453,9 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       ? invitation
       : null;
   const bubbleText = showMessage ? message : (visibleInvitation?.text ?? null);
+  // The first-run deployment question outranks the other bubbles: nothing can connect before it.
+  const deploymentPrompt = useDeploymentPrompt();
+  const shownPrompt = visiblePluginPanel === null && !menuOpen ? deploymentPrompt : null;
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const toolsRef = useRef<HTMLDivElement | null>(null);
@@ -1048,7 +1052,22 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
           onOpen={openPluginPanel}
           onClose={closePluginPanel}
         />
-        {visiblePluginPanel === null && bubbleText !== null ? (
+        {shownPrompt !== null ? (
+          <PetBubble
+            key={shownPrompt.key}
+            state="idle"
+            text={shownPrompt.text}
+            lifetimeMs={null}
+            reducedMotion={reducedMotion}
+            choices={shownPrompt.choices}
+            choicesError={shownPrompt.error}
+            onGeometryChange={resyncHitShapes}
+            onDismiss={shownPrompt.dismiss}
+            register={(element) => {
+              bubbleRef.current = element;
+            }}
+          />
+        ) : visiblePluginPanel === null && bubbleText !== null ? (
           <PetBubble
             key={visibleInvitation?.key ?? messageKey}
             state={visibleInvitation !== null ? 'idle' : notice !== null ? 'error' : state}

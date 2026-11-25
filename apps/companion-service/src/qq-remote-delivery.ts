@@ -25,7 +25,6 @@ import {
 import { KernelFault, type TaskHandle } from '@pet/host-kernel';
 import type { CompanionPluginHost, CompanionRuntime } from '@pet/companion-runtime';
 import type { DeliveryTaskBinding, StoredDeliveryExecution } from '@pet/state-sqlite';
-import type { BridgeChannel } from '@pet/local-host';
 import {
   parseQQExecutionFact,
   parseQQExecutionIdentity,
@@ -33,17 +32,16 @@ import {
   parseQQExecutionRecoveryResult,
   qqDeliveryContentHash,
   qqExecutionJson,
-} from '../../../packages/local-host/src/qq-execution.js';
-import type {
-  QQDeliveryOutcome,
-  QQDeliveryProgress,
-  QQDeliveryRequest,
-  QQDeliverySource,
-  QQExecutionIdentity,
-  QQExecutionRequest,
-  QQExecutionResult,
-  QQExecutionRecoveryRequest,
-} from '../../../packages/local-host/src/qq-delivery-types.js';
+  type BridgeChannel,
+  type QQDeliveryOutcome,
+  type QQDeliveryProgress,
+  type QQDeliveryRequest,
+  type QQDeliverySource,
+  type QQExecutionIdentity,
+  type QQExecutionRequest,
+  type QQExecutionResult,
+  type QQExecutionRecoveryRequest,
+} from '@pet/local-host';
 import type { QQDeliveryExecutionSelection } from './qq-delivery.js';
 
 /** Supplied only by the authenticated registry, never constructed from an RPC owner label. */

@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld(
   createDesktopCompanionBridge(
     (channel, ...args) => ipcRenderer.invoke(channel, ...args),
     (listener) => changed(DESKTOP_COMPANION_IPC.changed, listener),
+    (listener) => changed(DESKTOP_COMPANION_IPC.deploymentChoiceChanged, listener),
   ),
 );
 contextBridge.exposeInMainWorld(

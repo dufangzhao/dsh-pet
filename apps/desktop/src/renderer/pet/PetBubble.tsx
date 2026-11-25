@@ -3,6 +3,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useBubblePresence, useRevealedText } from './use-bubble-motion.js';
 
+export interface PetBubbleChoice {
+  readonly key: string;
+  readonly label: string;
+  /** This option is being carried out right now. */
+  readonly busy?: boolean;
+  readonly disabled?: boolean;
+  onActivate(): void;
+}
+
 export interface PetBubbleProps {
   state: PetState;
   variant?: 'message' | 'transcript';
@@ -15,6 +24,10 @@ export interface PetBubbleProps {
     error: string | null;
     onActivate(): void;
   };
+  /** Equal options under the line, such as the first-run deployment question. */
+  choices?: readonly PetBubbleChoice[];
+  /** Shown under `choices` when the last pick failed. */
+  choicesError?: string | null;
   lifetimeMs?: number | null;
   reveal?: boolean;
   streaming?: boolean;
@@ -34,6 +47,8 @@ export function PetBubble({
   text,
   composer,
   action,
+  choices,
+  choicesError = null,
   lifetimeMs = 7000,
   reveal = false,
   streaming = false,
@@ -70,7 +85,7 @@ export function PetBubble({
     const timer = setTimeout(() => setExpired(true), lifetimeMs);
     return () => clearTimeout(timer);
   }, [text, lifetimeMs, typing, streaming]);
-  useEffect(() => onGeometryChange?.(), [closing, present, onGeometryChange]);
+  useEffect(() => onGeometryChange?.(), [closing, present, onGeometryChange, choicesError]);
   useEffect(() => {
     if (!present && (dismissed || expired)) onExit?.();
   }, [dismissed, expired, onExit, present]);
@@ -79,6 +94,8 @@ export function PetBubble({
     setDismissed(true);
     onDismiss?.();
   };
+
+  const choiceList: readonly PetBubbleChoice[] = choices ?? [];
 
   if (!present) return null;
   return (
@@ -91,7 +108,7 @@ export function PetBubble({
         data-variant={variant}
         data-pet-surface
         onKeyDown={
-          action
+          action !== undefined || choiceList.length > 0
             ? (event) => {
                 if (event.key !== 'Escape') return;
                 event.stopPropagation();
@@ -163,6 +180,30 @@ export function PetBubble({
               </svg>
             </button>
           </div>
+        ) : null}
+        {choiceList.length > 0 ? (
+          <div className="pet-bubble__choices">
+            {choiceList.map((choice) => (
+              <button
+                key={choice.key}
+                type="button"
+                className="pet-bubble__choice"
+                aria-busy={choice.busy === true}
+                aria-disabled={choice.disabled === true}
+                data-pet-hit
+                onClick={() => {
+                  if (choice.disabled !== true) choice.onActivate();
+                }}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {choicesError ? (
+          <p className="pet-bubble__action-error" role="alert">
+            {choicesError}
+          </p>
         ) : null}
         {composer}
       </div>

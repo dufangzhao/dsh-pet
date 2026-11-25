@@ -131,6 +131,7 @@ const state = (
   revision,
   source: 'ready',
   mode: 'remote',
+  localAgent: { phase: 'stopped', error: null },
   baseUrl: 'http://127.0.0.1:4120',
   configRevision: 1,
   connectionId,

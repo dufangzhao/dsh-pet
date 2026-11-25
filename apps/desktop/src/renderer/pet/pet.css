@@ -1185,6 +1185,41 @@ body {
   color: var(--pet-error);
   font-size: 12px;
 }
+.pet-bubble__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 2px 13px;
+}
+.pet-bubble__choice {
+  min-height: 26px;
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pet-bubble__choice:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.pet-bubble__choice[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+.pet-bubble__choice[aria-busy='true'] {
+  cursor: progress;
+}
+.pet-bubble__choice:focus-visible {
+  outline: 2px solid var(--pet-popover-focus);
+  outline-offset: 1px;
+}
 .pet-transcript__label {
   display: block;
   font-size: 11px;

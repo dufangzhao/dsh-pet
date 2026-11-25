@@ -186,6 +186,9 @@ importers:
       '@pet/audio-capture':
         specifier: workspace:*
         version: link:../../plugins/audio-capture
+      '@pet/companion-service':
+        specifier: workspace:*
+        version: link:../companion-service
       '@pet/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

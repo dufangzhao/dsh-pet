@@ -1,6 +1,6 @@
 {
   "name": "@pet/desktop",
-  "version": "0.0.1",
+  "version": "0.0.0",
   "private": true,
   "description": "Electron 桌面应用（主进程骨架；renderer/preload 由后续工作包实现）",
   "license": "MIT",
@@ -32,6 +32,7 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@pet/companion-service": "workspace:*",
     "@pet/contracts": "workspace:*",
     "@pet/host-kernel": "workspace:*",
     "@pet/ui-kit": "workspace:*",

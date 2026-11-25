@@ -40,8 +40,8 @@ async function run(command, args, cwd, env) {
   if (process.platform === 'win32' && command === 'pnpm') {
     const entry = process.env.npm_execpath;
     assert.ok(
-      entry && path.isAbsolute(entry) && /^pnpm\.c?js$/.test(path.basename(entry)),
-      'On Windows, run from a pnpm script or set npm_execpath to the pnpm.cjs entry',
+      entry && path.isAbsolute(entry) && /^pnpm\.[cm]?js$/.test(path.basename(entry)),
+      'On Windows, run from a pnpm script or set npm_execpath to the pnpm Node.js entry',
     );
     command = process.execPath;
     args = [entry, ...args];
@@ -398,9 +398,7 @@ export async function packagePortable({
       '--cpu=x64',
     ];
     if (provisionCache) report.steps.push(await run('pnpm', install, production, env));
-    report.steps.push(
-      await run('pnpm', [...install, '--offline'], production, env),
-    );
+    report.steps.push(await run('pnpm', [...install, '--offline'], production, env));
     const copiedModules = await copyProductionModules(
       production,
       workspace,
@@ -441,8 +439,16 @@ export async function packagePortable({
         filter: (name) => !name.split(path.sep).includes('node_modules'),
       });
     }
+    // Companion's registration roots mirror the source layout under resources.
+    const runtimePackage = path.join(app, 'node_modules/@pet/companion-runtime');
+    await cp(runtimePackage, path.join(output, 'resources/packages/companion-runtime'), {
+      recursive: true,
+      filter: (name) =>
+        !path.relative(runtimePackage, name).split(path.sep).includes('node_modules'),
+    });
     const resolve = createRequire(path.join(app, 'package.json'));
     for (const specifier of [
+      '@pet/companion-service/src/service.ts',
       '@pet/local-host',
       '@pet/contracts',
       '@pet/host-kernel',
@@ -478,7 +484,7 @@ export async function packagePortable({
     }
     await writeFile(
       path.join(output, 'README.txt'),
-      `Pet local QQ preview ${version} (${target})\n\nStart the application with ${target === 'win32-x64' ? 'Start Pet.cmd' : './start-pet.sh'}.\nConnect the desktop to your existing server Agent, start the local host, review each source and its permissions, configure local QQ settings/keys, then explicitly link and enable the Agent connection.\nQQofficial and OneBot remain disabled until you enable them. SnowLuma is installed and operated separately.\nGUI exit leaves the independent host running. Reopen to attach; use Stop local host to join local native cleanup, including while the server is offline.\nHost restart requires temporary keys again. Server models, State, memory, codec and cloud work remain server-side.\nWindows-device, real-account and paid-model joint trial is pending; Linux native checks do not prove Windows ACL/device execution.\n`,
+      `Pet desktop ${version} (${target})\n\nStart the application with ${target === 'win32-x64' ? 'Start Pet.cmd' : './start-pet.sh'}.\nChoose local deployment or connect to a remote Agent in the pet bubble or on the Start page. The desktop starts and stops the local Agent with the app and reopens its data on the next launch. An existing remote Agent stays online when the desktop exits.\nFor QQ, start the independent local plugin host, review each source and its permissions, configure the account, then explicitly link the host to your Agent. QQofficial and OneBot remain disabled until you enable them. SnowLuma is installed and operated separately.\nUse Stop local host to stop the QQ plugin host, including while the Agent is offline. Restarting the host requires its temporary keys again.\n`,
     );
     report.files = await checkLayout(output, target);
     report.status = 'portable-candidate-assembled';

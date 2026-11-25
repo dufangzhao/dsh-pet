@@ -12,6 +12,8 @@ import {
   DESKTOP_COMPANION_MAX_STATE_BYTES,
   makeError,
   type DesktopCompanionState,
+  type DesktopLocalAgentState,
+  type DeploymentMode,
   type DesktopCompanionPending,
   type DesktopCompanionTarget,
   type CompanionSnapshot,
@@ -97,6 +99,7 @@ export function initialDesktopCompanionState(): DesktopCompanionState {
     revision: 0,
     source: 'unavailable',
     mode: null,
+    localAgent: { phase: 'stopped', error: null },
     baseUrl: '',
     configRevision: 0,
     connectionId: null,
@@ -155,6 +158,8 @@ interface Connection {
   readonly id: string;
   readonly clientId: string;
   readonly source: DesktopCompanionSource;
+  readonly baseUrl: string;
+  readonly owned: boolean;
   token: string;
   readonly abort: AbortController;
   readonly work: Set<Promise<unknown>>;
@@ -176,6 +181,10 @@ export class DesktopCompanionController {
   #connection: Connection | null = null;
   #retiring: Promise<void> | null = null;
   #control = false;
+  #connecting: Promise<Result<DesktopCompanionState>> | null = null;
+  #deploymentChange: Promise<void> = Promise.resolve();
+  #deployment: DeploymentMode = 'unset';
+  #deploymentRevision = 0;
   #closed = false;
   readonly #voiceRetiring = new Set<(connectionId: string) => Promise<void>>();
   readonly #speechRetiring = new Set<(connectionId: string) => Promise<void>>();
@@ -222,6 +231,26 @@ export class DesktopCompanionController {
   get mode(): DesktopCompanionState['mode'] {
     return this.#state.mode;
   }
+  get baseUrl(): string {
+    return this.#state.baseUrl;
+  }
+  setLocalAgent(state: DesktopLocalAgentState): void {
+    this.#publish({ localAgent: state });
+  }
+  /** Fence the old projection before a new deployment can connect. */
+  selectDeployment(mode: DeploymentMode): Promise<void> {
+    if (this.#deployment === mode) return this.#deploymentChange;
+    this.#deployment = mode;
+    this.#deploymentRevision++;
+    const previous = this.#deploymentChange;
+    const connecting = this.#connecting;
+    const retiring = this.#retire();
+    if (this.#connection || connecting)
+      this.#publish({ snapshot: null, confirmedAt: null, pending: [], error: null });
+    const draining = Promise.all([previous, retiring, connecting]).then(() => undefined);
+    this.#deploymentChange = draining.catch(() => {});
+    return draining;
+  }
   #adoptEndpoint(
     baseUrl: string,
     configRevision: number,
@@ -260,7 +289,12 @@ export class DesktopCompanionController {
       ...this.#state,
       ...patch,
       mode:
-        patch.baseUrl === undefined ? this.#state.mode : patch.baseUrl ? 'remote' : 'local-host',
+        patch.mode ??
+        (patch.baseUrl === undefined
+          ? this.#state.mode
+          : this.#connection?.owned || !patch.baseUrl
+            ? 'local-host'
+            : 'remote'),
       revision: this.#state.revision + 1,
     };
     if (
@@ -342,7 +376,7 @@ export class DesktopCompanionController {
           connection.source,
           connection.token,
           AbortSignal.any([connection.abort.signal, connection.source.signal]),
-          (token, signal) => operation({ baseUrl: connection.source.baseUrl, token }, signal),
+          (token, signal) => operation({ baseUrl: connection.baseUrl, token }, signal),
           commit,
         );
         if (
@@ -555,33 +589,81 @@ export class DesktopCompanionController {
           : Promise.resolve(fail('stale-owner')),
     });
   }
-  async connect(input: {
+  connect(input: {
     expectedRevision: number;
     baseUrl: string;
     token: string;
   }): Promise<Result<DesktopCompanionState>> {
-    if (this.#closed || this.#control) return fail('conflict');
+    return this.#startConnection(input, input.expectedRevision);
+  }
+  connectOwnedAgent(
+    endpoint: { baseUrl: string; token: string },
+    signal: AbortSignal,
+  ): Promise<Result<DesktopCompanionState>> {
+    return this.#startConnection(endpoint, null, signal);
+  }
+  #startConnection(
+    endpoint: { baseUrl: string; token: string },
+    expectedRevision: number | null,
+    signal?: AbortSignal,
+  ): Promise<Result<DesktopCompanionState>> {
+    if (
+      this.#closed ||
+      this.#control ||
+      (this.#deployment === 'local') !== (expectedRevision === null)
+    )
+      return Promise.resolve(fail('conflict'));
+    const revision = this.#deploymentRevision;
+    const current = () =>
+      !this.#closed && revision === this.#deploymentRevision && !signal?.aborted;
     this.#control = true;
+    const pending = this.#connect(endpoint, expectedRevision, current).finally(() => {
+      this.#connecting = null;
+      this.#control = false;
+    });
+    this.#connecting = pending;
+    return pending;
+  }
+  async #connect(
+    input: { baseUrl: string; token: string },
+    expectedRevision: number | null,
+    selected: () => boolean,
+  ): Promise<Result<DesktopCompanionState>> {
     this.#initialization++;
     let committed: DesktopCompanionEndpointSave | null = null;
     try {
+      await this.#deploymentChange;
+      if (!selected()) return fail('stale-owner');
       const baseUrl = companionEndpoint(input.baseUrl);
       const bytes = Buffer.byteLength(input.token);
       if (bytes < 24 || bytes > 512 || hasControls(input.token)) return fail('invalid-input');
       const source = await this.host.readSource();
+      if (!selected()) return fail('stale-owner');
       if (!source.ok) return source;
-      const saved = await this.host.saveEndpoint(baseUrl, input.expectedRevision);
-      if (!saved.ok) return saved;
-      committed = saved.value;
+      if (expectedRevision === null) {
+        // Admission uses the saved source revision, while the transport address is process-owned.
+        committed = {
+          baseUrl: source.value.baseUrl,
+          configRevision: source.value.configRevision,
+          source,
+        };
+      } else {
+        const saved = await this.host.saveEndpoint(baseUrl, expectedRevision);
+        if (!saved.ok) return saved;
+        committed = saved.value;
+      }
+      if (!selected()) return fail('stale-owner');
       const retiring = this.#retire();
       this.#adoptEndpoint(committed.baseUrl, committed.configRevision);
       try {
         await retiring;
       } catch (error) {
+        if (!selected()) return fail('stale-owner');
         if (this.#state.configRevision > committed.configRevision) return fail('conflict');
         this.#publish({ error: problem(error), source: 'unavailable' });
         return this.getState();
       }
+      if (!selected()) return fail('stale-owner');
       if (this.#state.configRevision > committed.configRevision) return fail('conflict');
       if (!committed.source.ok) {
         this.#publish({
@@ -592,6 +674,7 @@ export class DesktopCompanionController {
         return this.getState();
       }
       const current = await this.host.readSource();
+      if (!selected()) return fail('stale-owner');
       if (this.#state.configRevision > committed.configRevision) return fail('conflict');
       if (!current.ok) {
         this.#publish({ error: current.error, source: 'unavailable' });
@@ -614,6 +697,8 @@ export class DesktopCompanionController {
         id: randomUUID(),
         clientId: randomUUID(),
         source: current.value,
+        baseUrl,
+        owned: expectedRevision === null,
         token: input.token,
         abort: new AbortController(),
         work: new Set(),
@@ -649,7 +734,8 @@ export class DesktopCompanionController {
       }
       this.#publish({
         source: 'ready',
-        baseUrl,
+        mode: connection.owned ? 'local-host' : 'remote',
+        baseUrl: current.value.baseUrl,
         configRevision: current.value.configRevision,
         connectionId: connection.id,
         phase: 'connecting',
@@ -659,9 +745,11 @@ export class DesktopCompanionController {
         error: null,
       });
       await this.#refresh(connection);
+      if (!selected()) return fail('stale-owner');
       if (this.#current(connection) && this.#state.phase === 'live') this.#startFollow(connection);
       return this.getState();
     } catch (error) {
+      if (!selected()) return fail('stale-owner');
       if (committed) {
         let failure = problem(error);
         try {
@@ -674,8 +762,6 @@ export class DesktopCompanionController {
         return this.getState();
       }
       return { ok: false, error: problem(error) };
-    } finally {
-      this.#control = false;
     }
   }
   async reconnect(target: DesktopCompanionTarget): Promise<Result<DesktopCompanionState>> {
@@ -718,7 +804,7 @@ export class DesktopCompanionController {
       const connection = this.#binding(target);
       const open = this.openExternal;
       if (!open) return fail('not-ready');
-      const url = companionEndpoint(connection.source.baseUrl);
+      const url = companionEndpoint(connection.baseUrl);
       const work = (async (): Promise<Result<null>> => {
         const current = await this.host.isCurrent(connection.source);
         if (!this.#current(connection) || this.#state.phase !== 'live') return fail('stale-owner');
@@ -1179,6 +1265,11 @@ export class DesktopCompanionController {
     } finally {
       this.#retiring = null;
     }
+  }
+  async retireOwnedAgent(): Promise<void> {
+    if (!this.#connection?.owned) return;
+    await this.#retire();
+    if (!this.#connection) this.#publish({ snapshot: null, confirmedAt: null, pending: [] });
   }
   async retireSource(owner: OwnerRef): Promise<void> {
     const active = this.#connection;

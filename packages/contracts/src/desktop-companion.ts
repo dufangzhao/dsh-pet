@@ -30,11 +30,17 @@ export interface DesktopCompanionPending {
   readonly taskId: string | null;
   readonly status: 'sending' | 'uncertain' | 'accepted';
 }
+export interface DesktopLocalAgentState {
+  readonly phase: 'stopped' | 'starting' | 'running' | 'stopping' | 'failed';
+  readonly error: KernelError | null;
+}
 export interface DesktopCompanionState {
   readonly version: 1;
   readonly revision: number;
   readonly source: 'ready' | 'disabled' | 'unavailable';
   readonly mode: 'local-host' | 'remote' | null;
+  readonly localAgent: DesktopLocalAgentState;
+  /** Saved address for manual connections. The owned Agent's address belongs to Main. */
   readonly baseUrl: string;
   readonly configRevision: number;
   readonly connectionId: string | null;
@@ -43,6 +49,15 @@ export interface DesktopCompanionState {
   readonly snapshot: CompanionSnapshot | null;
   readonly pending: readonly DesktopCompanionPending[];
   readonly error: KernelError | null;
+}
+/**
+ * Where the Agent runs. `unset` is the first-run question still open, so no local service may
+ * start until the user answers it.
+ */
+export type DeploymentMode = 'unset' | 'local' | 'remote';
+export interface DeploymentChoice {
+  readonly mode: DeploymentMode;
+  readonly timestamp: number;
 }
 export interface DesktopCompanionTarget {
   readonly connectionId: string;
@@ -55,6 +70,12 @@ export interface DesktopArtifactSave {
 export interface DesktopCompanionBridge {
   readonly version: 1;
   getState(): Promise<Result<DesktopCompanionState>>;
+  /** The saved first-run answer; `unset` until the user picks where the Agent runs. */
+  getDeploymentChoice(): Promise<Result<DeploymentChoice>>;
+  /** Saves the answer. `local` starts the bundled Agent here; `remote` only records it. */
+  setDeploymentChoice(mode: Exclude<DeploymentMode, 'unset'>): Promise<Result<DeploymentChoice>>;
+  /** Fires when either window saves the answer, so the other one follows along. */
+  onDeploymentChoiceChanged(listener: () => void): () => void;
   onChanged(listener: () => void): () => void;
   connect(input: {
     readonly expectedRevision: number;
@@ -99,6 +120,9 @@ export interface DesktopCompanionBridge {
 }
 export const DESKTOP_COMPANION_IPC = {
   getState: 'companion:desktop:v1:getState',
+  getDeploymentChoice: 'companion:desktop:v1:getDeploymentChoice',
+  setDeploymentChoice: 'companion:desktop:v1:setDeploymentChoice',
+  deploymentChoiceChanged: 'companion:desktop:v1:deploymentChoiceChanged',
   changed: 'companion:desktop:v1:changed',
   connect: 'companion:desktop:v1:connect',
   reconnect: 'companion:desktop:v1:reconnect',

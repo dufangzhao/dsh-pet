@@ -4,6 +4,7 @@ import type {
   CompanionModelSaveCommand,
   CompanionModelTestCommand,
   DesktopLocalHostBridge,
+  DesktopLocalAgentState,
 } from '@pet/contracts';
 import { errorMessage } from '@pet/contracts';
 import { useEffect, useId, useRef, useState, type CSSProperties, type JSX } from 'react';
@@ -13,7 +14,7 @@ import { usePokeableAvatar } from '../preview-behavior.js';
 import { PET_PALETTES } from '../palettes.js';
 import type { CompanionView } from '../../shared/use-companion.js';
 import type { LocalPresentationView } from '../../shared/use-local-presentation.js';
-import { usePetLocalHost } from '../../shared/use-pet-local-host.js';
+import { useDeploymentChoice, type DeploymentMode } from '../../shared/use-deployment-choice.js';
 import {
   agentModeLabel,
   canConnect,
@@ -60,13 +61,32 @@ const STATUS_TONE: Readonly<Record<string, StatusTone>> = {
   off: 'off',
 };
 
+export function localStatusView(
+  local: DesktopLocalAgentState | null,
+  companion: CompanionView['state'],
+): { readonly label: string; readonly tone: StatusTone } | null {
+  if (local === null) return null;
+  if (local.phase === 'starting') return { label: '正在启动本地 Agent…', tone: 'warn' };
+  if (local.phase === 'stopping') return { label: '正在停止本地 Agent…', tone: 'warn' };
+  if (local.phase === 'failed') return { label: '启动失败', tone: 'danger' };
+  if (local.phase === 'stopped') return { label: '未启动', tone: 'muted' };
+  if (
+    companion?.mode !== 'local-host' ||
+    (companion.source === 'ready' && companion.phase === 'idle')
+  )
+    return { label: '已启动，未连接', tone: 'muted' };
+  if (companion.phase === 'connecting') return { label: '启动成功，正在连接…', tone: 'warn' };
+  const view = connectionView(companion);
+  return { label: view.label, tone: toneOf(view.tone) };
+}
+
 function toneOf(tone: string): StatusTone {
   return STATUS_TONE[tone] ?? 'muted';
 }
 
 export function StartPage({ companion, notify, active = true }: StartPageProps): JSX.Element {
   const state = companion.state;
-  const localHost = usePetLocalHost();
+  const localAgent = state?.localAgent ?? null;
   // 地址和读入时的 Config 版本一起保留，外部更新不能覆盖这份草稿。
   const [draft, setDraft] = useState<{ baseUrl: string; revision: number | null } | null>(null);
   const [token, setToken] = useState('');
@@ -74,8 +94,7 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
   const [missingToken, setMissingToken] = useState(false);
   const [asking, setAsking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  // 用户主动选择的模式,优先级高于state.mode
-  const [userMode, setUserMode] = useState<'local' | 'remote' | null>(null);
+  const deployment = useDeploymentChoice();
   const addressInput = useRef<HTMLInputElement>(null);
   const tokenInput = useRef<HTMLInputElement>(null);
   const manualButton = useRef<HTMLButtonElement>(null);
@@ -83,25 +102,32 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
   const busy = submitting || state?.phase === 'connecting' || state?.phase === 'retiring';
   const eligible = companion.available && state?.source === 'ready';
   const canSubmit = state !== null && canConnect(state) && !busy;
-
-  // 决定当前应该显示的模式: 用户选择 > state.mode > 兼容逻辑(有baseUrl则远端)
-  // 当source不是ready时,强制远端模式(保持原有行为)
-  const effectiveMode: 'local' | 'remote' =
-    state?.source !== 'ready'
-      ? 'remote'
-      : userMode !== null
-        ? userMode
-        : state?.mode === 'local-host'
-          ? 'local'
-          : state?.mode === 'remote'
-            ? 'remote'
-            : state?.baseUrl !== ''
-              ? 'remote'
-              : 'local';
-
+  const effectiveMode: DeploymentMode | null = deployment.available ? deployment.mode : 'remote';
+  const choosing = eligible && effectiveMode === 'unset';
+  const canUseLocal = eligible && deployment.available;
+  const remoteConnection = effectiveMode === 'remote' && state?.mode === 'remote';
+  const localConnection =
+    effectiveMode === 'local' && state?.mode === 'local-host' && localAgent?.phase === 'running';
+  const switchToLocal = (): void => {
+    setAsking(false);
+    setToken('');
+    void deployment.choose('local');
+  };
+  const chooseRemote = async (): Promise<void> => {
+    if (!(await deployment.choose('remote'))) return;
+    setDraft({ baseUrl: state?.baseUrl ?? '', revision: state?.configRevision ?? null });
+    setMissingAddress(false);
+    setMissingToken(false);
+    setAsking(true);
+  };
   const showForm = active && asking && eligible && effectiveMode === 'remote';
   const authFailed = state?.error?.code === 'auth-failed';
-  const reconnect = state !== null && eligible && canReconnect(state) && !authFailed;
+  const reconnect =
+    state !== null &&
+    (remoteConnection || localConnection) &&
+    eligible &&
+    canReconnect(state) &&
+    !authFailed;
   const updates = state !== null && updatesConnection(state);
   const action = state?.phase === 'offline' ? '重新连接' : updates ? '更新连接' : '连接 Agent';
   const manualLabel =
@@ -157,15 +183,27 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
     }
   };
 
+  const headline: { readonly label: string; readonly tone: StatusTone } | null = choosing
+    ? { label: '未选择部署方式', tone: 'muted' }
+    : eligible && effectiveMode === 'local'
+      ? localStatusView(localAgent, state)
+      : effectiveMode === 'remote' || (state !== null && !eligible)
+        ? connection !== null
+          ? { label: connection.label, tone: toneOf(connection.tone) }
+          : null
+        : null;
+  const detail = effectiveMode === 'remote' ? (connection?.detail ?? null) : null;
+  const showIdentity = (localConnection || remoteConnection) && state?.phase === 'live';
+
   return (
     <Card
       title="连接状态"
       id="connection-card"
       action={
-        connection === null ? null : (
+        headline === null ? null : (
           <span data-testid="start-status">
-            <Status tone={toneOf(connection.tone)}>{connection.label}</Status>
-            {state?.confirmedAt == null ? null : (
+            <Status tone={headline.tone}>{headline.label}</Status>
+            {!showIdentity || state?.confirmedAt == null ? null : (
               <span className="row__value"> · 最后确认 {clockTime(state.confirmedAt)}</span>
             )}
           </span>
@@ -178,12 +216,12 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
         </p>
       )}
 
-      {connection?.detail === null || connection === null ? null : (
+      {detail === null ? null : (
         <p className="row__value" role="status">
-          {connection.detail}
+          {detail}
         </p>
       )}
-      {state !== null && state.error !== null ? (
+      {effectiveMode === 'remote' && state !== null && state.error !== null ? (
         <p className="field__error" role="alert" data-testid="start-error">
           {authFailed ? 'Agent 拒绝了管理令牌，请核对后重试。' : '这次未能连接 Agent。'}
         </p>
@@ -194,94 +232,75 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
         </p>
       )}
 
-      {/* 本地模式UI */}
-      {eligible && effectiveMode === 'local' && localHost.available && localHost.state !== null ? (
-        <div className="rows" data-testid="start-local-mode">
-          <div className="row">
-            <span className="row__text">
-              <span className="row__label">Agent 状态</span>
-            </span>
-            <span className="row__value">
-              {localHost.state.phase === 'starting' ? (
-                <Status tone="warn">正在启动 Agent 服务...</Status>
-              ) : localHost.state.phase === 'running' && state !== null ? (
-                (() => {
-                  const connection = connectionView(state);
-                  // 启动成功后,根据连接状态显示
-                  if (connection.label === '未连接') {
-                    return <Status tone="warn">启动成功,正在连接...</Status>;
-                  } else if (connection.label === '正在连接') {
-                    return <Status tone="warn">正在连接...</Status>;
-                  } else if (connection.label === '已连接') {
-                    return <Status tone="ok">已连接</Status>;
-                  } else if (connection.label === '连接已断开') {
-                    return <Status tone="danger">连接已断开</Status>;
-                  }
-                  return <Status tone={toneOf(connection.tone)}>{connection.label}</Status>;
-                })()
-              ) : localHost.state.phase === 'failed' ? (
-                <Status tone="danger">启动失败</Status>
-              ) : (
-                <Status tone="muted">未启动</Status>
-              )}
-            </span>
+      {deployment.error === null ? null : (
+        <p className="field__error" role="alert" data-testid="start-deployment-error">
+          {deployment.error}
+        </p>
+      )}
+
+      {choosing ? (
+        <div data-testid="start-deployment-choice">
+          <p className="row__value">先选 Agent 的部署方式，之后随时可以在这里更改。</p>
+          <div className="card__foot">
+            <Button
+              variant="primary"
+              data-testid="start-choose-local"
+              disabled={deployment.saving !== null}
+              onClick={() => void deployment.choose('local')}
+            >
+              自动部署本地 Agent
+            </Button>
+            <Button
+              variant="secondary"
+              data-testid="start-choose-remote"
+              disabled={deployment.saving !== null}
+              onClick={() => void chooseRemote()}
+            >
+              连接远端 Agent
+            </Button>
           </div>
-          {localHost.state.phase === 'failed' && localHost.state.error !== null ? (
-            <>
-              <p className="field__error" role="alert" data-testid="start-local-error">
-                {localHost.state.error.code === 'timeout'
-                  ? '启动超时,请检查服务是否正常。'
-                  : localHost.state.error.code === 'conflict'
-                    ? '端口冲突,请关闭占用端口的程序。'
-                    : localHost.state.error.code === 'unavailable'
-                      ? '服务不可用,请检查安装。'
-                      : `启动失败: ${errorMessage(localHost.state.error)}`}
-              </p>
-              <div className="card__foot">
-                <Button
-                  variant="primary"
-                  icon={<Icon name="refresh" />}
-                  data-testid="start-local-retry"
-                  disabled={localHost.loading}
-                  onClick={() => void localHost.start()}
-                >
-                  重新启动
-                </Button>
-                <Button
-                  variant="secondary"
-                  data-testid="start-switch-to-remote"
-                  onClick={() => {
-                    setUserMode('remote');
-                    setAsking(false);
-                  }}
-                >
-                  切换到远端 Agent
-                </Button>
-              </div>
-            </>
-          ) : (
-            <div className="card__foot">
-              <Button
-                variant="secondary"
-                data-testid="start-switch-to-remote"
-                onClick={() => {
-                  setUserMode('remote');
-                  setAsking(false);
-                }}
-              >
-                切换到远端 Agent
-              </Button>
-            </div>
-          )}
         </div>
       ) : null}
 
-      {state !== null && state.phase === 'live' && state.snapshot !== null ? (
+      {eligible && effectiveMode === 'local' && localAgent !== null ? (
+        <div className="rows" data-testid="start-local-mode">
+          {localAgent.error !== null ? (
+            <p className="field__error" role="alert" data-testid="start-local-error">
+              {errorMessage(localAgent.error)}
+            </p>
+          ) : null}
+          <div className="card__foot">
+            {localAgent.phase === 'failed' || reconnect ? (
+              <Button
+                variant="primary"
+                icon={<Icon name="refresh" />}
+                data-testid="start-local-retry"
+                disabled={deployment.saving !== null || busy}
+                onClick={() =>
+                  void (reconnect ? companion.reconnect() : deployment.choose('local'))
+                }
+              >
+                {reconnect ? '重新连接' : '重新启动'}
+              </Button>
+            ) : null}
+            <Button
+              variant="secondary"
+              data-testid="start-switch-to-remote"
+              disabled={deployment.saving !== null}
+              onClick={() => void chooseRemote()}
+            >
+              切换到远端 Agent
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {showIdentity && state?.snapshot ? (
         <div className="rows" data-testid="start-identity">
           <Row label="Agent" value={state.snapshot.agent.name} />
           <Row label="回复方式" value={agentModeLabel(state.snapshot.agent)} />
           <Row label="人格修订" value={String(state.snapshot.agent.profileRevision)} />
-          <Row label="Agent 地址" value={state.baseUrl} />
+          {remoteConnection ? <Row label="Agent 地址" value={state.baseUrl} /> : null}
         </div>
       ) : null}
 
@@ -290,7 +309,7 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
           正在读取连接状态…
         </p>
       ) : null}
-      {eligible && state.phase === 'idle' ? (
+      {eligible && effectiveMode === 'remote' && state.phase === 'idle' ? (
         <p className="card__note">
           {state.baseUrl === ''
             ? '可手动连接一个已启动的 Agent。'
@@ -315,7 +334,7 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
               重新连接
             </Button>
           ) : null}
-          {state?.connectionId != null && eligible ? (
+          {remoteConnection && state?.connectionId != null && eligible ? (
             <Button
               icon={<Icon name="unplug" />}
               data-testid="start-disconnect"
@@ -350,16 +369,8 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
             {submitting ? '正在连接…' : manualLabel}
           </Button>
           {/* 只在有baseUrl或用户手动切到远端时显示返回按钮 */}
-          {(state?.baseUrl !== '' || userMode === 'remote') && state?.mode === 'local-host' ? (
-            <Button
-              variant="ghost"
-              data-testid="start-back-to-local"
-              onClick={() => {
-                setUserMode('local');
-                setAsking(false);
-                setToken('');
-              }}
-            >
+          {canUseLocal ? (
+            <Button variant="ghost" data-testid="start-back-to-local" onClick={switchToLocal}>
               返回本地模式
             </Button>
           ) : null}

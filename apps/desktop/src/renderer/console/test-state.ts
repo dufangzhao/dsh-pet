@@ -10,6 +10,7 @@ export function initialDesktopCompanionState(): DesktopCompanionState {
     revision: 0,
     source: 'unavailable',
     mode: null,
+    localAgent: { phase: 'stopped', error: null },
     baseUrl: '',
     configRevision: 0,
     connectionId: null,

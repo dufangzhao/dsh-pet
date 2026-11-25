@@ -60,6 +60,10 @@ import {
   localHostEnvironment,
   resolveLocalHostExecutable,
 } from '../local-host/client.js';
+import { LocalAgentLifecycle } from './local-agent-lifecycle.js';
+import { startLocalAgent } from './local-agent-process.js';
+import { DeploymentChoiceController } from './deployment-choice.js';
+import { handleDeploymentRequest, type DeploymentAction } from './deployment-request.js';
 import { DesktopCompanionHostAdapter } from './companion-client-host.js';
 import {
   handleDesktopCompanionRequest,
@@ -102,6 +106,7 @@ const preload = path.resolve(here, '../preload/index.cjs');
 let host: DesktopHost | undefined;
 let companion: DesktopCompanionController | undefined;
 let localPlugins: DesktopLocalHostController | undefined;
+let localAgent: LocalAgentLifecycle | undefined;
 let voice: SharedVoiceController | undefined;
 let local: LocalPresentationController | undefined;
 let speech: SharedSpeechController | undefined;
@@ -198,26 +203,29 @@ async function quit(exitCode = 0): Promise<void> {
   localPlugins?.beginClose();
   tray?.destroy();
   presentation.ownerClosed();
-  let speechCleanupFailed = false;
-  try {
-    // The Pet frame and live connection must remain available for release/cancel acknowledgments.
-    await speech?.close();
-  } catch {
-    speechCleanupFailed = true;
-  }
+  // The Pet frame and live connection remain available for speech release acknowledgments.
+  await speech?.close().catch(() => {
+    exitCode = 1;
+  });
   settings.close();
   pet?.dispose();
-  try {
-    // Detach this GUI's management session; the independently owned host keeps running.
-    await localPlugins?.close();
-    // PluginManager joins the client source's Main drain and actual worker disposal.
-    const stopped = await host?.shutdown();
-    await voice?.close();
-    await companion?.close();
-    app.exit(speechCleanupFailed || (stopped && !stopped.exitConfirmed) ? 1 : exitCode);
-  } catch {
-    app.exit(1);
+  for (const close of [
+    () => localAgent?.close(),
+    () => localPlugins?.close(),
+    async () => {
+      const stopped = await host?.shutdown();
+      if (stopped && !stopped.exitConfirmed) exitCode = 1;
+    },
+    () => voice?.close(),
+    () => companion?.close(),
+  ]) {
+    try {
+      await close();
+    } catch {
+      exitCode = 1;
+    }
   }
+  app.exit(exitCode);
 }
 if (!app.isPackaged) {
   const flag = process.argv.find((arg) => arg.startsWith('--demo-acceptance='));
@@ -276,6 +284,7 @@ const startup = app
         sourcePluginId: DESKTOP_COMPANION_PLUGIN_ID,
         stopFor: async (owner) => {
           await companion?.retireSource(owner);
+          localAgent?.select('unset');
         },
       },
       captureLifecycle: {
@@ -327,7 +336,6 @@ const startup = app
         },
       },
       () => {
-        if (companion?.mode === 'remote') localPlugins?.cancelAutomaticStart();
         broadcast(DESKTOP_COMPANION_IPC.changed);
       },
       (url) => shell.openExternal(url),
@@ -421,7 +429,9 @@ const startup = app
                   },
                 }
               : {}),
-            ...(process.platform === 'linux' && app.commandLine.hasSwitch('no-sandbox')
+            // 在开发模式或明确传入 --no-sandbox 时禁用沙箱
+            // 生产模式下保持沙箱启用以确保安全性
+            ...(!app.isPackaged || app.commandLine.hasSwitch('no-sandbox')
               ? { noSandbox: true }
               : {}),
           },
@@ -434,58 +444,42 @@ const startup = app
         });
         broadcast(DESKTOP_LOCAL_HOST_IPC.changed);
         qqSetupChanged();
-
-        // 自动连接到本地 Agent
-        if (state.phase === 'running') {
-          void (async () => {
-            try {
-              // 读取 rendezvous 信息获取连接地址和令牌
-              const { managementDirectory, readRendezvous } = await import('@pet/local-host');
-              const directory = await managementDirectory(localPluginProfile);
-              const rendezvous = await readRendezvous(directory);
-              
-              if (!rendezvous) {
-                console.error('Local host is running but rendezvous not found');
-                return;
-              }
-
-              const baseUrl = `http://${rendezvous.endpoint.host}:${rendezvous.endpoint.port}`;
-              const token = rendezvous.managementCapability;
-
-              // 获取当前 Companion 状态
-              const companionState = await companion.getState();
-              if (!companionState.ok) {
-                console.error('Failed to get companion state');
-                return;
-              }
-
-              // 只在未连接或连接到不同地址时才连接
-              const current = companionState.value;
-              if (
-                current.phase === 'offline' ||
-                (current.mode === 'local-host' && current.baseUrl !== baseUrl)
-              ) {
-                console.log(`Auto-connecting to local Agent at ${baseUrl}`);
-                const result = await companion.connect({
-                  baseUrl,
-                  token,
-                  expectedRevision: current.configRevision,
-                });
-                
-                if (result.outcome === 'accepted') {
-                  console.log('Auto-connected to local Agent successfully');
-                } else {
-                  console.error('Failed to auto-connect to local Agent:', result.outcome);
-                }
-              }
-            } catch (error) {
-              console.error('Auto-connect to local Agent failed:', error);
-            }
-          })();
-        }
       },
     });
     const activeLocalPlugins = localPlugins;
+    const ownedAgent = new LocalAgentLifecycle(companion, (signal) =>
+      startLocalAgent(
+        {
+          executable:
+            app.isPackaged && process.platform === 'linux'
+              ? path.join(path.dirname(process.execPath), 'pet-worker')
+              : process.execPath,
+          entry: path.resolve(here, '../local-agent/main.mjs'),
+          projectRoot: app.isPackaged ? process.resourcesPath : path.resolve(here, '../../../..'),
+          dataDirectory: path.join(app.getPath('userData'), 'companion-agent'),
+        },
+        signal,
+      ),
+    );
+    localAgent = ownedAgent;
+    const savedEndpoint = await companion.getState();
+    const activeDeployment = await DeploymentChoiceController.create(
+      app.getPath('userData'),
+      savedEndpoint.ok ? savedEndpoint.value.baseUrl : '',
+      {
+        apply: (mode) => {
+          if (!quitting) ownedAgent.select(mode, true);
+        },
+        changed: () => broadcast(DESKTOP_COMPANION_IPC.deploymentChoiceChanged),
+      },
+    );
+    const syncDeployment = async () => {
+      const state = await companion?.getState();
+      if (!quitting)
+        ownedAgent.select(
+          state?.ok && state.value.source === 'ready' ? activeDeployment.read() : 'unset',
+        );
+    };
     const [packageInstalled, officialPackageInstalled] = await Promise.all([
       hasQQSource('onebot-v11'),
       hasQQSource('official'),
@@ -560,14 +554,21 @@ const startup = app
           ),
         );
     for (const [action, channel] of Object.entries(DESKTOP_COMPANION_IPC))
-      if (action !== 'changed')
+      if (action !== 'changed' && action !== 'deploymentChoiceChanged')
         ipcMain.handle(channel, (event, ...args: unknown[]) =>
-          handleDesktopCompanionRequest(
-            requestSource(event),
-            action as DesktopCompanionAction,
-            args,
-            activeCompanion,
-          ),
+          action === 'getDeploymentChoice' || action === 'setDeploymentChoice'
+            ? handleDeploymentRequest(
+                requestSource(event),
+                action as DeploymentAction,
+                args,
+                activeDeployment,
+              )
+            : handleDesktopCompanionRequest(
+                requestSource(event),
+                action as DesktopCompanionAction,
+                args,
+                activeCompanion,
+              ),
         );
     for (const action of ['snapshot', 'save'] as const)
       ipcMain.handle(DESKTOP_PRESENTATION_IPC[action], (event, ...args: unknown[]) =>
@@ -647,6 +648,7 @@ const startup = app
       const result = await plugins.handle(sourceFor(event, settings.current, consoleUrl), args);
       if (result.ok) {
         await activeCompanion.initialize();
+        await syncDeployment();
         await activeLocal.refresh();
         securityChanged();
       }
@@ -679,6 +681,7 @@ const startup = app
           args,
         );
         await activeCompanion.initialize();
+        await syncDeployment();
         return result;
       });
     activeHost.approvals.subscribe(securityChanged);
@@ -751,17 +754,10 @@ const startup = app
       quit: () => app.quit(),
     });
     if (!quitting) {
-      // Always auto-start local Agent when no baseUrl or when baseUrl points to localhost
-      const companionState = await activeCompanion.getState();
-      const baseUrl = companionState.ok ? companionState.value.baseUrl : '';
-      const shouldAutoStart =
-        activeCompanion.mode === 'local-host' ||
-        (activeCompanion.mode === 'remote' &&
-          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(baseUrl));
-      const localStartup = shouldAutoStart
-        ? activeLocalPlugins.start('auto')
-        : activeLocalPlugins.initialize();
-      void localStartup.catch(() => console.error('Local plugin service startup failed'));
+      await syncDeployment();
+      void activeLocalPlugins
+        .initialize()
+        .catch(() => console.error('Local plugin host attach failed'));
     }
   })
   .catch(() => {

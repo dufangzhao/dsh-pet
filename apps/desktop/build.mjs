@@ -2,6 +2,7 @@ import { build as bundle } from 'esbuild';
 import { build as buildRenderer } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import fs from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -10,8 +11,12 @@ const workspace = path.resolve(root, '../..');
 const require = createRequire(import.meta.url);
 await import('../../plugins/profile/build.mjs');
 await import('../../plugins/llm-provider/build.mjs');
+execFileSync(process.execPath, ['build.mjs'], {
+  cwd: path.join(workspace, 'plugins/text-client'),
+  stdio: 'inherit',
+});
 for (const entry of await fs.readdir(path.join(workspace, 'plugins'), { withFileTypes: true })) {
-  if (!entry.isDirectory()) continue;
+  if (!entry.isDirectory() || entry.name === 'text-client') continue;
   const directory = path.join(workspace, 'plugins', entry.name);
   try {
     await fs.access(path.join(directory, 'plugin.json'));
@@ -53,6 +58,11 @@ await bundle({
   target: 'node24',
 });
 await require(admissionEntry).generateAdmission(workspace);
+await fs.mkdir(path.join(root, 'dist/local-agent'), { recursive: true });
+await fs.copyFile(
+  path.join(root, 'src/main/local-agent-entry.mjs'),
+  path.join(root, 'dist/local-agent/main.mjs'),
+);
 await bundle({
   entryPoints: [path.join(root, 'src/main/index.ts')],
   outfile: path.join(root, 'dist/main/desktop.mjs'),
@@ -72,9 +82,9 @@ await fs.writeFile(
   path.join(root, 'dist/main/index.mjs'),
   "if (process.argv.some((value) => value.startsWith('--local-host-profile='))) {\n" +
     "  await import('../local-host-app/main.mjs');\n" +
-    "} else {\n" +
+    '} else {\n' +
     "  await import('./desktop.mjs');\n" +
-    "}\n",
+    '}\n',
 );
 // Main's bundled native rendezvous helper resolves this fixed sibling from import.meta.url.
 for (const script of ['windows-private-directory.ps1', 'owned-process.ps1'])

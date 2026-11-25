@@ -941,7 +941,11 @@ describe('shared desktop contract seam', () => {
     expect(f.reads()).toBe(reads);
     expect(f.streamsOpened()).toBe(1);
     const invoke = vi.fn(async () => ({ ok: true, value: null }));
-    const bridge = createDesktopCompanionBridge(invoke, () => () => {});
+    const bridge = createDesktopCompanionBridge(
+      invoke,
+      () => () => {},
+      () => () => {},
+    );
     expect(await bridge.openWeb(target)).toEqual({ ok: true, value: null });
     expect(invoke).toHaveBeenCalledExactlyOnceWith('companion:desktop:v1:openWeb', target);
     expect(await Reflect.apply(bridge.openWeb, bridge, [target, 'extra'])).toMatchObject({
@@ -1018,6 +1022,7 @@ describe('shared desktop contract seam', () => {
         invokes++;
         return { ok: true, value: null };
       },
+      () => () => {},
       () => () => {},
     );
     expect(Object.isFrozen(bridge)).toBe(true);

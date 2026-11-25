@@ -38,16 +38,20 @@ function subscription(listen: (listener: () => void) => () => void) {
 export function createDesktopCompanionBridge(
   invoke: Invoke,
   listen: (listener: () => void) => () => void,
+  listenDeployment: (listener: () => void) => () => void,
 ): DesktopCompanionBridge {
+  const noArgs = new Set(['getState', 'getDeploymentChoice']);
+  const events = new Set(['changed', 'deploymentChoiceChanged']);
   const methods = Object.fromEntries(
     Object.entries(DESKTOP_COMPANION_IPC)
-      .filter(([name]) => name !== 'changed')
-      .map(([name, channel]) => [name, call(invoke, channel, name === 'getState' ? 0 : 1)]),
+      .filter(([name]) => !events.has(name))
+      .map(([name, channel]) => [name, call(invoke, channel, noArgs.has(name) ? 0 : 1)]),
   );
   return Object.freeze({
     ...methods,
     version: 1,
     onChanged: subscription(listen),
+    onDeploymentChoiceChanged: subscription(listenDeployment),
   }) as unknown as DesktopCompanionBridge;
 }
 export function createDesktopLocalHostBridge(

@@ -51,14 +51,14 @@ import type {
   QQDeliveryProgress,
   QQDeliveryRequest,
   QQDeliverySource,
-} from '../../../packages/local-host/src/qq-delivery-types.js';
+} from '@pet/local-host';
 export type {
   QQDeliveryOutcome,
   QQDeliveryProgress,
   QQDeliveryRequest,
   QQDeliverySource,
   QQDeliveryTransport,
-} from '../../../packages/local-host/src/qq-delivery-types.js';
+} from '@pet/local-host';
 export interface QQDeliveryTerminal extends RuntimeInputTerminal {
   readonly grant: RuntimeInputGrant;
 }
