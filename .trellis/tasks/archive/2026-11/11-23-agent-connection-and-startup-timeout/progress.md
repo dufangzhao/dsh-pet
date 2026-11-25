@@ -4,7 +4,7 @@
 
 ## Windows 真机验收
 
-通过包内 [Pet.exe](../../../../../dist/portable/windows-local-agent-20261125/Pet.exe)和独立的 `--user-data-dir` 打开桌宠，实际操作气泡与设置页。以下耗时为该轮实测值。原始启动脚本双击后会使用现有桌宠资料，本轮双击验收仍待确认。
+通过包内 [Pet.exe](../../../../../dist/portable/windows-local-agent-20261125/Pet.exe)和独立的 `--user-data-dir` 打开桌宠，实际操作气泡与设置页。以下耗时为该轮实测值。另在资源管理器双击 [Start Pet.cmd](<../../../../../dist/portable/windows-local-agent-20261125/Start Pet.cmd>)，Windows 弹出运行确认，目标版本尚未启动。旧版桌宠仍在后台使用默认资料，默认资料下的启动仍待验收。
 
 | 检查 | 结果 |
 | --- | --- |
