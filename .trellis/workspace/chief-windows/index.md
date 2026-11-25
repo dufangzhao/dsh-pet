@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 7
-- **Last Active**: 2026-11-22
+- **Total Sessions**: 8
+- **Last Active**: 2026-11-25
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~265 | Active |
+| `journal-1.md` | ~298 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 8 | 2026-11-25 | Windows 桌宠本地 Agent 和 QQ 宿主启动交付 | `b5904f4` | `main` |
 | 7 | 2026-11-22 | 桌宠接入已有的官方 QQ 机器人 | `05099be` | `main` |
 | 6 | 2026-11-20 | 更换桌宠气泡后接续 QQ 设置 | `b3e39b1` | `main` |
 | 5 | 2026-11-19 | 桌宠插件自动注册设置栏与气泡表单 | `d18fe5b` | `main` |

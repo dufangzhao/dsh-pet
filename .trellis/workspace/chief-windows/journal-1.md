@@ -263,3 +263,36 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 ### Next Steps
 
 - None - task complete
+
+
+## Session 8: Windows 桌宠本地 Agent 和 QQ 宿主启动交付
+
+**Date**: 2026-11-25
+**Task**: Windows 桌宠本地 Agent 和 QQ 宿主启动交付
+**Branch**: `main`
+
+### Summary
+
+交付 0.1.0-local-agent.20261125.1 便携包。以独立资料目录运行包内 Pet.exe，验收首次部署选择、本地 Agent 启停和远端切换、QQ 本机宿主启停。桌面用例 1193 项、类型检查和 ESLint 通过。Windows 旧有测试失败和 QQ 正式账号、真实好友收件待验收已记入归档。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b5904f4` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
