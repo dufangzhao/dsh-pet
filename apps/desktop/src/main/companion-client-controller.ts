@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  COMPANION_MAGPIE_CONNECTOR_ID,
   DESKTOP_COMPANION_MAX_PENDING,
   isCompanionAudience,
   isCompanionConversationAudience,
@@ -12,10 +13,14 @@ import {
   DESKTOP_COMPANION_MAX_STATE_BYTES,
   makeError,
   type DesktopCompanionState,
+  type DesktopCompanionBridge,
   type DesktopLocalAgentState,
   type DeploymentMode,
   type DesktopCompanionPending,
   type DesktopCompanionTarget,
+  type DesktopAgentSetupCompletion,
+  type CompanionMagpieCatalog,
+  type CompanionMagpieSource,
   type CompanionSnapshot,
   type CompanionCommandReceipt,
   type CompanionMessageCommand,
@@ -50,6 +55,8 @@ import {
   sendMessage,
   stopTask,
   stopForeground,
+  readMagpieCatalog,
+  readModel,
   saveModel,
   testModel,
   streamEvents,
@@ -589,11 +596,12 @@ export class DesktopCompanionController {
           : Promise.resolve(fail('stale-owner')),
     });
   }
-  connect(input: {
-    expectedRevision: number;
-    baseUrl: string;
-    token: string;
-  }): Promise<Result<DesktopCompanionState>> {
+  connect(
+    input: Parameters<DesktopCompanionBridge['connect']>[0],
+    requireRemoteDeployment = false,
+  ): Promise<Result<DesktopCompanionState>> {
+    if (requireRemoteDeployment && this.#deployment !== 'remote')
+      return Promise.resolve(fail('permission-denied'));
     return this.#startConnection(input, input.expectedRevision);
   }
   connectOwnedAgent(
@@ -763,6 +771,19 @@ export class DesktopCompanionController {
       }
       return { ok: false, error: problem(error) };
     }
+  }
+  /** The deployment choice can retry only the current desktop-owned connection. */
+  reconnectOwnedAgent(): Promise<Result<DesktopCompanionState>> | null {
+    const connection = this.#connection;
+    if (
+      this.#deployment !== 'local' ||
+      this.#control ||
+      this.#state.phase !== 'offline' ||
+      !connection?.owned ||
+      !this.#current(connection)
+    )
+      return null;
+    return this.reconnect({ connectionId: connection.id });
   }
   async reconnect(target: DesktopCompanionTarget): Promise<Result<DesktopCompanionState>> {
     if (this.#control) return fail('conflict');
@@ -982,7 +1003,7 @@ export class DesktopCompanionController {
       }));
       if (!this.#current(connection)) return;
       connection.streaming = false;
-      connection.confirmation++;
+      const confirmation = ++connection.confirmation;
       if (connection.timer) clearTimeout(connection.timer);
       connection.timer = null;
       connection.refreshAgain = false;
@@ -996,7 +1017,7 @@ export class DesktopCompanionController {
       const next = await this.#run(connection, (transport, signal) =>
         getSnapshot(transport, signal),
       );
-      if (!this.#current(connection)) return;
+      if (!this.#current(connection) || connection.confirmation !== confirmation) return;
       if (!next.ok) {
         this.#publish({ phase: 'offline', error: next.error });
         return;
@@ -1169,15 +1190,105 @@ export class DesktopCompanionController {
       return { ok: false, error: problem(error) };
     }
   }
+  async readMagpieCatalog(
+    input: DesktopCompanionTarget & { source?: CompanionMagpieSource },
+  ): Promise<Result<CompanionMagpieCatalog>> {
+    try {
+      const connection = this.#binding(input);
+      if (!connection.owned || this.#deployment !== 'local') return fail('permission-denied');
+      const result = await this.#run(connection, (transport, signal) =>
+        readMagpieCatalog(transport, signal, input.source),
+      );
+      if (result.ok) this.#schedule(connection);
+      return result;
+    } catch (error) {
+      return { ok: false, error: problem(error) };
+    }
+  }
+  async verifyAgentSetup(
+    input: DesktopAgentSetupCompletion,
+    mode: Exclude<DeploymentMode, 'unset'>,
+  ): Promise<Result<null>> {
+    try {
+      const connection = this.#binding(input);
+      if (this.#deployment !== mode || connection.owned !== (mode === 'local'))
+        return fail('stale-owner');
+      if (mode === 'remote') {
+        if (input.commandId !== undefined) return fail('invalid-input');
+        const current = await this.host.isCurrent(connection.source);
+        return current && this.#binding(input) === connection
+          ? { ok: true, value: null }
+          : fail('stale-owner');
+      }
+      if (input.commandId === undefined) return fail('not-ready');
+      const snapshot = this.#state.snapshot;
+      const result = await this.#run(connection, readModel);
+      if (!result.ok) return result;
+      if (
+        this.#binding(input) !== connection ||
+        this.#state.snapshot?.agent.id !== snapshot?.agent.id ||
+        this.#state.snapshot?.epoch !== snapshot?.epoch
+      )
+        return fail('stale-owner');
+      const { applied, check, connectors, desired, enabled } = result.value;
+      if (
+        !enabled ||
+        desired.mode !== 'model' ||
+        applied?.connectorId !== COMPANION_MAGPIE_CONNECTOR_ID ||
+        !connectors.some(
+          (connector) =>
+            connector.id === applied.connectorId &&
+            connector.configRevision === applied.configRevision &&
+            connector.magpie?.available === true,
+        ) ||
+        check.state !== 'verified' ||
+        check.evidence !== 'network' ||
+        check.commandId !== input.commandId ||
+        check.binding?.connectorId !== applied.connectorId ||
+        check.binding.configRevision !== applied.configRevision ||
+        check.binding.credentialVersion !== applied.credentialVersion
+      )
+        return fail('not-ready');
+      return { ok: true, value: null };
+    } catch (error) {
+      return { ok: false, error: problem(error) };
+    }
+  }
   async saveModel(
     input: DesktopCompanionTarget & { command: CompanionModelSaveCommand },
   ): Promise<Result<CompanionModelView>> {
-    return this.#model(input, (transport, signal) => saveModel(transport, input.command, signal));
+    return this.#model(
+      input,
+      (transport, signal) => saveModel(transport, input.command, signal),
+      input.command.magpie !== undefined,
+    );
   }
   async testModel(
     input: DesktopCompanionTarget & { command: CompanionModelTestCommand },
+    requireMagpie = false,
   ): Promise<Result<CompanionModelView>> {
-    return this.#model(input, (transport, signal) => testModel(transport, input.command, signal));
+    return this.#model(
+      input,
+      async (transport, signal) => {
+        if (requireMagpie) {
+          const current = await readModel(transport, signal);
+          if (!current.ok) return current;
+          const connector = current.value.connectors.find(
+            ({ id }) => id === COMPANION_MAGPIE_CONNECTOR_ID,
+          );
+          if (
+            input.command.connectorId !== COMPANION_MAGPIE_CONNECTOR_ID ||
+            connector?.magpie === undefined
+          )
+            return fail('permission-denied');
+          if (connector.configRevision !== input.command.expectedConfigRevision)
+            return fail('conflict');
+          if (!connector.magpie.available) return fail('not-ready');
+        }
+        return testModel(transport, input.command, signal);
+      },
+      requireMagpie,
+    );
   }
   async #model(
     input: DesktopCompanionTarget,
@@ -1185,9 +1296,12 @@ export class DesktopCompanionController {
       transport: ClientTransport,
       signal: AbortSignal,
     ) => Promise<Result<CompanionModelView>>,
+    requireOwned = false,
   ): Promise<Result<CompanionModelView>> {
     try {
       const connection = this.#binding(input);
+      if (requireOwned && (!connection.owned || this.#deployment !== 'local'))
+        return fail('permission-denied');
       const result = await this.#run(connection, operation);
       if (!result.ok) return result;
       this.#schedule(connection);

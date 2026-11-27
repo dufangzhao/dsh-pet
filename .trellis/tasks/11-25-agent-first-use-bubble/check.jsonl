@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/desktop-companion.md","reason":"核验连接状态、角色权限与真机验收"}
+{"file":".trellis/spec/frontend/shared-desktop-entry.md","reason":"核验快照、版本、令牌和气泡交互"}

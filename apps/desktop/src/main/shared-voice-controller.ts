@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   VOICE_CHUNK_SAMPLES,
   VOICE_MAX_SAMPLES,
@@ -56,9 +57,20 @@ interface Capture {
   retiring: Promise<void> | null;
 }
 
-/** One console frame, one physical microphone and one captured service intent. */
+type RecoveryTicket = { readonly key: CaptureKey; readonly ticket: VoiceTicket };
+
+function captureResultForFrame(
+  result: Result<VoiceCaptureResult>,
+  captureId: string,
+): Result<VoiceCaptureResult> {
+  if (!result.ok) return result;
+  return { ok: true, value: { ...result.value, ticket: { ...result.value.ticket, captureId } } };
+}
+
+/** The current Pet or Settings frame may exclusively own the microphone. */
 export class SharedVoiceController {
   #capture: Capture | null = null;
+  readonly #recoveryTickets = new WeakMap<object, RecoveryTicket>();
   #state: DesktopVoiceState = {
     version: 1,
     revision: 0,
@@ -73,7 +85,7 @@ export class SharedVoiceController {
   constructor(
     private readonly service: CompanionVoiceService,
     private readonly host: VoiceCaptureHost,
-    private readonly frame: () => object | null,
+    private readonly ownsFrame: (frame: object) => boolean,
     private readonly changed: () => void,
   ) {
     this.#offRetire = service.onVoiceRetiring((id) => {
@@ -81,8 +93,12 @@ export class SharedVoiceController {
       return capture?.key.connectionId === id ? this.#retire(capture) : Promise.resolve();
     });
   }
-  getState(): Promise<Result<DesktopVoiceState>> {
-    return Promise.resolve({ ok: true, value: { ...this.#state } });
+  getState(frame?: object): Promise<Result<DesktopVoiceState>> {
+    const state =
+      frame && this.#capture?.frame !== frame
+        ? { ...this.#state, captureId: null, samples: 0 }
+        : { ...this.#state };
+    return Promise.resolve({ ok: true, value: state });
   }
   #publish(patch: Partial<DesktopVoiceState>): void {
     this.#state = { ...this.#state, ...patch, revision: this.#state.revision + 1 };
@@ -93,7 +109,6 @@ export class SharedVoiceController {
     if (
       !capture ||
       capture.frame !== frame ||
-      this.frame() !== frame ||
       capture.key.connectionId !== key.connectionId ||
       capture.key.captureId !== key.captureId
     )
@@ -104,7 +119,7 @@ export class SharedVoiceController {
     if (
       this.#capture !== capture ||
       capture.abort.signal.aborted ||
-      this.frame() !== capture.frame ||
+      !this.ownsFrame(capture.frame) ||
       !capture.microphone ||
       !(await capture.microphone.isCurrent())
     )
@@ -115,7 +130,7 @@ export class SharedVoiceController {
       capture.microphone.sourceValid() &&
       this.#capture === capture &&
       !capture.abort.signal.aborted &&
-      this.frame() === capture.frame
+      this.ownsFrame(capture.frame)
     );
   }
   #track<T>(capture: Capture, work: Promise<T>): Promise<T> {
@@ -127,7 +142,7 @@ export class SharedVoiceController {
     input: DesktopCompanionTarget & VoiceBeginSelection,
     frame: object,
   ): Promise<Result<VoiceTicket>> {
-    if (this.frame() !== frame) return Promise.resolve(fail('permission-denied'));
+    if (!this.ownsFrame(frame)) return Promise.resolve(fail('permission-denied'));
     const { connectionId, ...selection } = input;
     const key = { connectionId, captureId: selection.captureId };
     if (this.#capture) {
@@ -186,11 +201,14 @@ export class SharedVoiceController {
     });
     const begin = (async (): Promise<Result<VoiceTicket>> => {
       try {
-        // Service CAS checks the exact selection shown by the renderer before any microphone task.
-        const result = await capture.session.begin(selection, capture.abort.signal);
+        // Renderers choose local correlation IDs. A separate service ID prevents replay by another frame.
+        const result = await capture.session.begin(
+          { ...selection, captureId: randomUUID() },
+          capture.abort.signal,
+        );
         if (!result.ok) throw new KernelFault(result.error.code);
         capture.ticket = result.value;
-        if (capture.abort.signal.aborted || this.frame() !== frame || !(await session.isCurrent()))
+        if (capture.abort.signal.aborted || !this.ownsFrame(frame) || !(await session.isCurrent()))
           throw new KernelFault('stale-owner');
         capture.microphone = await this.host.acquire(
           capture.abort.signal,
@@ -211,10 +229,11 @@ export class SharedVoiceController {
         if (!(await this.#current(capture)) || !capture.microphone.valid())
           throw new KernelFault('stale-owner');
         capture.issued = true;
+        this.#recoveryTickets.set(frame, { key, ticket: result.value });
         capture.timer = setTimeout(() => {
           void this.#retire(capture, makeError('timeout', false));
         }, 30_000);
-        return result;
+        return { ok: true, value: { ...result.value, captureId: key.captureId } };
       } catch (error) {
         // No ticket reached the renderer, so no device request could have started.
         this.#deviceReleased(capture);
@@ -231,7 +250,7 @@ export class SharedVoiceController {
       !!capture &&
       capture.issued &&
       capture.frame === frame &&
-      this.frame() === frame &&
+      this.ownsFrame(frame) &&
       !capture.abort.signal.aborted &&
       !capture.session.signal.aborted &&
       !capture.deviceReleased &&
@@ -361,7 +380,7 @@ export class SharedVoiceController {
           !['awaiting-audio', 'transcribing', 'retiring'].includes(result.value.phase)
         )
           this.#clear(capture);
-        return result;
+        return captureResultForFrame(result, key.captureId);
       } catch (error) {
         return { ok: false, error: errorOf(error) };
       } finally {
@@ -376,36 +395,38 @@ export class SharedVoiceController {
     frame: object,
   ): Promise<Result<VoiceCaptureResult>> {
     try {
-      const session = this.service.voiceSession(input);
-      const capture = this.#capture;
+      const issued = this.#recoveryTickets.get(frame);
       if (
-        capture &&
-        (capture.key.connectionId !== input.connectionId ||
-          capture.key.captureId !== input.captureId ||
-          capture.frame !== frame ||
-          this.frame() !== frame ||
-          capture.abort.signal.aborted)
+        !this.ownsFrame(frame) ||
+        !issued ||
+        issued.key.connectionId !== input.connectionId ||
+        issued.key.captureId !== input.captureId ||
+        issued.ticket.clientId !== input.clientId ||
+        issued.ticket.agentId !== input.agentId ||
+        issued.ticket.serviceEpoch !== input.serviceEpoch
       )
         return fail('stale-owner');
+      const capture = this.#capture;
+      if (capture && (capture.ticket !== issued.ticket || capture.abort.signal.aborted))
+        return fail('stale-owner');
+      const session = capture?.session ?? this.service.voiceSession(issued.key);
       const result = await (capture
-        ? this.#track(capture, session.result(input, capture.abort.signal))
-        : session.result(input));
-      if (capture && !(await this.#current(capture))) return fail('stale-owner');
+        ? this.#track(capture, session.result(issued.ticket, capture.abort.signal))
+        : session.result(issued.ticket));
+      if (
+        !this.ownsFrame(frame) ||
+        this.#recoveryTickets.get(frame) !== issued ||
+        (capture && !(await this.#current(capture)))
+      )
+        return fail('stale-owner');
       if (
         result.ok &&
-        capture &&
-        capture.frame === frame &&
-        this.frame() === frame &&
-        capture.key.connectionId === input.connectionId &&
-        capture.key.captureId === input.captureId &&
-        !capture.abort.signal.aborted &&
-        capture.deviceReleased &&
+        capture?.deviceReleased &&
         result.value.cleanup === 'settled' &&
-        !['awaiting-audio', 'transcribing', 'retiring'].includes(result.value.phase) &&
-        (await this.#current(capture))
+        !['awaiting-audio', 'transcribing', 'retiring'].includes(result.value.phase)
       )
         this.#clear(capture);
-      return result;
+      return captureResultForFrame(result, input.captureId);
     } catch (error) {
       return { ok: false, error: errorOf(error) };
     }
@@ -416,6 +437,7 @@ export class SharedVoiceController {
     reason?: CaptureErrorReason,
   ): Promise<Result<DesktopVoiceState>> {
     try {
+      if (!this.ownsFrame(frame)) return fail('stale-owner');
       const capture = this.#record(key, frame);
       const error = reason
         ? makeError(
@@ -452,12 +474,15 @@ export class SharedVoiceController {
   #retire(capture: Capture, error: KernelError | null = null): Promise<void> {
     if (capture.retiring) return capture.retiring;
     capture.off();
+    this.#recoveryTickets.delete(capture.frame);
     capture.abort.abort();
     capture.audio = [];
     if (capture.timer) clearTimeout(capture.timer);
     if (!capture.issued) this.#deviceReleased(capture);
     if (this.#capture === capture) this.#publish({ phase: 'retiring', cleanup: 'pending', error });
     const retiring = (async () => {
+      // A pending begin may deliver a ticket even after the window has been hidden.
+      await capture.begin;
       // A fenced connection never borrows a token merely to cancel its old ticket.
       const cancel =
         capture.ticket && !capture.session.signal.aborted
@@ -470,10 +495,12 @@ export class SharedVoiceController {
     capture.retiring = retiring;
     return retiring;
   }
-  ownerHidden(): void {
-    if (this.#capture) void this.#retire(this.#capture);
+  ownerHidden(frame: object): void {
+    const capture = this.#capture;
+    if (capture?.frame === frame) void this.#retire(capture);
   }
   ownerGone(frame: object): void {
+    this.#recoveryTickets.delete(frame);
     const capture = this.#capture;
     if (capture?.frame !== frame) return;
     this.#deviceReleased(capture);

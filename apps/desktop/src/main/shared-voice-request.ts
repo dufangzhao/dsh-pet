@@ -33,10 +33,9 @@ export async function handleDesktopVoiceRequest(
   controller: SharedVoiceController,
   service: CompanionVoiceService,
 ): Promise<Result<unknown>> {
-  if (!isTrustedPetSource(source) || source.role !== 'console' || !frame)
-    return fail('permission-denied');
+  if (!isTrustedPetSource(source) || !frame) return fail('permission-denied');
   if (action === 'getState')
-    return args.length === 0 ? controller.getState() : fail('invalid-input');
+    return args.length === 0 ? controller.getState(frame) : fail('invalid-input');
   if (args.length !== (action === 'pushAudio' ? 2 : 1)) return fail('invalid-input');
   const checked = jsonPreflight(args[0]);
   const body = checked.ok ? record(checked.value) : null;
@@ -128,16 +127,16 @@ export async function handleDesktopVoiceRequest(
       if (!exactKeys(body, ['connectionId'])) return fail('invalid-input');
       return service.voiceSession(target).readVoice();
     }
-    if (action === 'readAsrCatalog') {
+    if (action === 'readAsrCatalog' || action === 'testAsrConnection') {
       if (
         !exactKeys(body, ['connectionId', 'providerRef', 'bindingId']) ||
         !ref(body['providerRef']) ||
         !id(body['bindingId'])
       )
         return fail('invalid-input');
-      return service
-        .voiceSession(target)
-        .catalog({ providerRef: body['providerRef'], bindingId: body['bindingId'] });
+      const session = service.voiceSession(target);
+      const binding = { providerRef: body['providerRef'], bindingId: body['bindingId'] };
+      return action === 'readAsrCatalog' ? session.catalog(binding) : session.testConnection(binding);
     }
     if (action === 'readCaptureResult') {
       if (

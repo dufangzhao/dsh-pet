@@ -1,0 +1,355 @@
+{
+  "startedAt": "2026-11-25T12:59:12.773Z",
+  "profile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-first-use-evidence-20261125\\phase-profile-eYJyoi",
+  "samples": [
+    {
+      "elapsedMs": 6,
+      "bubbleText": "初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。自动部署本地 Agent连接远端 Agent",
+      "buttons": [
+        "自动部署本地 Agent",
+        "连接远端 Agent"
+      ],
+      "localPhase": "stopped",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 209,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 411,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 613,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 816,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 1020,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 1223,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 1426,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 1634,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 1837,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 2041,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 2244,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 2446,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 2647,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 2849,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 3051,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 3253,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 3455,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 3656,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 3858,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 4062,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 4264,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 4466,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 4668,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 4869,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 5075,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 5278,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "starting",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 5481,
+      "bubbleText": null,
+      "buttons": [],
+      "localPhase": "running",
+      "localError": null,
+      "connectionPhase": "connecting",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 5682,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "running",
+      "localError": null,
+      "connectionPhase": "live",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    {
+      "elapsedMs": 5888,
+      "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+      "buttons": [],
+      "localPhase": "running",
+      "localError": null,
+      "connectionPhase": "live",
+      "connectionMode": "local-host",
+      "source": "ready"
+    }
+  ],
+  "checks": [
+    {
+      "name": "connection-reaches-live",
+      "ok": true,
+      "detail": {
+        "liveAtMs": 5682
+      }
+    },
+    {
+      "name": "bubble-waits-for-live",
+      "ok": false,
+      "detail": {
+        "inviteAtMs": 209,
+        "liveAtMs": 5682
+      }
+    }
+  ],
+  "summary": {
+    "firstSample": {
+      "elapsedMs": 6,
+      "bubbleText": "初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。自动部署本地 Agent连接远端 Agent",
+      "buttons": [
+        "自动部署本地 Agent",
+        "连接远端 Agent"
+      ],
+      "localPhase": "stopped",
+      "localError": null,
+      "connectionPhase": "idle",
+      "connectionMode": "local-host",
+      "source": "ready"
+    },
+    "inviteAtMs": 209,
+    "liveAtMs": 5682,
+    "storedChoice": {
+      "format": 1,
+      "pluginId": "host.deployment-choice",
+      "instanceId": "default",
+      "schemaVersion": 1,
+      "revision": 2,
+      "data": {
+        "mode": "local",
+        "timestamp": 1795611554814
+      }
+    }
+  },
+  "finishedAt": "2026-11-25T12:59:21.165Z"
+}

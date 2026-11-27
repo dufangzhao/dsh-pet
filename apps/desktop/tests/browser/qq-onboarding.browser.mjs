@@ -5,7 +5,8 @@
  * （与 `QQSetupController` + 本机宿主同语义：进度 CAS、配置修订、显式启动），
  * 然后真实点击、真实输入：
  *
- * - 插件邀请使用普通说话气泡，语句内入口打开 QQ 设置，同代请求不会反复打断聊天。
+ * - 全新资料确认本地 Agent 连接后等用户继续，随后可在说话气泡中接受或跳过 QQ 邀请。
+ * - 已选部署方式时，邀请入口仍在普通说话气泡中，同代请求不会反复打断聊天。
  * - 从菜单的通用插件列表继续 QQ 设置，选择客户端、显式启动宿主、保存账号和可选地址。
  * - 启动和保存失败时停在当前步骤，确认读回后完成设置并回到聊天草稿。
  * - 设置 → 插件在 Agent 离线且未选客户端时也可启停本机宿主。
@@ -28,6 +29,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { runMagpieFirstUse } from './magpie-first-use.fixture.mjs';
 import { qqSettings, qqSettingsNav } from './qq-settings.fixture.mjs';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -624,8 +626,18 @@ const setupApi = {
   },
 };
 
-async function installStubs(page, label, hasPluginSettings = true) {
+async function installStubs(
+  page,
+  label,
+  { hasPluginSettings = true, firstUse = false, callAgent } = {},
+) {
   await page.exposeFunction('__bridgeCall', async (surface, method, input) => {
+    if (surface === 'companion' && callAgent) return callAgent(label, method, input);
+    if (firstUse) {
+      if (surface === 'plugins' && method === 'listSections') return ok(settingsSections(label));
+      if (surface === 'setup' && method === 'getState') return ok(setupState());
+      throw new Error(`unexpected first-use bridge call: ${surface}.${method}`);
+    }
     if (surface === 'plugins') return callPluginSettings(label, method, input);
     if (surface === 'console' && label === 'console') {
       if (method === 'getSnapshot') {
@@ -659,7 +671,7 @@ async function installStubs(page, label, hasPluginSettings = true) {
     return ok(null);
   });
   await page.addInitScript(
-    ({ label, hasPluginSettings }) => {
+    ({ label, hasPluginSettings, firstUse, sharedAgent }) => {
       const qqListeners = new Set();
       const hostListeners = new Set();
       const settingsListeners = new Set();
@@ -780,8 +792,18 @@ async function installStubs(page, label, hasPluginSettings = true) {
           onSnapshot: () => () => {},
         };
         const companionListeners = new Set();
-        let phase = 'offline';
+        const deploymentListeners = new Set();
+        window.__deploymentRequests = [];
+        window.__completionRequests = [];
+        let deployment = { mode: firstUse ? 'unset' : 'local', timestamp: firstUse ? 0 : 1 };
+        let phase = firstUse ? 'idle' : 'offline';
         let revision = 1;
+        let companionPatch = {};
+        window.__patchCompanion = (patch, publish = true) => {
+          companionPatch = { ...companionPatch, ...patch };
+          revision += 1;
+          if (publish) for (const listener of companionListeners) listener();
+        };
         const snapshot = {
           protocolVersion: 1,
           epoch: 'fixture-agent-epoch',
@@ -826,14 +848,19 @@ async function installStubs(page, label, hasPluginSettings = true) {
               version: 1,
               revision,
               source: 'ready',
-              baseUrl: 'http://127.0.0.1:4120',
-              configRevision: 1,
-              connectionId: 'fixture-agent-connection',
+              ...(firstUse && {
+                mode: phase === 'live' ? 'local-host' : null,
+                localAgent: { phase: phase === 'live' ? 'running' : 'stopped', error: null },
+              }),
+              baseUrl: firstUse ? '' : 'http://127.0.0.1:4120',
+              configRevision: firstUse ? 0 : 1,
+              connectionId: firstUse && phase !== 'live' ? null : 'fixture-agent-connection',
               phase,
               confirmedAt: phase === 'live' ? 1 : null,
               snapshot: phase === 'live' ? snapshot : null,
               pending: [],
               error: null,
+              ...companionPatch,
             },
           }),
           sendMessage: async (input) => {
@@ -852,17 +879,65 @@ async function installStubs(page, label, hasPluginSettings = true) {
             companionListeners.add(listener);
             return () => companionListeners.delete(listener);
           },
+          getDeploymentChoice: async () => ({ ok: true, value: deployment }),
+          setDeploymentChoice: async (mode) => {
+            window.__deploymentRequests.push(mode);
+            deployment = { mode, timestamp: 2 };
+            for (const listener of deploymentListeners) listener();
+            return { ok: true, value: deployment };
+          },
+          onDeploymentChoiceChanged: (listener) => {
+            deploymentListeners.add(listener);
+            return () => deploymentListeners.delete(listener);
+          },
+          completeAgentSetup: async (input) => {
+            window.__completionRequests.push(input);
+            if (window.__failNextCompletion) {
+              window.__failNextCompletion = false;
+              return { ok: false, error: { code: 'not-ready' } };
+            }
+            return { ok: true, value: deployment };
+          },
         };
       }
+      if (sharedAgent) {
+        const subscribers = { state: new Set(), deployment: new Set() };
+        window.__agentFixtureChanged = (event) => {
+          for (const listener of subscribers[event]) listener();
+        };
+        const subscribe = (event) => (listener) => {
+          subscribers[event].add(listener);
+          return () => subscribers[event].delete(listener);
+        };
+        const call = (method) => (input) => window.__bridgeCall('companion', method, input ?? null);
+        window.petCompanion = {
+          ...window.petCompanion,
+          version: 1,
+          getState: call('getState'),
+          onChanged: subscribe('state'),
+          getDeploymentChoice: call('getDeploymentChoice'),
+          setDeploymentChoice: call('setDeploymentChoice'),
+          onDeploymentChoiceChanged: subscribe('deployment'),
+          readMagpieCatalog: call('readMagpieCatalog'),
+          saveModel: call('saveModel'),
+          testModel: call('testModel'),
+          completeAgentSetup: call('completeAgentSetup'),
+        };
+      }
+      window.__settingsOpenRequests = [];
       window.petSettings = {
-        open: (request) => window.__openSettings(request ?? null),
+        open: async (request) => {
+          if (!firstUse) return window.__openSettings(request ?? null);
+          window.__settingsOpenRequests.push(request ?? null);
+          return { ok: true, value: null };
+        },
         onNavigate: (listener) => {
           settingsListeners.add(listener);
           return () => settingsListeners.delete(listener);
         },
       };
     },
-    { label, hasPluginSettings },
+    { label, hasPluginSettings, firstUse, sharedAgent: Boolean(callAgent) },
   );
 }
 
@@ -966,6 +1041,296 @@ function switchBeforeChangeNotification(selection) {
   return progress.progressRevision;
 }
 
+async function withFirstUsePet(check) {
+  const page = await browser.newPage({ viewport: { width: 380, height: 420 } });
+  page.on('pageerror', (cause) => pageErrors.push(String(cause)));
+  try {
+    await installStubs(page, 'pet', { firstUse: true });
+    await page.goto(`${origin}/pet/`);
+    await check(page, page.getByTestId('pet-bubble'));
+    assert.deepEqual(await page.evaluate(() => window.__settingsOpenRequests), []);
+  } finally {
+    await page.close();
+  }
+}
+
+async function withFirstUseInvitation(check) {
+  await withFirstUsePet(async (page, bubble) => {
+    const proceed = button(bubble, '继续');
+    const invitation = button(bubble, qqInvitation.actionLabel);
+    const wizard = guide(page);
+
+    await expect(button(bubble, '自动部署本地 Agent')).toBeVisible();
+    await page.waitForFunction(() => window.__pluginListReplies > 0);
+    await button(bubble, '自动部署本地 Agent').click();
+    assert.deepEqual(await page.evaluate(() => window.__deploymentRequests), ['local']);
+    await expect(bubble.getByText('正在启动本地 Agent…', { exact: true })).toBeVisible();
+    await expect(proceed).toHaveCount(0);
+    await expect(invitation).toHaveCount(0);
+    await expect(wizard).toHaveCount(0);
+
+    await page.evaluate(() => window.__setCompanionLive());
+    const connected = bubble.getByText('已连接本地 Agent。', { exact: true });
+    await expect(connected).toBeVisible();
+    await expect(proceed).toBeEnabled();
+    await expect(invitation).toHaveCount(0);
+    await expect(wizard).toHaveCount(0);
+
+    await proceed.click();
+    await expect(invitation).toBeVisible();
+    await expect(bubble).toContainText(qqInvitation.text);
+    await expect(connected).toHaveCount(0);
+    await expect(wizard).toHaveCount(0);
+    assert.deepEqual(await page.evaluate(() => window.__settingsOpenRequests), []);
+
+    await check({ page, bubble, invitation, wizard });
+  });
+}
+
+// 两个分支各开一份新资料。step 已记录失败，单个分支无需阻断后续用例。
+await step('首用本地连接后继续先出邀请，接受才打开桌宠 QQ 向导', async () => {
+  await withFirstUseInvitation(async ({ page, invitation, wizard }) => {
+    await invitation.click();
+    const region = page.getByRole('region', { name: 'QQ 接入向导' });
+    await expect(region).toBeVisible();
+    await expect(wizard).toContainText('想用哪个客户端接入 QQ？');
+    await expect(invitation).toHaveCount(0);
+  });
+}).catch(() => undefined);
+
+await step('首用 QQ 邀请用关闭按钮跳过，不打开 QQ 接入向导或设置', async () => {
+  await withFirstUseInvitation(async ({ bubble, invitation, wizard }) => {
+    await button(bubble, '收起气泡').click();
+    await expect(invitation).toHaveCount(0);
+    await expect(wizard).toHaveCount(0);
+  });
+}).catch(() => undefined);
+
+await step('部署保存期间只提交一次，失败可重选，本地两种重试都保存 local', async () => {
+  await withFirstUsePet(async (page, bubble) => {
+    const local = button(bubble, '自动部署本地 Agent');
+    const remote = button(bubble, '连接远端 Agent');
+    await expect(local).toBeVisible();
+    await page.evaluate(() => {
+      const save = window.petCompanion.setDeploymentChoice;
+      const reply = Promise.withResolvers();
+      window.__rejectFirstChoice = () =>
+        reply.resolve({ ok: false, error: { code: 'unavailable' } });
+      window.petCompanion.setDeploymentChoice = (mode) => {
+        window.petCompanion.setDeploymentChoice = save;
+        window.__deploymentRequests.push(mode);
+        return reply.promise;
+      };
+    });
+    await bubble.evaluate((element) => {
+      const [local, remote] = element.querySelectorAll('.pet-bubble__choice');
+      remote.click();
+      local.click();
+      remote.click();
+    });
+    await expect(bubble.getByText('正在保存部署方式…', { exact: true })).toBeVisible();
+    await expect(local).toBeDisabled();
+    await expect(remote).toBeDisabled();
+    await expect(page.getByTestId('pet-first-run-form')).toHaveCount(0);
+    assert.deepEqual(await page.evaluate(() => window.__deploymentRequests), ['remote']);
+
+    await page.evaluate(() => window.__rejectFirstChoice());
+    await expect(bubble.getByText('没能保存你的选择，请再试一次。', { exact: true })).toBeVisible();
+    await expect(local).toBeEnabled();
+    await local.click();
+    await page.evaluate(() =>
+      window.__patchCompanion({
+        mode: 'remote',
+        phase: 'offline',
+        localAgent: { phase: 'failed', failureStage: 'start', error: null },
+      }),
+    );
+    await expect(bubble.getByText('本地 Agent 没能启动。', { exact: true })).toBeVisible();
+    await button(bubble, '重试启动').click();
+    await page.evaluate(() =>
+      window.__patchCompanion({
+        mode: 'local-host',
+        phase: 'offline',
+        connectionId: 'owned-connection',
+        localAgent: { phase: 'running', error: null },
+      }),
+    );
+    await expect(
+      bubble.getByText('本地 Agent 已启动，但没能连上。', { exact: true }),
+    ).toBeVisible();
+    await button(bubble, '重新连接').click();
+    assert.deepEqual(await page.evaluate(() => window.__deploymentRequests), [
+      'remote',
+      'local',
+      'local',
+      'local',
+    ]);
+  });
+}).catch(() => undefined);
+
+await step('切换部署方式和收起远端表单都会清除管理令牌', async () => {
+  await withFirstUsePet(async (page, bubble) => {
+    const form = page.getByTestId('pet-first-run-form');
+    const token = form.getByLabel('管理令牌');
+    const menu = page.getByTestId('pet-menu');
+    const fixtureToken = 'fixture-first-use-clear';
+    await button(bubble, '连接远端 Agent').click();
+    await token.fill(fixtureToken);
+
+    await button(bubble, '改用本地 Agent').click();
+    await expect(form).toHaveCount(0);
+    await page.evaluate(() =>
+      window.__patchCompanion({
+        localAgent: { phase: 'failed', failureStage: 'start', error: null },
+      }),
+    );
+    await button(bubble, '改用远端 Agent').click();
+    await expect(token).toHaveValue('');
+
+    await token.fill(fixtureToken);
+    await page.getByTestId('pet-avatar').press('Shift+F10');
+    await expect(menu).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await menu.press('Escape');
+    await expect(token).toHaveValue('');
+    await token.fill(fixtureToken);
+    await token.press('Escape');
+    await expect(form).toHaveCount(0);
+  });
+}).catch(() => undefined);
+
+await step('远端草稿遇到配置变更需重新确认，认证失败可重试，仅对应连接能继续', async () => {
+  await withFirstUsePet(async (page, bubble) => {
+    const updated = 'https://agent-new.example.test';
+    const draft = 'https://agent-draft.example.test';
+    const fixtureToken = 'fixture-management-token-first-use';
+    const form = page.getByTestId('pet-first-run-form');
+    const address = form.getByLabel('远端地址');
+    const token = form.getByLabel('管理令牌');
+    const submit = button(form, '连接');
+    const proceed = button(bubble, '继续');
+    const conflict = form.getByText(
+      'Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。',
+      { exact: true },
+    );
+    await page.evaluate(() => {
+      window.__connectRequests = [];
+      window.petCompanion.connect = ({ baseUrl, expectedRevision }) => {
+        window.__connectRequests.push({ baseUrl, expectedRevision });
+        const reply = Promise.withResolvers();
+        window.__finishConnect = async (connectionId) => {
+          const result = await window.petCompanion.getState();
+          reply.resolve({ ok: true, value: { ...result.value, connectionId } });
+        };
+        return reply.promise;
+      };
+    });
+    await button(bubble, '连接远端 Agent').click();
+    await expect(address).toBeFocused();
+    await token.fill(fixtureToken);
+    await address.fill(draft);
+    await expect(token).toHaveValue('');
+    await token.fill(fixtureToken);
+    await page.evaluate(
+      (baseUrl) =>
+        window.__patchCompanion({
+          mode: 'remote',
+          phase: 'live',
+          baseUrl,
+          configRevision: 1,
+          connectionId: 'other-window',
+        }),
+      updated,
+    );
+    await expect(conflict).toBeVisible();
+    await expect(address).toHaveValue(draft);
+    await expect(token).toHaveValue('');
+    await expect(submit).toBeDisabled();
+    await expect(proceed).toHaveCount(0);
+    await button(form, '读取最新 Agent 地址').click();
+    await expect(address).toHaveValue(updated);
+    await expect(address).toBeFocused();
+    await expect(token).toHaveValue('');
+    assert.deepEqual(await page.evaluate(() => window.__connectRequests), []);
+
+    await token.fill(fixtureToken);
+    await token.press('Enter');
+    await expect(submit).toBeDisabled();
+    await expect(token).toHaveValue('');
+    await expect(button(bubble, '改用本地 Agent')).toHaveCount(0);
+    await page.evaluate(() =>
+      window.__patchCompanion({
+        phase: 'offline',
+        configRevision: 2,
+        connectionId: 'refused',
+        error: { code: 'auth-failed' },
+      }),
+    );
+    await expect(conflict).toHaveCount(0);
+    await page.evaluate(() => window.__finishConnect('refused'));
+    await expect(
+      form.getByText('Agent 拒绝了管理令牌，请核对后重试。', { exact: true }),
+    ).toBeVisible();
+    await expect(submit).toBeEnabled();
+    await expect(proceed).toHaveCount(0);
+
+    await token.fill(fixtureToken);
+    await submit.evaluate((element) => {
+      const switchLocal = element
+        .closest('[data-testid="pet-bubble"]')
+        .querySelector('.pet-bubble__choice');
+      element.click();
+      switchLocal.click();
+      element.click();
+    });
+    await expect(submit).toBeDisabled();
+    assert.deepEqual(await page.evaluate(() => window.__deploymentRequests), ['remote']);
+    await page.evaluate(() =>
+      window.__patchCompanion({
+        phase: 'live',
+        configRevision: 3,
+        connectionId: 'different-live-connection',
+        error: null,
+      }),
+    );
+    await page.evaluate(() => window.__finishConnect('confirmed-connection'));
+    await expect(submit).toBeEnabled();
+    await expect(proceed).toHaveCount(0);
+    assert.deepEqual(await page.evaluate(() => window.__connectRequests), [
+      { baseUrl: updated, expectedRevision: 1 },
+      { baseUrl: updated, expectedRevision: 2 },
+    ]);
+    await page.evaluate(() => window.__patchCompanion({ connectionId: 'confirmed-connection' }));
+    await expect(bubble.getByText('已连接远端 Agent。', { exact: true })).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await expect(proceed).toBeEnabled();
+    const invitation = button(bubble, qqInvitation.actionLabel);
+    await page.evaluate(() => {
+      window.__failNextCompletion = true;
+    });
+    await proceed.click();
+    await expect(bubble.getByText(/没能完成 Agent 设置/)).toBeVisible();
+    await expect(invitation).toHaveCount(0);
+    await proceed.click();
+    await expect(invitation).toBeVisible();
+    assert.deepEqual(await page.evaluate(() => window.__completionRequests), [
+      { connectionId: 'confirmed-connection' },
+      { connectionId: 'confirmed-connection' },
+    ]);
+  });
+}).catch(() => undefined);
+
+await runMagpieFirstUse({
+  browser,
+  origin,
+  expect,
+  step,
+  installStubs,
+  pageErrors,
+  screenshot,
+  invitationLabel: qqInvitation.actionLabel,
+}).catch(() => undefined);
+
 try {
   await step('贡献列表返回前没有 QQ 入口，旧深链等待实际贡献', async () => {
     const list = Promise.withResolvers();
@@ -1031,27 +1396,21 @@ try {
     await expect(composer).toHaveCount(0);
   });
 
-  await step('初次邀请出现在说话气泡，文字入口打开贡献的 QQ 设置栏', async () => {
+  await step('初次邀请出现在说话气泡，文字入口在气泡里打开 QQ 接入向导', async () => {
     await pet.waitForFunction(() => window.__pluginListReplies > 0);
     await expect(invite).toBeVisible();
     await expect(petBubble).toContainText(qqInvitation.text);
     await expect(petGuide).toHaveCount(0);
     await screenshot(petBubble, 'pet-qq-invitation.png');
     await invite.click();
-    await expect(qqSettingsNav(consolePage)).toHaveAttribute('aria-current', 'page');
-    await expect(agentNav).not.toHaveAttribute('aria-current', 'page');
-    await expect(gatewayNav).not.toHaveAttribute('aria-current', 'page');
-    await expect(card).toBeVisible();
-    await expect(client).toHaveValue('');
-    const { pluginId, instanceId, generation } = qqSettings.owner;
-    assert.deepEqual(world.records.splice(0), [
-      {
-        page: 'pet',
-        kind: 'settings.open',
-        payload: { view: `plugin:${pluginId}/${instanceId}/${generation}/${qqSettings.id}` },
-      },
-    ]);
+    // 向导就在桌宠窗口里展开，不再另开设置窗。
+    await expect(petGuide).toBeVisible();
+    await expect(petGuide).toContainText('想用哪个客户端接入 QQ？');
+    assert.deepEqual(world.records, []);
     assert.equal(world.starts, 0);
+    await pet.keyboard.press('Escape');
+    await expect(petGuide).toHaveCount(0);
+    await expect(avatar).toBeFocused();
   });
 
   await step('新邀请到达时普通聊天保留焦点和草稿，并可正常发送', async () => {
@@ -1718,8 +2077,8 @@ try {
     const plainConsole = await context.newPage();
     try {
       await Promise.all([
-        installStubs(plainPet, 'pet', false),
-        installStubs(plainConsole, 'console', false),
+        installStubs(plainPet, 'pet', { hasPluginSettings: false }),
+        installStubs(plainConsole, 'console', { hasPluginSettings: false }),
       ]);
       await Promise.all([plainPet.goto(`${origin}/pet/`), plainConsole.goto(`${origin}/`)]);
       await plainPet.getByTestId('pet-avatar').press('Enter');
@@ -1890,8 +2249,8 @@ try {
 }
 
 if (pageErrors.length > 0) {
-  failures.push({ name: '两个页面都没有未捕获异常', cause: new Error(pageErrors.join('\n')) });
-  console.error(`  FAIL 两个页面都没有未捕获异常: ${pageErrors[0]}`);
+  failures.push({ name: '浏览器页面没有未捕获异常', cause: new Error(pageErrors.join('\n')) });
+  console.error(`  FAIL 浏览器页面没有未捕获异常: ${pageErrors[0]}`);
 }
 await browser.close();
 server.close();

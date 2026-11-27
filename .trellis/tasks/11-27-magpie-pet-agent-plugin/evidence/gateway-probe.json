@@ -1,0 +1,24 @@
+{
+  "modelsHttpStatus": 200,
+  "catalogInferenceCalls": 0,
+  "requests": [
+    {
+      "model": "group/pet-fixture-route",
+      "status": 200,
+      "upstream": {
+        "path": "/v1/chat/completions",
+        "model": "vendor/alpha-chat",
+        "stream": false
+      }
+    },
+    {
+      "model": "pet-fixture/vendor/alpha-chat",
+      "status": 200,
+      "upstream": {
+        "path": "/v1/chat/completions",
+        "model": "vendor/alpha-chat",
+        "stream": false
+      }
+    }
+  ]
+}

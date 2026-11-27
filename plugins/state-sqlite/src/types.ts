@@ -294,11 +294,17 @@ export interface StateMethodInputs {
     readonly scope?: StateReadScope;
   };
   acceptMessage: CompanionMessageCommand;
-  createTask: CompanionTaskCommand & {
+  createTask: (
+    | (CompanionTaskCommand & {
+        /** Nonempty selections are immutable intent; empty/absent retains the legacy fingerprint. */
+        readonly materials?: readonly CompanionMaterialSelection[];
+      })
+    | (Pick<CompanionTaskCommand, 'commandId' | 'title'> & {
+        readonly document: NonNullable<CompanionTaskCommand['files']>[number];
+      })
+  ) & {
     readonly executionId?: string;
     readonly origin?: CompanionTaskOrigin;
-    /** Nonempty selections are immutable intent; empty/absent retains the legacy fingerprint. */
-    readonly materials?: readonly CompanionMaterialSelection[];
   };
   updateTask: UpdateTaskInput;
   appendMessage: AppendMessageInput;

@@ -43,8 +43,8 @@
         },
         {
           "relativePath": "dist/asr-worker.cjs",
-          "sha256": "f65e699309fe6ab866f4df25b6b5699c0ca3ce97dff2335b8e46a767f26e3dc5",
-          "bytes": 96113
+          "sha256": "8de871f5aecd88f43590876b05cf50dd66a1bb045212f3d612c932aee658d498",
+          "bytes": 96310
         }
       ]
     },

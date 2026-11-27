@@ -48,6 +48,13 @@
 
 截图：`local-host-running-2026-11-23.png`（本目录；本地插件服务“已连接”，Agent 连接状态“未连接”）。隔离验收 profile：`.cache/pet-demo-acceptance-backend-pathfix-1123`，未覆盖原用户配置。
 
+## 默认 profile 补充验收（2026-11-23 20:54–21:03 +08:00）
+
+- 通过 `启动桌宠.cmd` 启动默认开发 profile（`.cache/pet-prototype-profile`）后，Main PID 41868 启动了本地宿主 PID 42652；宿主进程使用 pnpm 解析后的 Electron 物理路径和固定 `local-host-app` entry，profile 的 rendezvous 文件已发布。
+- 冷启动首轮在设置页出现“启动超时,请检查服务是否正常。”；宿主随后完成启动。点击界面现有“重新启动”后，控制器成功 attach 到已运行宿主，状态变为“本地插件服务：已连接”，错误提示消失。这验证了超时后手动重试恢复路径；首轮确实超出 UI 的启动 deadline，因此不把它记作首轮自动启动在 deadline 内成功。
+- 启动脚本捕获日志只有窗口启动提示；宿主 stdout/stderr 仍为 ignore，因此不声称获得了宿主内部日志。此轮未发现路径 `permission-denied`；Agent 连接仍显示“未连接”，这与本地宿主状态分开。
+- 默认 profile 截图：`local-host-running-default-profile-2026-11-23.png`。原有配置未被清理；独立验收 profile 也保持运行。
+
 ## 变更范围
 
 - `apps/desktop/src/local-host/client.ts`：新增 canonical Electron executable 解析 helper；通用启动路径对 executable/entry 的严格 realpath 检查、私有目录 ACL 和认证没有放宽。

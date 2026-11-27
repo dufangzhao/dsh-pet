@@ -677,6 +677,48 @@ body[data-motion='off'] * {
   color: var(--ink);
   font: inherit;
 }
+.magpie-model {
+  display: grid;
+  gap: 8px;
+}
+.magpie-model__field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.magpie-model__select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1.5px solid var(--field);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.magpie-model__select:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.magpie-model__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.magpie-model__status,
+.magpie-model__status p,
+.magpie-model__error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.magpie-model__status {
+  color: var(--ink-quiet);
+}
+.magpie-model__error {
+  color: var(--pk-danger);
+}
 .inputForm[data-multiline] {
   height: auto;
   align-items: stretch;

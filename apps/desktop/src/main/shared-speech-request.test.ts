@@ -8,7 +8,7 @@ const unavailable = async <T>(): Promise<Result<T>> => ({
   ok: false,
   error: makeError('unavailable', false),
 });
-it('admits only console configuration and exact Pet cleanup ACK without a service/token lookup', async () => {
+it('admits Pet and Settings configuration, with exact Pet cleanup independent of a service lookup', async () => {
   const controller = {
     getState: vi.fn(async () => ({ ok: true as const, value: initialDesktopSpeechState() })),
     stop: vi.fn(async () => ({ ok: true as const, value: initialDesktopSpeechState() })),
@@ -49,6 +49,12 @@ it('admits only console configuration and exact Pet cleanup ACK without a servic
     role: 'pet' as const,
   };
   const frame = {};
+  const setEnabled = vi.fn(async () => controller.getState());
+  const call = (
+    caller: Parameters<typeof handleDesktopSpeechRequest>[0],
+    action: Parameters<typeof handleDesktopSpeechRequest>[2],
+    args: unknown[],
+  ) => handleDesktopSpeechRequest(caller, frame, action, args, controller, service, setEnabled);
   const identity = {
     connectionId: 'old-connection',
     utteranceId: 'utterance',
@@ -65,58 +71,25 @@ it('admits only console configuration and exact Pet cleanup ACK without a servic
     remoteBinding: { providerRef: 'pet.tts-magpie/magpie', bindingId: 'binding' },
   };
   const released = { ...identity, sequence: 4, cleanup: 'settled' };
-  expect(
-    await handleDesktopSpeechRequest(
-      source,
-      frame,
-      'reportReleased',
-      [released],
-      controller,
-      service,
-    ),
-  ).toEqual({ ok: true, value: null });
+  expect(await call(source, 'reportReleased', [released])).toEqual({ ok: true, value: null });
   expect(service.speechSession).not.toHaveBeenCalled();
   expect(controller.reportReleased).toHaveBeenCalledWith(released, frame);
+  const settings = { ...source, role: 'console' as const };
+  expect(await call(settings, 'reportReleased', [released])).toMatchObject({
+    ok: false,
+    error: { code: 'permission-denied' },
+  });
   expect(
-    await handleDesktopSpeechRequest(
-      { ...source, role: 'console' },
-      frame,
-      'reportReleased',
-      [released],
-      controller,
-      service,
-    ),
-  ).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
-  expect(
-    await handleDesktopSpeechRequest(
-      { ...source, mainFrame: false },
-      frame,
-      'playerReady',
-      [{ ...identity, sequence: 0, format: SPEECH_FORMAT }],
-      controller,
-      service,
-    ),
+    await call({ ...source, mainFrame: false }, 'playerReady', [
+      { ...identity, sequence: 0, format: SPEECH_FORMAT },
+    ]),
   ).toMatchObject({ ok: false });
   expect(
-    await handleDesktopSpeechRequest(
-      source,
-      frame,
-      'consume',
-      [{ ...identity, sequence: 1, byteLength: 2 }, new Uint8Array(2)],
-      controller,
-      service,
-    ),
+    await call(source, 'consume', [{ ...identity, sequence: 1, byteLength: 2 }, new Uint8Array(2)]),
   ).toMatchObject({ ok: false });
-  expect(
-    await handleDesktopSpeechRequest(
-      source,
-      frame,
-      'consume',
-      [{ ...identity, sequence: 1, byteLength: 3 }],
-      controller,
-      service,
-    ),
-  ).toMatchObject({ ok: false });
+  expect(await call(source, 'consume', [{ ...identity, sequence: 1, byteLength: 3 }])).toMatchObject({
+    ok: false,
+  });
   const command = {
     providerRef: 'pet.tts-magpie/magpie',
     expectedRevision: 1,
@@ -129,26 +102,19 @@ it('admits only console configuration and exact Pet cleanup ACK without a servic
     },
   };
   const args = [{ connectionId: 'connection', command }];
-  expect(
-    await handleDesktopSpeechRequest(source, frame, 'saveTtsProvider', args, controller, service),
-  ).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
-  await handleDesktopSpeechRequest(
-    { ...source, role: 'console' },
-    frame,
-    'saveTtsProvider',
-    args,
-    controller,
-    service,
-  );
+  await call(source, 'saveTtsProvider', args);
+  await call(settings, 'saveTtsProvider', args);
   expect(session.saveProvider).toHaveBeenCalledWith(command);
-  expect(
-    await handleDesktopSpeechRequest(
-      { ...source, role: 'console' },
-      frame,
-      'readSpeech',
-      [{ connectionId: 'connection', url: 'https://other' }],
-      controller,
-      service,
-    ),
-  ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+  expect(session.saveProvider).toHaveBeenCalledTimes(2);
+  expect(await call(settings, 'readSpeech', [{ connectionId: 'connection', url: 'https://other' }]))
+    .toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+  const enable = { connectionId: 'connection', enabled: true };
+  expect(await call(source, 'setEnabled', [{ ...enable, pluginId: 'pet.other' }])).toMatchObject({
+    ok: false,
+    error: { code: 'invalid-input' },
+  });
+  expect(setEnabled).not.toHaveBeenCalled();
+  expect((await call(source, 'setEnabled', [enable])).ok).toBe(true);
+  expect(service.speechSession).toHaveBeenLastCalledWith({ connectionId: 'connection' });
+  expect(setEnabled).toHaveBeenCalledWith(source, session, true);
 });

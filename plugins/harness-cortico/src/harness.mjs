@@ -12,7 +12,13 @@ import {
   makeError,
 } from '@pet/contracts';
 import { register } from 'tsx/esm/api';
-import { parseInput, parseOptions, parseTool, toolSchemas } from './boundary.mjs';
+import {
+  documentWorkSchema,
+  parseInput,
+  parseOptions,
+  parseTool,
+  toolSchemas,
+} from './boundary.mjs';
 import { createScriptedClient, workSummary } from './scripted.mjs';
 import { ModelPermit } from './model-permit.ts';
 
@@ -401,8 +407,9 @@ export async function createCorticoHarness(rawOptions, ports) {
     };
     const descriptions = {
       say: 'Commit a complete formal answer for the current input.',
-      start_work:
-        'Start requested independent Node.js work with declared files and outputs; return its acceptance receipt before completion.',
+      start_work: options.documentWork
+        ? 'Create the requested .md or .txt file using the complete document content you draft. The receipt confirms acceptance. The later task result confirms completion and identifies the downloadable file.'
+        : 'Start requested independent Node.js work with declared files and outputs; return its acceptance receipt before completion.',
       stop_work:
         'Request cancellation of an authorized task; the receipt does not confirm process exit.',
       remember:
@@ -418,7 +425,11 @@ export async function createCorticoHarness(rawOptions, ports) {
             ? ['say', 'start_work', 'stop_work', 'list_work']
             : Object.keys(toolSchemas),
     );
-    const tools = Object.entries(toolSchemas)
+    if (options.documentWork && g.binding?.origin.kind !== 'owner') allowed.delete('start_work');
+    const schemas = options.documentWork
+      ? { ...toolSchemas, start_work: documentWorkSchema }
+      : toolSchemas;
+    const tools = Object.entries(schemas)
       .filter(([name]) => allowed.has(name))
       .map(([name, parameters]) => ({
         name,
@@ -429,7 +440,7 @@ export async function createCorticoHarness(rawOptions, ports) {
         handler: (raw, ctx) =>
           track(g, async () => {
             guard(g, ctx.signal);
-            const args = parseTool(name, raw);
+            const args = parseTool(name, raw, options.documentWork);
             if (!allowed.has(name)) throw new TypeError('Tool is unavailable to this input');
             const input = g.round?.inputs.find((candidate) => candidate.id === args.inputId);
             if (name !== 'list_work' && !input)
@@ -552,7 +563,12 @@ export async function createCorticoHarness(rawOptions, ports) {
       attach() {},
       systemSegments: async () => [
         { title: 'Persona', text: options.persona },
-        { title: 'Service contract', text: INSTRUCTIONS },
+        {
+          title: 'Service contract',
+          text: options.documentWork
+            ? `${INSTRUCTIONS}\nWhen the current user requests a downloadable text or Markdown document and start_work is available, submit the complete UTF-8 content through start_work. The task result is the source for claims that the file exists. If an operation needs a different file type or access to an existing path, explain the available .md and .txt document capability.`
+            : INSTRUCTIONS,
+        },
       ],
       async onDelivery() {
         try {

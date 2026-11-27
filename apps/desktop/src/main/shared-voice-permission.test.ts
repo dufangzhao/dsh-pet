@@ -1,19 +1,22 @@
 import { expect, it } from 'vitest';
 import type { Session, WebContents } from 'electron';
-import type { ConsoleWindow } from './windows/console-window.js';
-import type { SharedVoiceController } from './shared-voice-controller.js';
 import { installSharedVoicePermission } from './shared-voice-permission.js';
-it('admits only current console main-frame audio with an active capture lease; denies camera and other frames', () => {
+it('admits audio for the active Pet or Settings frame and denies other media and documents', () => {
   let check: NonNullable<Parameters<Session['setPermissionCheckHandler']>[0]> = () => false;
   let request: NonNullable<Parameters<Session['setPermissionRequestHandler']>[0]> = (
     _c,
     _p,
     respond,
   ) => respond(false);
-  let valid = true;
-  const frame = {},
-    url = 'file:///console/index.html';
-  const contents = { mainFrame: frame, getURL: () => url } as unknown as WebContents;
+  const frame = {};
+  const petFrame = {};
+  let leased: object | null = frame;
+  const url = 'file:///console/index.html';
+  const petUrl = 'file:///pet/index.html';
+  const webContents = (mainFrame: object, url: string) =>
+    ({ mainFrame, getURL: () => url, isDestroyed: () => false }) as unknown as WebContents;
+  const contents = webContents(frame, url);
+  const pet = webContents(petFrame, petUrl);
   const session = {
     setPermissionCheckHandler(fn: typeof check) {
       check = fn;
@@ -23,29 +26,31 @@ it('admits only current console main-frame audio with an active capture lease; d
     },
     setDisplayMediaRequestHandler() {},
   } as unknown as Session;
-  const settings = { current: { webContents: contents } } as unknown as ConsoleWindow;
-  const voice = {
-    microphoneAllowed: (owner: object) => owner === frame && valid,
-  } as unknown as SharedVoiceController;
-  installSharedVoicePermission(session, settings, url, voice);
+  installSharedVoicePermission(session, { microphoneAllowed: (owner) => owner === leased });
   const details = { isMainFrame: true, requestingUrl: url, mediaType: 'audio' } as const;
   expect(check(contents, 'media', 'file://', details)).toBe(true);
   expect(check(contents, 'media', 'file://', { ...details, isMainFrame: false })).toBe(false);
   expect(check(contents, 'media', 'file://', { ...details, mediaType: 'video' })).toBe(false);
   expect(check(contents, 'notifications', 'file://', details)).toBe(false);
-  expect(check({ ...contents } as unknown as WebContents, 'media', 'file://', details)).toBe(false);
+  expect(check(webContents({}, url), 'media', 'file://', details)).toBe(false);
+  expect(check(contents, 'media', 'file://', { ...details, requestingUrl: petUrl })).toBe(false);
+  expect(check(pet, 'media', 'file://', { ...details, requestingUrl: petUrl })).toBe(false);
+  leased = petFrame;
+  expect(check(pet, 'media', 'file://', { ...details, requestingUrl: petUrl })).toBe(true);
+  expect(check(contents, 'media', 'file://', details)).toBe(false);
   let allowed = false;
   const respond = (value: boolean) => {
     allowed = value;
   };
-  request(contents, 'media', respond, { ...details, mediaTypes: ['audio'] });
+  const petDetails = { ...details, requestingUrl: petUrl };
+  request(pet, 'media', respond, { ...petDetails, mediaTypes: ['audio'] });
   expect(allowed).toBe(true);
   for (const mediaTypes of [[], ['video'], ['audio', 'video']] as Array<Array<'audio' | 'video'>>) {
-    request(contents, 'media', respond, { ...details, mediaTypes });
+    request(pet, 'media', respond, { ...petDetails, mediaTypes });
     expect(allowed).toBe(false);
   }
-  valid = false;
-  expect(check(contents, 'media', 'file://', details)).toBe(false);
-  request(contents, 'media', respond, { ...details, mediaTypes: ['audio'] });
+  leased = null;
+  expect(check(pet, 'media', 'file://', petDetails)).toBe(false);
+  request(pet, 'media', respond, { ...petDetails, mediaTypes: ['audio'] });
   expect(allowed).toBe(false);
 });

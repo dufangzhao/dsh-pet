@@ -1,0 +1,19 @@
+{
+  "executable": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-first-use-20261127\\Pet.exe",
+  "profile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\chief-first-use-remote-Owou8h",
+  "keyboard": "Tab, typing, Enter",
+  "malformedAddress": "输入不符合约定",
+  "timeout": {
+    "milliseconds": 20352,
+    "code": "timeout",
+    "copy": "操作超时",
+    "pendingRequests": 1
+  },
+  "recovery": {
+    "phase": "live",
+    "endpoint": "http://127.0.0.1:4151",
+    "sameAgent": true,
+    "qqInvitation": true,
+    "settingsVisible": false
+  }
+}

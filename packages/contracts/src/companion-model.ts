@@ -15,6 +15,29 @@ export interface CompanionModelCredentialView {
   readonly version: string;
   readonly writable: boolean;
 }
+export const COMPANION_MAGPIE_CONNECTOR_ID = 'pet.model-connection-magpie/magpie';
+
+export type CompanionMagpieSource = 'handoff' | 'local-gateway';
+export function isCompanionMagpieSource(value: unknown): value is CompanionMagpieSource {
+  return value === 'handoff' || value === 'local-gateway';
+}
+
+export interface CompanionMagpieModel {
+  readonly id: string;
+  readonly label: string;
+}
+export interface CompanionMagpieCatalog {
+  readonly status: 'ready' | 'unlinked' | 'empty' | 'invalid';
+  readonly revision: string | null;
+  readonly models: readonly CompanionMagpieModel[];
+  /** Omitted by the original Pet Agent handoff. */
+  readonly source?: CompanionMagpieSource;
+}
+export interface CompanionMagpieSelection {
+  readonly catalogRevision: string;
+  readonly modelId: string;
+  readonly source?: CompanionMagpieSource;
+}
 export interface CompanionModelConnectorView {
   readonly id: string;
   readonly label: string;
@@ -23,6 +46,8 @@ export interface CompanionModelConnectorView {
   readonly settings: ResponsesConnectionSettings | null;
   readonly model: string | null;
   readonly credential: CompanionModelCredentialView;
+  /** Present when the saved model depends on the Magpie catalog. */
+  readonly magpie?: { readonly available: boolean; readonly source?: CompanionMagpieSource };
 }
 export interface CompanionModelBindingView {
   readonly connectorId: string;
@@ -55,6 +80,8 @@ export interface CompanionModelSaveCommand {
   readonly expectedConfigRevision: number;
   readonly mode: 'scripted' | 'model';
   readonly config?: JsonObject;
+  /** A catalog selection and a manual config are mutually exclusive. */
+  readonly magpie?: CompanionMagpieSelection;
 }
 export interface CompanionModelCredentialCommand {
   readonly connectorId: string;

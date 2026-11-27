@@ -1220,6 +1220,90 @@ body {
   outline: 2px solid var(--pet-popover-focus);
   outline-offset: 1px;
 }
+/* 首次引导的远端地址与令牌：就在气泡里填，尺寸跟选项一样紧凑。 */
+.pet-bubble__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0 13px;
+}
+.pet-bubble__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pet-bubble__field-label {
+  color: var(--pet-popover-muted);
+  font-size: 12px;
+}
+.pet-bubble__input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--pet-control-line);
+  border-radius: 8px;
+  background: var(--pet-field);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.pet-bubble__input:focus-visible {
+  outline: 2px solid var(--pet-popover-focus);
+  outline-offset: 1px;
+}
+.pet-bubble__input[readonly] {
+  opacity: 0.7;
+}
+.pet-bubble__field-error {
+  color: var(--pet-error);
+  font-size: 12px;
+}
+.pet-bubble__submit {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pet-bubble__submit:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.pet-bubble__submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.pet-bubble__submit[aria-busy='true'] {
+  cursor: progress;
+}
+.pet-bubble__submit:focus-visible {
+  outline: 2px solid var(--pet-popover-focus);
+  outline-offset: 1px;
+}
+.pet-bubble__magpie .magpie-model__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pet-bubble__magpie .pet-bubble__submit {
+  padding-inline: 9px;
+}
+.pet-bubble__magpie-status {
+  margin: 0;
+  color: var(--pet-popover-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.pet-bubble__magpie-status p {
+  margin: 0 0 2px;
+}
+.pet-bubble__magpie .pet-bubble__action-error {
+  margin: 0;
+}
 .pet-transcript__label {
   display: block;
   font-size: 11px;

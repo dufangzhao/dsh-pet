@@ -1,0 +1,275 @@
+{
+  "startedAt": "2026-11-25T12:43:59.070Z",
+  "executable": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-local-agent-20261125\\Pet.exe",
+  "profile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-first-use-evidence-20261125\\profile-RHqMgJ",
+  "observations": {
+    "runtime": {
+      "pid": 35392,
+      "version": "0.1.0-local-agent.20261125.1",
+      "packaged": true,
+      "profile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-first-use-evidence-20261125\\profile-RHqMgJ",
+      "noSandbox": false,
+      "windows": [
+        {
+          "url": "file:///C:/Users/kingBZ/Documents/DeepSeek-WorkSpace/Projects/dsh-pet/dist/portable/windows-local-agent-20261125/resources/app/dist/renderer/console/index.html",
+          "visible": false,
+          "bounds": {
+            "x": 360,
+            "y": 120,
+            "width": 1200,
+            "height": 800
+          }
+        },
+        {
+          "url": "file:///C:/Users/kingBZ/Documents/DeepSeek-WorkSpace/Projects/dsh-pet/dist/portable/windows-local-agent-20261125/resources/app/dist/renderer/pet/index.html",
+          "visible": true,
+          "bounds": {
+            "x": 1516,
+            "y": 596,
+            "width": 380,
+            "height": 420
+          }
+        }
+      ]
+    },
+    "bubbleText": "初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。\n\n自动部署本地 Agent\n连接远端 Agent",
+    "beforeIdle": {
+      "choice": {
+        "ok": true,
+        "value": {
+          "mode": "unset",
+          "timestamp": 0
+        }
+      },
+      "state": {
+        "ok": true,
+        "value": {
+          "version": 1,
+          "revision": 2,
+          "source": "ready",
+          "mode": "local-host",
+          "localAgent": {
+            "phase": "stopped",
+            "error": null
+          },
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": null,
+          "phase": "idle",
+          "confirmedAt": null,
+          "snapshot": null,
+          "pending": [],
+          "error": null
+        }
+      }
+    },
+    "agentPidsBefore": [
+      "3048",
+      "28960"
+    ],
+    "afterIdle": {
+      "choice": {
+        "ok": true,
+        "value": {
+          "mode": "unset",
+          "timestamp": 0
+        }
+      },
+      "state": {
+        "ok": true,
+        "value": {
+          "version": 1,
+          "revision": 2,
+          "source": "ready",
+          "mode": "local-host",
+          "localAgent": {
+            "phase": "stopped",
+            "error": null
+          },
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": null,
+          "phase": "idle",
+          "confirmedAt": null,
+          "snapshot": null,
+          "pending": [],
+          "error": null
+        }
+      }
+    },
+    "choices": [
+      {
+        "label": "自动部署本地 Agent",
+        "tabIndex": 0,
+        "disabled": "false",
+        "ariaBusy": "false"
+      },
+      {
+        "label": "连接远端 Agent",
+        "tabIndex": 0,
+        "disabled": "false",
+        "ariaBusy": "false"
+      }
+    ],
+    "storedChoiceFile": {
+      "file": "cbb14ca1550391083e355d19755d87875baff7c80e2cd12a809f43bef1f4022f.config.json",
+      "parsed": {
+        "format": 1,
+        "pluginId": "host.deployment-choice",
+        "instanceId": "default",
+        "schemaVersion": 1,
+        "revision": 1,
+        "data": {
+          "mode": "unset",
+          "timestamp": 0
+        }
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "packaged-exe",
+      "ok": true,
+      "detail": {
+        "packaged": true
+      }
+    },
+    {
+      "name": "no-no-sandbox-switch",
+      "ok": true,
+      "detail": {
+        "noSandbox": false
+      }
+    },
+    {
+      "name": "profile-isolated",
+      "ok": true,
+      "detail": {
+        "profile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-first-use-evidence-20261125\\profile-RHqMgJ"
+      }
+    },
+    {
+      "name": "settings-window-hidden-on-first-run",
+      "ok": true,
+      "detail": {
+        "console": {
+          "url": "file:///C:/Users/kingBZ/Documents/DeepSeek-WorkSpace/Projects/dsh-pet/dist/portable/windows-local-agent-20261125/resources/app/dist/renderer/console/index.html",
+          "visible": false,
+          "bounds": {
+            "x": 360,
+            "y": 120,
+            "width": 1200,
+            "height": 800
+          }
+        }
+      }
+    },
+    {
+      "name": "bubble-offers-local",
+      "ok": true,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "bubble-offers-remote",
+      "ok": true,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "bubble-is-the-question",
+      "ok": true,
+      "detail": {
+        "bubbleText": "初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。\n\n自动部署本地 Agent\n连接远端 Agent"
+      }
+    },
+    {
+      "name": "choice-unset-before-click",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "value": {
+          "mode": "unset",
+          "timestamp": 0
+        }
+      }
+    },
+    {
+      "name": "stored-mode-unset",
+      "ok": true,
+      "detail": {
+        "file": "cbb14ca1550391083e355d19755d87875baff7c80e2cd12a809f43bef1f4022f.config.json",
+        "parsed": {
+          "format": 1,
+          "pluginId": "host.deployment-choice",
+          "instanceId": "default",
+          "schemaVersion": 1,
+          "revision": 1,
+          "data": {
+            "mode": "unset",
+            "timestamp": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "local-agent-not-started",
+      "ok": true,
+      "detail": {
+        "phase": "stopped",
+        "mode": "local-host"
+      }
+    },
+    {
+      "name": "still-unset-after-idle",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "value": {
+          "mode": "unset",
+          "timestamp": 0
+        }
+      }
+    },
+    {
+      "name": "stored-revision-unchanged",
+      "ok": true,
+      "detail": {
+        "before": 1,
+        "after": 1,
+        "data": {
+          "mode": "unset",
+          "timestamp": 0
+        }
+      }
+    },
+    {
+      "name": "local-agent-still-stopped",
+      "ok": true,
+      "detail": {
+        "phase": "stopped"
+      }
+    },
+    {
+      "name": "choices-keyboard-reachable",
+      "ok": true,
+      "detail": [
+        {
+          "label": "自动部署本地 Agent",
+          "tabIndex": 0,
+          "disabled": "false",
+          "ariaBusy": "false"
+        },
+        {
+          "label": "连接远端 Agent",
+          "tabIndex": 0,
+          "disabled": "false",
+          "ariaBusy": "false"
+        }
+      ]
+    }
+  ],
+  "finishedAt": "2026-11-25T12:44:14.444Z"
+}

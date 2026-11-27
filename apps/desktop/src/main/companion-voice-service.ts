@@ -22,6 +22,7 @@ export interface CompanionVoiceSession {
   saveSettings(command: VoiceSettingsCommand): Promise<Result<VoiceView>>;
   saveProvider(command: VoiceProviderCommand): Promise<Result<VoiceView>>;
   catalog(target: { providerRef: string; bindingId: string }): Promise<Result<VoiceCatalog>>;
+  testConnection(target: { providerRef: string; bindingId: string }): Promise<Result<null>>;
   begin(selection: VoiceBeginSelection, signal: AbortSignal): Promise<Result<VoiceTicket>>;
   upload(
     ticket: VoiceTicket,

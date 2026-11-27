@@ -46,6 +46,7 @@ export interface CompanionSpeechSession {
   readSpeech(signal?: AbortSignal): Promise<Result<SpeechView>>;
   saveProvider(command: SpeechProviderCommand): Promise<Result<SpeechView>>;
   catalog(input: SpeechRemoteBinding): Promise<Result<SpeechCatalog>>;
+  testConnection(input: SpeechRemoteBinding): Promise<Result<null>>;
   begin(input: SpeechBegin, signal: AbortSignal): Promise<Result<SpeechUtteranceReceipt>>;
   reserve(input: SpeechSegmentKey, signal: AbortSignal): Promise<Result<SpeechSegmentReceipt>>;
   consumeAudio(

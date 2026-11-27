@@ -21,7 +21,17 @@ export class LocalAgentLifecycle {
   ) {}
 
   select(mode: DeploymentMode, retry = false): void {
-    if (this.#closed || (this.#mode === mode && !(retry && this.#phase === 'failed'))) return;
+    if (this.#closed) return;
+    if (this.#mode === mode) {
+      if (!retry) return;
+      if (mode === 'local' && this.#phase === 'running') {
+        const reconnecting = this.companion.reconnectOwnedAgent();
+        if (reconnecting)
+          this.#work = Promise.all([this.#work, reconnecting]).then(() => undefined);
+        return;
+      }
+      if (this.#phase !== 'failed') return;
+    }
     this.#mode = mode;
     this.#attempt?.abort();
     const attempt = new AbortController();
@@ -44,6 +54,7 @@ export class LocalAgentLifecycle {
         if (!signal.aborted) this.#publish('failed', error);
         return;
       }
+      let failureStage: DesktopLocalAgentState['failureStage'] = 'start';
       try {
         const service = await this.start(signal);
         this.#service = service;
@@ -51,6 +62,7 @@ export class LocalAgentLifecycle {
         signal.throwIfAborted();
         void service.exited.then(() => this.#unexpectedExit(service, attempt));
         this.#publish('running');
+        failureStage = 'connect';
         const result = await this.companion.connectOwnedAgent(endpoint, signal);
         signal.throwIfAborted();
         if (!result.ok) throw new KernelFault(result.error.code);
@@ -65,7 +77,8 @@ export class LocalAgentLifecycle {
         } catch (cleanupError) {
           failure = cleanupError;
         }
-        if (active && this.#attempt === attempt && !this.#closed) this.#publish('failed', failure);
+        if (active && this.#attempt === attempt && !this.#closed)
+          this.#publish('failed', failure, failureStage);
       }
     });
   }
@@ -83,9 +96,17 @@ export class LocalAgentLifecycle {
     if (work.status === 'rejected') throw work.reason;
   }
 
-  #publish(phase: DesktopLocalAgentState['phase'], error?: unknown): void {
+  #publish(
+    phase: DesktopLocalAgentState['phase'],
+    error?: unknown,
+    failureStage?: DesktopLocalAgentState['failureStage'],
+  ): void {
     this.#phase = phase;
-    this.companion.setLocalAgent({ phase, error: error === undefined ? null : problem(error) });
+    this.companion.setLocalAgent({
+      phase,
+      error: error === undefined ? null : problem(error),
+      ...(failureStage === undefined ? {} : { failureStage }),
+    });
   }
 
   async #stop(): Promise<number | null | undefined> {

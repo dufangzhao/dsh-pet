@@ -1,0 +1,162 @@
+{
+  "executablePath": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-magpie-first-use-20261128\\Pet.exe",
+  "profiles": [
+    "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-NwrcaY",
+    "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-v195i5"
+  ],
+  "results": [
+    {
+      "name": "native instance started",
+      "pid": 36488,
+      "executablePath": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-magpie-first-use-20261128\\Pet.exe",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-NwrcaY"
+    },
+    {
+      "name": "ordinary blank",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-NwrcaY",
+      "mode": "unset",
+      "revision": 1,
+      "settingsVisible": false
+    },
+    {
+      "name": "dismissed connection and picker can resume before QQ",
+      "sameAgent": true
+    },
+    {
+      "name": "ordinary connected before picker",
+      "mode": "local-host",
+      "phase": "live",
+      "localPhase": "running"
+    },
+    {
+      "name": "refresh, choose and save",
+      "model": "pet-qa/mock-alpha",
+      "inference": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "explicit connection test",
+      "model": "pet-qa/mock-alpha",
+      "upstream": "mock-alpha",
+      "failed": true,
+      "inference": 1
+    },
+    {
+      "name": "explicit connection test",
+      "model": "pet-qa/mock-alpha",
+      "upstream": "mock-alpha",
+      "failed": false,
+      "inference": 1
+    },
+    {
+      "name": "ordinary advanced to QQ",
+      "settingsVisible": false,
+      "inference": 0
+    },
+    {
+      "name": "quit from pet menu",
+      "pid": 36488,
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-NwrcaY",
+      "exitCode": 0,
+      "remainingProcessCount": 0
+    },
+    {
+      "name": "native instance started",
+      "pid": 34888,
+      "executablePath": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-magpie-first-use-20261128\\Pet.exe",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-v195i5"
+    },
+    {
+      "name": "group blank",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-v195i5",
+      "mode": "unset",
+      "revision": 1,
+      "settingsVisible": false
+    },
+    {
+      "name": "group connected before picker",
+      "mode": "local-host",
+      "phase": "live",
+      "localPhase": "running"
+    },
+    {
+      "name": "distinguished unlinked, empty and invalid catalogs",
+      "inference": 0
+    },
+    {
+      "name": "refresh, choose and save",
+      "model": "group/pet-model",
+      "inference": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "quit from pet menu",
+      "pid": 34888,
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-v195i5",
+      "exitCode": 0,
+      "remainingProcessCount": 0
+    },
+    {
+      "name": "native instance started",
+      "pid": 32680,
+      "executablePath": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-magpie-first-use-20261128\\Pet.exe",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-v195i5"
+    },
+    {
+      "name": "incomplete profile resumed",
+      "model": "group/pet-model",
+      "sameAgent": true,
+      "inference": 0
+    },
+    {
+      "name": "explicit connection test",
+      "model": "group/pet-model",
+      "upstream": "mock-beta",
+      "failed": false,
+      "inference": 1
+    },
+    {
+      "name": "group advanced to QQ",
+      "settingsVisible": false,
+      "inference": 0
+    },
+    {
+      "name": "quit from pet menu",
+      "pid": 32680,
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-v195i5",
+      "exitCode": 0,
+      "remainingProcessCount": 0
+    },
+    {
+      "name": "native instance started",
+      "pid": 28080,
+      "executablePath": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-magpie-first-use-20261128\\Pet.exe",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-v195i5"
+    },
+    {
+      "name": "configured restart and Settings read-back",
+      "model": "group/pet-model",
+      "sameAgent": true
+    },
+    {
+      "name": "chat after restart",
+      "model": "group/pet-model",
+      "upstream": "mock-beta",
+      "inference": 1
+    },
+    {
+      "name": "quit from pet menu",
+      "pid": 28080,
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-v195i5",
+      "exitCode": 0,
+      "remainingProcessCount": 0
+    }
+  ],
+  "upstream": []
+}

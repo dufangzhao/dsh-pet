@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import {
   isKernelErrorCode,
   isCompanionRecordId,
+  isCompanionMagpieSource,
   makeError,
   QQ_OFFICIAL_PLUGIN_ID,
   QQ_ONEBOT_PLUGIN_ID,
@@ -450,6 +451,18 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
       send(response, 200, { ok: true, value: await options.runtime.memoryView() });
       return;
     }
+    if (method === 'GET' && pathname === '/api/model/magpie-catalog') {
+      if (!writable) throw new KernelFault('permission-denied');
+      if (!options.models) throw new KernelFault('not-ready');
+      const source = url.searchParams.get('source') ?? 'handoff';
+      if (
+        !isCompanionMagpieSource(source) ||
+        [...url.searchParams].length !== (url.searchParams.has('source') ? 1 : 0)
+      )
+        throw new KernelFault('invalid-input');
+      send(response, 200, { ok: true, value: await options.models.readMagpieCatalog(source) });
+      return;
+    }
     if (method === 'GET' && pathname === '/api/model') {
       if (!options.models) throw new KernelFault('not-ready');
       send(response, 200, { ok: true, value: modelIngress(await options.models.view(), writable) });
@@ -518,6 +531,8 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
     const id = commandId(input);
     if (pathname === '/api/model' || pathname === '/api/model/test') {
       if (!options.models) throw new KernelFault('not-ready');
+      if (pathname === '/api/model' && Object.hasOwn(input, 'magpie') && !writable)
+        throw new KernelFault('permission-denied');
       const result =
         pathname === '/api/model'
           ? await options.models.save(input)

@@ -12,6 +12,8 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type JSX } from
 import { PetAvatar } from '../../pet/PetAvatar.js';
 import { usePokeableAvatar } from '../preview-behavior.js';
 import { PET_PALETTES } from '../palettes.js';
+import { MagpieModelPicker } from '../../shared/MagpieModelPicker.js';
+import { isLiveLocalAgent, magpieConnector } from '../../shared/magpie-model.js';
 import type { CompanionView } from '../../shared/use-companion.js';
 import type { LocalPresentationView } from '../../shared/use-local-presentation.js';
 import { useDeploymentChoice, type DeploymentMode } from '../../shared/use-deployment-choice.js';
@@ -598,6 +600,9 @@ export function ModelCard({ companion }: { companion: CompanionView }): JSX.Elem
             />
           )}
         </div>
+      )}
+      {isLiveLocalAgent(state) && magpieConnector(view) && (
+        <MagpieModelPicker key={connectionId} companion={companion} />
       )}
       {open ? (
         <ModelDialog

@@ -41,7 +41,9 @@ const final: VoiceCaptureResult = {
 };
 function fixture() {
   const initialFrame = {};
-  let frame: object | null = initialFrame;
+  let frame = initialFrame;
+  const petFrame = {};
+  let petVisible = true;
   const source = new AbortController();
   const connection = new AbortController();
   const owner: OwnerRef = { pluginId: 'pet.audio-capture', instanceId: 'default', generation: 1 };
@@ -57,9 +59,12 @@ function fixture() {
     saveSettings: vi.fn(),
     saveProvider: vi.fn(),
     catalog: vi.fn(),
-    begin: vi.fn(async () => ({ ok: true as const, value: ticket })),
-    upload: vi.fn(async () => ({ ok: true as const, value: final })),
-    result: vi.fn(async () => ({ ok: true as const, value: final })),
+    begin: vi.fn(async (input) => ({
+      ok: true as const,
+      value: { ...ticket, captureId: input.captureId, finishMode: input.finishMode },
+    })),
+    upload: vi.fn(async (boundTicket) => ({ ok: true as const, value: { ...final, ticket: boundTicket } })),
+    result: vi.fn(async (boundTicket) => ({ ok: true as const, value: { ...final, ticket: boundTicket } })),
     cancel: vi.fn(async () => ({
       ok: true as const,
       value: { ...final, phase: 'cancelled' as const },
@@ -92,7 +97,7 @@ function fixture() {
   const controller = new SharedVoiceController(
     service,
     host,
-    () => frame,
+    (candidate) => candidate === frame || (candidate === petFrame && petVisible),
     () => {},
   );
   const key = { connectionId: 'connection', captureId: 'capture' };
@@ -110,8 +115,13 @@ function fixture() {
     key,
     input,
     initialFrame,
+    petFrame,
     source,
     service,
+    hidePet() {
+      petVisible = false;
+      controller.ownerHidden(petFrame);
+    },
     replaceFrame() {
       frame = {};
       return frame;
@@ -136,7 +146,7 @@ it('forwards the rendered selection and rejects stale configuration before any m
   ).toMatchObject({ ok: false, error: { code: 'conflict' } });
   expect(f.session.begin).toHaveBeenCalledWith(
     {
-      captureId: 'capture',
+      captureId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       expectedFeatureRevision: 0,
       providerRef: 'pet.asr-magpie/magpie',
       bindingId: 'old-binding',
@@ -214,6 +224,33 @@ it('rejects nonfinite PCM, duplicate/out of order sequence and bytes after a par
   await f.controller.cancelCapture(f.key, f.initialFrame);
   await f.controller.close();
 });
+it('serializes both native frames and keeps a hidden owner in cleanup until its release', async () => {
+  const f = fixture();
+  const started = await f.controller.begin(f.input, f.petFrame);
+  expect(started).toEqual({ ok: true, value: ticket });
+  const serviceId = vi.mocked(f.session.begin).mock.calls[0]?.[0].captureId;
+  expect(serviceId).not.toBe(ticket.captureId);
+  expect(f.controller.microphoneAllowed(f.petFrame)).toBe(true);
+  expect(f.controller.microphoneAllowed(f.initialFrame)).toBe(false);
+  expect(await f.controller.getState(f.initialFrame)).toMatchObject({
+    value: { captureId: null, samples: 0 },
+  });
+  expect(await f.controller.begin(f.input, f.initialFrame)).toMatchObject({
+    ok: false,
+    error: { code: 'conflict' },
+  });
+  f.hidePet();
+  expect(f.controller.microphoneAllowed(f.petFrame)).toBe(false);
+  expect(await f.controller.reportCaptureReleased(f.key, f.initialFrame)).toMatchObject({
+    ok: false,
+    error: { code: 'stale-owner' },
+  });
+  expect(f.released()).toBe(false);
+  expect((await f.controller.reportCaptureReleased(f.key, f.petFrame)).ok).toBe(true);
+  await f.controller.close();
+  expect(f.session.cancel).toHaveBeenCalledWith(expect.objectContaining({ captureId: serviceId }));
+  expect(f.released()).toBe(true);
+});
 it('retarget joins real release; exact old ACK does zero service I/O, replacement frame cannot ACK or grant permission', async () => {
   const f = fixture();
   await f.controller.begin(f.input, f.initialFrame);
@@ -284,9 +321,19 @@ it('coalesces finish and retains failed upload for explicit result recovery, nev
   const first = f.controller.finishCapture(f.key, f.initialFrame, 0);
   expect(f.controller.finishCapture(f.key, f.initialFrame, 0)).toBe(first);
   expect((await first).ok).toBe(false);
-  expect((await f.controller.readCaptureResult({ ...f.key, ...ticket }, f.initialFrame)).ok).toBe(
-    true,
-  );
+  const resultKey = { ...f.key, ...ticket };
+  expect(await f.controller.readCaptureResult(resultKey, f.petFrame)).toMatchObject({
+    ok: false,
+    error: { code: 'stale-owner' },
+  });
+  expect(f.session.result).not.toHaveBeenCalled();
+  expect(await f.controller.readCaptureResult(resultKey, f.initialFrame)).toEqual({
+    ok: true,
+    value: final,
+  });
+  const internalTicket = vi.mocked(f.session.upload).mock.calls[0]?.[0];
+  expect(internalTicket?.captureId).not.toBe(resultKey.captureId);
+  expect(f.session.result).toHaveBeenCalledWith(internalTicket, expect.any(AbortSignal));
   expect(f.session.upload).toHaveBeenCalledTimes(1);
   expect(await f.controller.getState()).toMatchObject({ ok: true, value: { phase: 'idle' } });
   await f.controller.close();

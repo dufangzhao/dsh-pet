@@ -1,0 +1,5 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/backend/companion-service.md", "reason": "持续运行时和任务契约"}
+{"file": ".trellis/spec/backend/shared-voice-input.md", "reason": "麦克风与 ASR 契约"}
+{"file": ".trellis/spec/backend/shared-speech-output.md", "reason": "TTS 生命周期"}
+{"file": ".trellis/spec/frontend/shared-desktop-entry.md", "reason": "桌宠双窗口与配置归属"}

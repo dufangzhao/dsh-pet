@@ -1,0 +1,369 @@
+{
+  "schema": "qa-first-use-acceptance-v2",
+  "startedAt": "2026-11-27T05:45:06.346Z",
+  "executable": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-first-use-20261127\\Pet.exe",
+  "remoteUrl": "http://127.0.0.1:4151",
+  "otherUrl": "http://127.0.0.1:4152",
+  "tokenBytes": 64,
+  "cases": [
+    {
+      "scope": "local",
+      "name": "blank-profile-asks-first",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 6,
+        "bubbleText": "初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。自动部署本地 Agent连接远端 Agent"
+      }
+    },
+    {
+      "scope": "local",
+      "name": "ask-offers-both-modes",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "buttons": [
+          {
+            "label": "自动部署本地 Agent",
+            "disabled": false,
+            "busy": false
+          },
+          {
+            "label": "连接远端 Agent",
+            "disabled": false,
+            "busy": false
+          }
+        ]
+      }
+    },
+    {
+      "scope": "local",
+      "name": "nothing-starts-before-choice",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "choice": {
+          "mode": "unset",
+          "timestamp": 0
+        },
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "idle",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": null,
+          "agentId": null,
+          "epoch": null,
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-shows-progress",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 1,
+        "text": "正在启动本地 Agent…",
+        "msFromClick": 1047
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-reaches-connected",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 4260,
+        "text": "已连接本地 Agent。继续",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": "12a58064-eba5-4d22-a3e9-fa92b378440f",
+          "agentId": "abfd9a4b-fa0d-48b8-b32a-e5f5bc2b4bad",
+          "epoch": "fb002ac5-7c2a-4529-8f53-334746a1e8e0",
+          "errorCode": null
+        },
+        "msFromClick": 5360
+      }
+    },
+    {
+      "scope": "local",
+      "name": "single-agent-process-after-double-click",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "childPids": [
+          36824
+        ]
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-offers-continue",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "buttons": [
+          {
+            "label": "继续",
+            "disabled": false,
+            "busy": false
+          }
+        ]
+      }
+    },
+    {
+      "scope": "local",
+      "name": "settings-hidden-throughout",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "local",
+      "name": "settings-shows-same-connection",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "statusText": "已连接 · 最后确认 13:45",
+        "deploymentChoice": {
+          "mode": "local",
+          "timestamp": 1795758307985
+        },
+        "fromSettings": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": "12a58064-eba5-4d22-a3e9-fa92b378440f",
+          "agentId": "abfd9a4b-fa0d-48b8-b32a-e5f5bc2b4bad",
+          "epoch": "fb002ac5-7c2a-4529-8f53-334746a1e8e0",
+          "errorCode": null
+        },
+        "fromPet": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": "12a58064-eba5-4d22-a3e9-fa92b378440f",
+          "agentId": "abfd9a4b-fa0d-48b8-b32a-e5f5bc2b4bad",
+          "epoch": "fb002ac5-7c2a-4529-8f53-334746a1e8e0",
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "continue-shows-qq-invitation-first",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 1,
+        "text": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+        "actions": [
+          {
+            "label": "打开 QQ 接入设置",
+            "tag": "button"
+          }
+        ],
+        "guideOpenedImmediately": null
+      }
+    },
+    {
+      "scope": "local",
+      "name": "qq-accept-opens-guide-in-bubble",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "clicked": "打开 QQ 接入设置",
+        "waitedMs": 2,
+        "guide": {
+          "visible": true,
+          "label": "QQ 接入向导",
+          "text": "想用哪个客户端接入 QQ？官方 QQ 机器人NapCatSnowLuma已有 OneBot 客户端稍后再说"
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "qq-guide-reaches-basic-form",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "pickedClient": "官方 QQ 机器人",
+        "triedClients": [
+          "官方 QQ 机器人"
+        ],
+        "startHostClicked": "clicked",
+        "waitedMs": 13004,
+        "inputs": [
+          {
+            "type": "input",
+            "placeholder": "",
+            "readOnly": false
+          }
+        ],
+        "buttons": [
+          "更换客户端",
+          "保存 AppID",
+          "稍后再说"
+        ],
+        "text": "官方 QQ 机器人更换客户端未启用AppID保存 AppID稍后再说",
+        "reason": null
+      }
+    },
+    {
+      "scope": "local",
+      "name": "settings-still-hidden-after-qq-accept",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "local",
+      "name": "quit-stops-owned-agent",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "exitCode": 0,
+        "ownedBeforeQuit": [
+          36824
+        ],
+        "stillAlive": []
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "other-window-pushed-new-endpoint",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "draftRevision": 1,
+        "baseUrlAfterConsole": "http://127.0.0.1:4152",
+        "revisionAfterConsole": 2
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "draft-revision-conflict-not-overwritten",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 5,
+        "msFromSubmit": 5,
+        "baseUrlAfterSubmit": "http://127.0.0.1:4152",
+        "expectedToSurvive": "http://127.0.0.1:4152",
+        "draftWanted": "http://127.0.0.1:4151",
+        "connectDisabled": true,
+        "buttons": [
+          {
+            "label": "读取最新 Agent 地址",
+            "busy": false,
+            "disabled": false
+          },
+          {
+            "label": "连接",
+            "busy": false,
+            "disabled": true
+          }
+        ],
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "offline",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4152",
+          "configRevision": 2,
+          "connectionId": "92abcd8a-3e2b-47a0-8441-e9bade874dc2",
+          "agentId": null,
+          "epoch": null,
+          "errorCode": "network"
+        }
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "conflict-surfaces-a-message",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "formError": "Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。",
+        "alert": "Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。",
+        "bubbleText": "这次没能连接，改一下再试。改用本地 Agent远端地址管理令牌Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。读取最新 Agent 地址连接",
+        "reason": null
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "reread-then-connect-recovers",
+      "status": "fail",
+      "detail": {
+        "evidenceType": "portable-package",
+        "rereadClicked": true,
+        "connectEnabledAfterReread": true,
+        "urlAt": 0,
+        "pwAt": 1,
+        "waitedMs": 60077,
+        "phase": "offline",
+        "baseUrl": "http://127.0.0.1:4152"
+      }
+    }
+  ],
+  "notes": [],
+  "settingsWindowSightings": [],
+  "localProfile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-acceptance-profiles-v2\\local-ZExKE9",
+  "localState": {
+    "ok": true,
+    "source": "ready",
+    "mode": "local-host",
+    "phase": "live",
+    "localPhase": "running",
+    "localError": null,
+    "failureStage": null,
+    "baseUrl": "",
+    "configRevision": 1,
+    "connectionId": "12a58064-eba5-4d22-a3e9-fa92b378440f",
+    "agentId": "abfd9a4b-fa0d-48b8-b32a-e5f5bc2b4bad",
+    "epoch": "fb002ac5-7c2a-4529-8f53-334746a1e8e0",
+    "errorCode": null
+  },
+  "conflictProfile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-acceptance-profiles-v2\\conflict-jpvUqf",
+  "finishedAt": "2026-11-27T05:46:45.253Z",
+  "counts": {
+    "pass": 17,
+    "fail": 1
+  }
+}

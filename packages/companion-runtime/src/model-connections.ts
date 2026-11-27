@@ -1,4 +1,4 @@
-import type { OwnerRef } from '@pet/contracts';
+import type { JsonObject, OwnerRef } from '@pet/contracts';
 import { KernelFault } from '@pet/host-kernel';
 import type { PluginContext } from '@pet/plugin-sdk';
 import { withSourceAuthority } from './source-authority.js';
@@ -37,6 +37,11 @@ export class ModelConnections {
     private readonly host: CompanionPluginHost,
     registrations: readonly ModelConnectionRegistration[],
     private readonly transport: (owner: OwnerRef, baseUrl: string) => AuthorizedResponseTransport,
+    private readonly checkAvailability?: (
+      key: string,
+      config: JsonObject,
+      revision: number,
+    ) => Promise<void>,
   ) {
     if (registrations.length > 16) throw new KernelFault('quota-exceeded');
     for (const registration of registrations) {
@@ -250,7 +255,7 @@ export class ModelConnections {
         this.host.verifySource(consumer.pluginId),
       );
     };
-    const guard = async (): Promise<void> => {
+    const guard = async (checkAvailability = false): Promise<void> => {
       if (!consumerCurrent()) throw new KernelFault('stale-owner');
       if (!this.sourceCurrent(captured)) {
         this.fence(captured);
@@ -259,6 +264,8 @@ export class ModelConnections {
       const config = await this.host.configs.get(identity(captured.owner.pluginId));
       if (!config.ok || config.value.revision !== captured.revision)
         throw new KernelFault('conflict');
+      if (checkAvailability)
+        await this.checkAvailability?.(captured.key, config.value.data, captured.revision);
     };
     return {
       respond: (request, options = {}) => {
@@ -278,7 +285,7 @@ export class ModelConnections {
                 captured.owner.pluginId,
                 [{ kind: 'files', scope: 'plugin-data', access: 'read' }],
                 async (sourceSignal) => {
-                  await guard();
+                  await guard(true);
                   let active = true;
                   let generation: Awaited<ReturnType<ResponseClient['respond']>>;
                   try {

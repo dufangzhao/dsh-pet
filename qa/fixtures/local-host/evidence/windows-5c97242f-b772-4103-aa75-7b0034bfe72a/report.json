@@ -1,0 +1,54 @@
+{
+  "id": "5c97242f-b772-4103-aa75-7b0034bfe72a",
+  "status": "Windows-development-lifecycle-passed",
+  "scope": "Windows-x64-built-development-Main-preload-independent-daemon",
+  "checks": [
+    "Windows-Main-cold-starts-local-plugin-host-and-preload-keeps-role-guards",
+    "actual-three-source-DOM-trust-and-allow-authenticated-native-OneBot-ready",
+    "GUI-process-exited-independent-native-source-still-answers-ping",
+    "GUI-reopen-same-host-boot-source-key-and-idempotent-start",
+    "server-absent-explicit-stop-completes-and-closes-native-peer"
+  ],
+  "cleanup": {
+    "nativePeerClosed": true,
+    "stop": {
+      "ok": false,
+      "error": {
+        "code": "stale-owner",
+        "messageKey": "errors.stale-owner",
+        "retryable": false
+      }
+    },
+    "guiClosed": true
+  },
+  "limitations": [
+    "Development build, not an independently packaged preview.9 ZIP.",
+    "Controlled authenticated loopback OneBot peer; no real QQ account, model, ASR or TTS calls."
+  ],
+  "native": {
+    "platform": "win32",
+    "arch": "x64",
+    "electron": "45.0.0",
+    "packaged": false,
+    "userData": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\pet-demo-acceptance-windows-5c97242f-b772-4103-aa75-7b0034bfe72a",
+    "pid": 25976,
+    "windows": [
+      {
+        "sandbox": true,
+        "contextIsolation": true,
+        "nodeIntegration": false
+      },
+      {
+        "sandbox": true,
+        "contextIsolation": true,
+        "nodeIntegration": false
+      }
+    ]
+  },
+  "host": {
+    "protocolVersion": 1,
+    "packageVersion": "0.0.0",
+    "hostId": "157a8ac3-1338-4b42-8a50-641c7543bee6",
+    "bootId": "4592e014-d1b8-4d85-b420-273fefa7005c"
+  }
+}

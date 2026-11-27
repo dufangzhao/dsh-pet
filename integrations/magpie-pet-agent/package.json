@@ -1,0 +1,9 @@
+{
+  "name": "magpie-pet-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "magpie": {
+    "agent": "./dsh-pet.agent.js"
+  }
+}

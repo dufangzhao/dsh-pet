@@ -28,6 +28,7 @@ export type {
   HarnessOutput,
   HarnessReplyAttachment,
   HarnessWorkRequest,
+  HarnessDocumentWorkRequest,
   ResponseClient,
 } from './harness.mjs';
 

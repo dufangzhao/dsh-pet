@@ -4,6 +4,7 @@ import { COMPANION_HOST_ID } from './plugin-host.js';
 
 export const STATE_CAPABILITY = 'companion.state@1';
 export const EXECUTION_CAPABILITY = 'execution.javascript@1';
+export const DOCUMENT_EXECUTION_CAPABILITY = 'execution.document@1';
 export const HARNESS_CAPABILITY = 'companion.harness@1';
 import { MODEL_CONNECTION_CAPABILITY } from './model-connection-types.js';
 import { VOICE_INPUT_CAPABILITY, SPEECH_CONTROL_CAPABILITY } from '@pet/contracts';
@@ -25,6 +26,7 @@ export const companionHostManifest: PluginManifest = {
   consumes: [
     STATE_CAPABILITY,
     EXECUTION_CAPABILITY,
+    DOCUMENT_EXECUTION_CAPABILITY,
     HARNESS_CAPABILITY,
     MODEL_CONNECTION_CAPABILITY,
     VOICE_INPUT_CAPABILITY,
@@ -37,6 +39,7 @@ export const companionHostManifest: PluginManifest = {
     ...[
       STATE_CAPABILITY,
       EXECUTION_CAPABILITY,
+      DOCUMENT_EXECUTION_CAPABILITY,
       HARNESS_CAPABILITY,
       MODEL_CONNECTION_CAPABILITY,
       VOICE_INPUT_CAPABILITY,

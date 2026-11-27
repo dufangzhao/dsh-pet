@@ -30,7 +30,7 @@ function fixture() {
   const call = (
     action: DesktopVoiceAction,
     args: unknown[],
-    caller = source,
+    caller: Parameters<typeof handleDesktopVoiceRequest>[0] = source,
     sender: object | null = frame,
   ) =>
     handleDesktopVoiceRequest(
@@ -43,7 +43,7 @@ function fixture() {
     );
   return { call, controller, service, frame, session };
 }
-it('every voice action refuses Pet, foreign/subframes and missing exact frame before any authority lookup', async () => {
+it('every voice action refuses foreign documents, subframes and missing exact frames before authority lookup', async () => {
   const f = fixture();
   for (const action of Object.keys(DESKTOP_VOICE_IPC).filter(
     (item) => item !== 'changed',
@@ -52,8 +52,8 @@ it('every voice action refuses Pet, foreign/subframes and missing exact frame be
       action === 'getState' ? [] : [{ connectionId: 'connection', captureId: 'capture' }];
     for (const caller of [
       { ...source, mainFrame: false },
-      { ...source, frameUrl: 'file:///pet.html' },
-      { ...source, role: 'pet' as const },
+      { ...source, frameUrl: 'file:///other.html' },
+      { ...source, senderId: 2 },
     ])
       expect(
         await handleDesktopVoiceRequest(
@@ -72,6 +72,28 @@ it('every voice action refuses Pet, foreign/subframes and missing exact frame be
   }
   expect(f.service.voiceSession).not.toHaveBeenCalled();
   for (const method of Object.values(f.controller)) expect(method).not.toHaveBeenCalled();
+});
+it('allows the exact Pet main frame to access the same settings and native capture path', async () => {
+  const f = fixture();
+  const pet = {
+    ...source,
+    role: 'pet' as const,
+    frameUrl: 'file:///pet.html',
+    expectedUrl: 'file:///pet.html',
+  };
+  expect((await f.call('getState', [], pet)).ok).toBe(true);
+  expect(f.controller.getState).toHaveBeenCalledWith(f.frame);
+  expect((await f.call('readVoice', [{ connectionId: 'connection' }], pet)).ok).toBe(true);
+  const begin = {
+    connectionId: 'connection',
+    captureId: 'capture',
+    expectedFeatureRevision: 1,
+    providerRef: 'pet.asr-magpie/magpie',
+    bindingId: 'binding',
+    finishMode: 'review',
+  };
+  expect((await f.call('begin', [begin], pet)).ok).toBe(true);
+  expect(f.controller.begin).toHaveBeenCalledWith(begin, f.frame);
 });
 it('validates exact keys and arity, keeps binary outside JSON, and release never looks up current service binding', async () => {
   const f = fixture();

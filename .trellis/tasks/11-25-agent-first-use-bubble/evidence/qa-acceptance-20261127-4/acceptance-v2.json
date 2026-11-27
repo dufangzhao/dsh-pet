@@ -1,0 +1,97 @@
+{
+  "schema": "qa-first-use-acceptance-v2",
+  "startedAt": "2026-11-27T05:53:25.622Z",
+  "executable": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-first-use-20261127\\Pet.exe",
+  "remoteUrl": "http://127.0.0.1:4151",
+  "otherUrl": "http://127.0.0.1:4152",
+  "tokenBytes": 64,
+  "cases": [
+    {
+      "scope": "conflict",
+      "name": "other-window-pushed-new-endpoint",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "draftRevision": 1,
+        "baseUrlAfterConsole": "http://127.0.0.1:4152",
+        "revisionAfterConsole": 2
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "draft-revision-conflict-not-overwritten",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 7,
+        "msFromSubmit": 7,
+        "baseUrlAfterSubmit": "http://127.0.0.1:4152",
+        "expectedToSurvive": "http://127.0.0.1:4152",
+        "draftWanted": "http://127.0.0.1:4151",
+        "connectDisabled": true,
+        "buttons": [
+          {
+            "label": "读取最新 Agent 地址",
+            "busy": false,
+            "disabled": false
+          },
+          {
+            "label": "连接",
+            "busy": false,
+            "disabled": true
+          }
+        ],
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "offline",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4152",
+          "configRevision": 2,
+          "connectionId": "8f971172-11f0-4315-979f-54d47de2f82b",
+          "agentId": null,
+          "epoch": null,
+          "errorCode": "network"
+        }
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "conflict-surfaces-a-message",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "formError": "Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。",
+        "alert": "Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。",
+        "bubbleText": "这次没能连接，改一下再试。改用本地 Agent远端地址管理令牌Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。读取最新 Agent 地址连接",
+        "reason": null
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "reread-then-connect-recovers",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "rereadClicked": true,
+        "connectEnabledAfterReread": true,
+        "submitted": true,
+        "urlAt": 0,
+        "pwAt": 1,
+        "waitedMs": 210,
+        "phase": "live",
+        "baseUrl": "http://127.0.0.1:4151"
+      }
+    }
+  ],
+  "notes": [],
+  "settingsWindowSightings": [],
+  "conflictProfile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-acceptance-profiles-v2\\conflict-TFF0kb",
+  "finishedAt": "2026-11-27T05:53:35.448Z",
+  "counts": {
+    "pass": 4
+  }
+}

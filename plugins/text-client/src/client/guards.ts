@@ -19,6 +19,7 @@ import {
   isCompanionConversationAudience,
   isCompanionMessageContent,
   isCompanionMaterialRef,
+  isCompanionMagpieSource,
   isCompanionOrigins,
   isCompanionTaskOrigin,
   isQQStatus,
@@ -36,6 +37,8 @@ import {
   type CompanionEvent,
   type CompanionFact,
   type CompanionMessage,
+  type CompanionMagpieCatalog,
+  type CompanionMagpieModel,
   type CompanionModelBindingView,
   type CompanionModelCheckView,
   type CompanionModelConnectorView,
@@ -440,6 +443,48 @@ function parseCredential(value: unknown): CompanionModelCredentialView | null {
   return { required, available, source, version, writable };
 }
 
+export function parseMagpieCatalog(value: unknown): CompanionMagpieCatalog | null {
+  if (!isRecord(value)) return null;
+  const { status, revision, models, source } = value;
+  if (source !== undefined && !isCompanionMagpieSource(source)) return null;
+  const provenance = source === undefined ? {} : { source };
+  if (status !== 'ready' && status !== 'unlinked' && status !== 'empty' && status !== 'invalid')
+    return null;
+  const entries = parseList(models, (item): CompanionMagpieModel | null => {
+    if (!isRecord(item)) return null;
+    const { id, label } = item;
+    if (
+      !isText(id) ||
+      !id ||
+      id.length > 128 ||
+      id !== id.trim() ||
+      !isText(label) ||
+      !label ||
+      label.length > 160 ||
+      label !== label.trim() ||
+      [...(id + label)].some(
+        (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+      )
+    )
+      return null;
+    return { id, label };
+  });
+  if (!entries) return null;
+  if (status === 'ready') {
+    if (
+      !isText(revision) ||
+      !/^[a-f0-9]{64}$/.test(revision) ||
+      !entries.length ||
+      new Set(entries.map(({ id }) => id)).size !== entries.length
+    )
+      return null;
+    return { status, revision, models: entries, ...provenance };
+  }
+  return revision === null && entries.length === 0
+    ? { status, revision, models: [], ...provenance }
+    : null;
+}
+
 function parseConnector(value: unknown): CompanionModelConnectorView | null {
   if (!isRecord(value)) return null;
   const id = value['id'];
@@ -452,7 +497,22 @@ function parseConnector(value: unknown): CompanionModelConnectorView | null {
   const settings = parseSettings(value['settings']);
   const credential = parseCredential(value['credential']);
   if (settings === undefined || credential === null) return null;
-  return { id, label, synthetic, configRevision, settings, model, credential };
+  const magpie = value['magpie'];
+  if (magpie === undefined)
+    return { id, label, synthetic, configRevision, settings, model, credential };
+  if (!isRecord(magpie) || !isFlag(magpie['available'])) return null;
+  const source = magpie['source'];
+  if (source !== undefined && !isCompanionMagpieSource(source)) return null;
+  return {
+    id,
+    label,
+    synthetic,
+    configRevision,
+    settings,
+    model,
+    credential,
+    magpie: { available: magpie['available'], ...(source === undefined ? {} : { source }) },
+  };
 }
 
 function parseBinding(value: unknown): CompanionModelBindingView | null {

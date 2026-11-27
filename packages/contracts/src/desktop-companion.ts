@@ -8,6 +8,8 @@ import type {
   CompanionTask,
 } from './companion.js';
 import type {
+  CompanionMagpieCatalog,
+  CompanionMagpieSource,
   CompanionModelSaveCommand,
   CompanionModelTestCommand,
   CompanionModelView,
@@ -33,6 +35,8 @@ export interface DesktopCompanionPending {
 export interface DesktopLocalAgentState {
   readonly phase: 'stopped' | 'starting' | 'running' | 'stopping' | 'failed';
   readonly error: KernelError | null;
+  /** Failed launch/readiness (`start`) or initial authenticated connection after readiness (`connect`). */
+  readonly failureStage?: 'start' | 'connect';
 }
 export interface DesktopCompanionState {
   readonly version: 1;
@@ -58,6 +62,11 @@ export type DeploymentMode = 'unset' | 'local' | 'remote';
 export interface DeploymentChoice {
   readonly mode: DeploymentMode;
   readonly timestamp: number;
+  readonly pendingLocalModel?: true;
+}
+export interface DesktopAgentSetupCompletion extends DesktopCompanionTarget {
+  /** Required for a verified local model; omitted for remote deployment. */
+  readonly commandId?: string;
 }
 export interface DesktopCompanionTarget {
   readonly connectionId: string;
@@ -74,9 +83,11 @@ export interface DesktopCompanionBridge {
   getDeploymentChoice(): Promise<Result<DeploymentChoice>>;
   /** Saves the answer. `local` starts the bundled Agent here; `remote` only records it. */
   setDeploymentChoice(mode: Exclude<DeploymentMode, 'unset'>): Promise<Result<DeploymentChoice>>;
+  completeAgentSetup(input: DesktopAgentSetupCompletion): Promise<Result<DeploymentChoice>>;
   /** Fires when either window saves the answer, so the other one follows along. */
   onDeploymentChoiceChanged(listener: () => void): () => void;
   onChanged(listener: () => void): () => void;
+  /** The pet window can submit these credentials after selecting remote deployment. */
   connect(input: {
     readonly expectedRevision: number;
     readonly baseUrl: string;
@@ -111,6 +122,9 @@ export interface DesktopCompanionBridge {
   saveArtifact(
     input: DesktopCompanionTarget & { readonly artifactId: string },
   ): Promise<Result<DesktopArtifactSave>>;
+  readMagpieCatalog(
+    input: DesktopCompanionTarget & { readonly source?: CompanionMagpieSource },
+  ): Promise<Result<CompanionMagpieCatalog>>;
   saveModel(
     input: DesktopCompanionTarget & { readonly command: CompanionModelSaveCommand },
   ): Promise<Result<CompanionModelView>>;
@@ -122,6 +136,7 @@ export const DESKTOP_COMPANION_IPC = {
   getState: 'companion:desktop:v1:getState',
   getDeploymentChoice: 'companion:desktop:v1:getDeploymentChoice',
   setDeploymentChoice: 'companion:desktop:v1:setDeploymentChoice',
+  completeAgentSetup: 'companion:desktop:v1:completeAgentSetup',
   deploymentChoiceChanged: 'companion:desktop:v1:deploymentChoiceChanged',
   changed: 'companion:desktop:v1:changed',
   connect: 'companion:desktop:v1:connect',
@@ -139,6 +154,7 @@ export const DESKTOP_COMPANION_IPC = {
   forgetFact: 'companion:desktop:v1:forgetFact',
   readTask: 'companion:desktop:v1:readTask',
   saveArtifact: 'companion:desktop:v1:saveArtifact',
+  readMagpieCatalog: 'companion:desktop:v1:readMagpieCatalog',
   saveModel: 'companion:desktop:v1:saveModel',
   testModel: 'companion:desktop:v1:testModel',
 } as const;

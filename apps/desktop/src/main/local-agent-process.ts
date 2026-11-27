@@ -19,6 +19,8 @@ export interface LocalAgentLaunch {
   readonly entry: string;
   readonly projectRoot: string;
   readonly dataDirectory: string;
+  readonly magpieHandoffPath?: string;
+  readonly magpieSettingsPath?: string;
 }
 
 /** Returns the owned child before readiness so a failed start can still be joined. */
@@ -104,7 +106,13 @@ export async function startLocalAgent(
     if (signal.aborted) abort();
     else
       child.send(
-        { projectRoot: launch.projectRoot, dataDirectory: directory.path, token },
+        {
+          projectRoot: launch.projectRoot,
+          dataDirectory: directory.path,
+          magpieHandoffPath: launch.magpieHandoffPath,
+          magpieSettingsPath: launch.magpieSettingsPath,
+          token,
+        },
         (error) => {
           if (error) fail(new KernelFault('unavailable'));
         },

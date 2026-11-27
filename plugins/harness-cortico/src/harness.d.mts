@@ -39,6 +39,7 @@ export interface CorticoHarnessOptions {
   readonly mode: 'scripted' | 'model';
   readonly model?: string;
   readonly baseUrl?: string;
+  readonly documentWork?: boolean;
   /** Default 2; at most the canonical context hard limit (4). */
   readonly maxContexts?: number;
   /** Host-authorized transport; must propagate signals and native GenerationError partials. */
@@ -104,6 +105,9 @@ export interface HarnessInputTerminal {
 export type HarnessWorkRequest = Omit<CompanionTaskCommand, 'commandId'> & {
   readonly materials?: readonly CompanionMaterialSelection[];
 };
+export type HarnessDocumentWorkRequest = Pick<CompanionTaskCommand, 'title'> & {
+  readonly document: NonNullable<CompanionTaskCommand['files']>[number];
+};
 
 /** Every callback captures one live host grant; public origin metadata is never that grant. */
 export interface CorticoHarnessInputPorts {
@@ -112,7 +116,10 @@ export interface CorticoHarnessInputPorts {
   projectionFailed(value: { memoryRevision: number; error: KernelError }): void;
   finishInputs(inputIds: readonly string[]): void;
   publish(output: HarnessOutput): Promise<void>;
-  startWork(request: HarnessWorkRequest, origin: HarnessOrigin): Promise<CompanionCommandReceipt>;
+  startWork(
+    request: HarnessWorkRequest | HarnessDocumentWorkRequest,
+    origin: HarnessOrigin,
+  ): Promise<CompanionCommandReceipt>;
   stopWork(id: string, origin: HarnessOrigin): Promise<CompanionCommandReceipt>;
   rememberFact(
     key: string,

@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/model-connections.md","reason":"Reuse the model connector lifecycle, configuration revisions and explicit verification."}
+{"file":".trellis/spec/backend/desktop-companion.md","reason":"Preserve ownership and connection identity across Main and preload."}
+{"file":".trellis/spec/frontend/model-settings.md","reason":"Share the applied model and verification state with Settings."}
+{"file":".trellis/spec/frontend/shared-desktop-entry.md","reason":"Preserve bubble contribution and first-use connection behavior."}

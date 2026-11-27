@@ -78,8 +78,14 @@ describe('DeploymentChoiceController', () => {
       'https://agent.example.com',
       hooks(),
     );
-    expect(local.read()).toBe('local');
-    expect(remote.read()).toBe('remote');
+    expect(local.get()).toEqual({
+      ok: true,
+      value: { mode: 'local', timestamp: expect.any(Number) },
+    });
+    expect(remote.get()).toEqual({
+      ok: true,
+      value: { mode: 'remote', timestamp: expect.any(Number) },
+    });
   });
 
   it('saves quick successive answers in order without a conflict', async () => {

@@ -1,0 +1,258 @@
+{
+  "startedAt": "2026-11-27T02:03:18.094Z",
+  "executable": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-local-agent-20261125\\Pet.exe",
+  "remoteUrl": "http://127.0.0.1:4151",
+  "tokenBytes": 64,
+  "cases": [
+    {
+      "scope": "setup",
+      "name": "isolated-test-agent-reachable",
+      "status": "pass",
+      "detail": {
+        "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+        "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f"
+      }
+    },
+    {
+      "scope": "local",
+      "name": "blank-profile-asks-first",
+      "status": "pass",
+      "detail": {
+        "bubbleText": "初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。自动部署本地 Agent连接远端 Agent"
+      }
+    },
+    {
+      "scope": "local",
+      "name": "nothing-starts-before-choice",
+      "status": "pass",
+      "detail": {
+        "choice": {
+          "mode": "unset",
+          "timestamp": 0
+        },
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "idle",
+          "localPhase": "stopped",
+          "localError": null,
+          "baseUrl": "",
+          "connectionId": null,
+          "agentId": null,
+          "epoch": null,
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-shows-progress",
+      "status": "fail",
+      "detail": {
+        "waitedMs": 15094,
+        "text": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置"
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-reaches-connected",
+      "status": "fail",
+      "detail": {
+        "waitedMs": 45138,
+        "text": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "baseUrl": "",
+          "connectionId": "61ff34dc-898e-44ae-b113-c8676e00cd32",
+          "agentId": "5f3bf60d-b2ae-4a09-97cd-bbc5405c2169",
+          "epoch": "5bbd5af6-29e1-4e28-8d3f-fe0e11ca5f80",
+          "errorCode": null
+        },
+        "msFromClick": 60797
+      }
+    },
+    {
+      "scope": "local",
+      "name": "connection-actually-live",
+      "status": "pass",
+      "detail": {
+        "waitedMs": 1,
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "baseUrl": "",
+          "connectionId": "61ff34dc-898e-44ae-b113-c8676e00cd32",
+          "agentId": "5f3bf60d-b2ae-4a09-97cd-bbc5405c2169",
+          "epoch": "5bbd5af6-29e1-4e28-8d3f-fe0e11ca5f80",
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-offers-continue",
+      "status": "fail",
+      "detail": {
+        "buttons": []
+      }
+    },
+    {
+      "scope": "local",
+      "name": "settings-hidden-throughout",
+      "status": "pass",
+      "detail": {
+        "visible": false
+      }
+    },
+    {
+      "scope": "local",
+      "name": "continue-opens-qq-form-in-bubble",
+      "status": "unavailable",
+      "detail": {
+        "reason": "no 继续 button in bubble"
+      }
+    },
+    {
+      "scope": "local",
+      "name": "repeat-click-at-most-once",
+      "status": "pass",
+      "detail": {
+        "stillPresent": 0
+      }
+    },
+    {
+      "scope": "local",
+      "name": "settings-reflects-same-state",
+      "status": "pass",
+      "detail": {
+        "statusText": "已连接 · 最后确认 10:03",
+        "fromSettings": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "baseUrl": "",
+          "connectionId": "61ff34dc-898e-44ae-b113-c8676e00cd32",
+          "agentId": "5f3bf60d-b2ae-4a09-97cd-bbc5405c2169",
+          "epoch": "5bbd5af6-29e1-4e28-8d3f-fe0e11ca5f80",
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "quit-stops-owned-agent",
+      "status": "pass",
+      "detail": {
+        "exitCode": 0,
+        "leftover": ""
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "bubble-offers-address-and-token",
+      "status": "fail",
+      "detail": {
+        "waitedMs": 15165,
+        "inputs": 0,
+        "text": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置"
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "settings-hidden-during-form",
+      "status": "fail",
+      "detail": {
+        "visible": true
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "bubble-inputs-present",
+      "status": "fail",
+      "detail": {
+        "inputs": []
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "wrong-token-shows-error",
+      "status": "unavailable",
+      "detail": {
+        "reason": "no inputs"
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "correct-token-reaches-connected",
+      "status": "unavailable",
+      "detail": {
+        "reason": "no inputs"
+      }
+    },
+    {
+      "scope": "reopen",
+      "name": "keeps-saved-choice",
+      "status": "pass",
+      "detail": {
+        "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+        "savedChoice": {
+          "mode": "local",
+          "timestamp": 1795745000523
+        },
+        "expectedMode": "local",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "baseUrl": "",
+          "connectionId": "ae021ce4-b554-4286-b583-5b89290d494d",
+          "agentId": "5f3bf60d-b2ae-4a09-97cd-bbc5405c2169",
+          "epoch": "5bbd5af6-29e1-4e28-8d3f-fe0e11ca5f80",
+          "errorCode": null
+        }
+      }
+    }
+  ],
+  "notes": [],
+  "remoteAgentBefore": {
+    "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+    "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f"
+  },
+  "localProfile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-acceptance-profiles-20261126\\local-T1dpmP",
+  "localState": {
+    "ok": true,
+    "source": "ready",
+    "mode": "local-host",
+    "phase": "live",
+    "localPhase": "running",
+    "localError": null,
+    "baseUrl": "",
+    "connectionId": "61ff34dc-898e-44ae-b113-c8676e00cd32",
+    "agentId": "5f3bf60d-b2ae-4a09-97cd-bbc5405c2169",
+    "epoch": "5bbd5af6-29e1-4e28-8d3f-fe0e11ca5f80",
+    "errorCode": null
+  },
+  "remoteInputs": [],
+  "finishedAt": "2026-11-27T02:04:49.946Z",
+  "counts": {
+    "pass": 9,
+    "fail": 6,
+    "unavailable": 3
+  }
+}

@@ -8,7 +8,31 @@ import {
 import { KernelFault } from '@pet/host-kernel';
 
 export { createMagpieNativeProvider } from './native-provider.mjs';
-export const parseMagpieConfig = parseResponsesConnectionSettings;
+export { MAGPIE_LOCAL_CLIENT_ID, type MagpieCatalogFeed } from './catalog.js';
+export { readMagpieHandoff } from './handoff.js';
+export { readMagpieLocalGateway } from './local-gateway.js';
+
+export function parseMagpieConfig(config: JsonObject) {
+  const { magpieManaged, magpieSource, ...connection } = config;
+  const settings = parseResponsesConnectionSettings(connection);
+  if (
+    magpieManaged !== undefined &&
+    (magpieManaged !== true || settings.authMode !== 'local-client-id')
+  )
+    throw new KernelFault('invalid-input');
+  if (magpieSource !== undefined) {
+    const url = new URL(settings.baseUrl);
+    if (
+      magpieManaged !== true ||
+      magpieSource !== 'local-gateway' ||
+      url.protocol !== 'http:' ||
+      url.hostname !== '127.0.0.1' ||
+      url.pathname !== '/v1'
+    )
+      throw new KernelFault('invalid-input');
+  }
+  return settings;
+}
 
 export function describeMagpieConfig(config: JsonObject): ModelConnectionDescription {
   const settings = parseMagpieConfig(config);

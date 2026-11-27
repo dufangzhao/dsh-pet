@@ -108,7 +108,7 @@ export function PetBubble({
         data-variant={variant}
         data-pet-surface
         onKeyDown={
-          action !== undefined || choiceList.length > 0
+          action !== undefined || choiceList.length > 0 || Boolean(composer)
             ? (event) => {
                 if (event.key !== 'Escape') return;
                 event.stopPropagation();

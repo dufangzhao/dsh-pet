@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
+  isCompanionMagpieSource,
   makeError,
+  type CompanionMagpieCatalog,
+  type CompanionMagpieSource,
   type CompanionModelBindingView,
   type CompanionModelCheckView,
   type CompanionModelCommandResult,
@@ -29,6 +32,12 @@ import {
   type ModelConnectionRegistration,
   type ResponseClient,
 } from '@pet/companion-runtime';
+import {
+  MAGPIE_LOCAL_CLIENT_ID,
+  readMagpieHandoff,
+  readMagpieLocalGateway,
+  type MagpieCatalogFeed,
+} from '@pet/model-connection-magpie';
 import { createAuthorizedModelClient } from './model-client.js';
 import { isNativeProtocolError } from './native-provider.mjs';
 
@@ -38,6 +47,8 @@ const id = (value: unknown): value is string =>
 const revision = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 1;
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const savedMagpieSource = (config: JsonObject): CompanionMagpieSource =>
+  config['magpieSource'] === 'local-gateway' ? 'local-gateway' : 'handoff';
 function body(
   value: unknown,
   required: string[],
@@ -99,29 +110,93 @@ export class ModelConnectionController {
     readonly runtime: CompanionRuntime,
     registrations: readonly ModelConnectionRegistration[],
     participationTransport?: (owner: OwnerRef, baseUrl: string) => AuthorizedResponseTransport,
+    private readonly magpiePaths: Readonly<Partial<Record<CompanionMagpieSource, string | undefined>>> = {},
+    private readonly desktopOwned = false,
   ) {
-    this.connections = new ModelConnections(host, registrations, (owner, baseUrl) => {
-      const key = this.connections
-        .list()
-        .find(([, registration]) => registration.manifest.id === owner.pluginId)?.[0];
-      if (!key) throw new KernelFault('not-ready');
-      if (this.connections.purpose(key) === 'qq-participation') {
-        if (!participationTransport) throw new KernelFault('not-ready');
-        return participationTransport(owner, baseUrl);
-      }
-      const slot = this.slots.get(key);
-      if (!slot) throw new KernelFault('not-ready');
-      const auth = JSON.parse(slot.target) as [string, string | null, string | null];
-      if (auth[1] !== baseUrl) throw new KernelFault('permission-denied');
-      const apiKey = auth[2] === 'local-client-id' ? 'magpie-dsh-pet' : slot.value;
-      if (!apiKey) throw new KernelFault('not-ready');
-      const providerFactory = this.connections.registration(key).connection.nativeProvider;
-      return createAuthorizedModelClient(host, owner.pluginId, {
-        baseUrl,
-        apiKey,
-        ...(providerFactory ? { providerFactory } : {}),
-      });
-    });
+    this.connections = new ModelConnections(
+      host,
+      registrations,
+      (owner, baseUrl) => {
+        const key = this.connections
+          .list()
+          .find(([, registration]) => registration.manifest.id === owner.pluginId)?.[0];
+        if (!key) throw new KernelFault('not-ready');
+        if (this.connections.purpose(key) === 'qq-participation') {
+          if (!participationTransport) throw new KernelFault('not-ready');
+          return participationTransport(owner, baseUrl);
+        }
+        const slot = this.slots.get(key);
+        if (!slot) throw new KernelFault('not-ready');
+        const auth = JSON.parse(slot.target) as [string, string | null, string | null];
+        if (auth[1] !== baseUrl) throw new KernelFault('permission-denied');
+        const apiKey = auth[2] === 'local-client-id' ? MAGPIE_LOCAL_CLIENT_ID : slot.value;
+        if (!apiKey) throw new KernelFault('not-ready');
+        const providerFactory = this.connections.registration(key).connection.nativeProvider;
+        return createAuthorizedModelClient(host, owner.pluginId, {
+          baseUrl,
+          apiKey,
+          ...(providerFactory ? { providerFactory } : {}),
+        });
+      },
+      async (key, config, revision) => {
+        if (key === MAGPIE_CONNECTION && config['magpieManaged'] === true) {
+          if (!(await this.magpieAvailable(config, revision))) throw new KernelFault('not-ready');
+        }
+      },
+    );
+  }
+
+  private magpieFeed(source: CompanionMagpieSource, requested = false): Promise<MagpieCatalogFeed> {
+    const filePath = this.magpiePaths[source];
+    if (requested && !filePath) throw new KernelFault('not-ready');
+    if (source === 'handoff') return readMagpieHandoff(filePath);
+
+    const { manifest } = this.connections.registration(MAGPIE_CONNECTION);
+    const policy = this.host.permissionControl.inspect(identity(manifest.id));
+    if (!policy || policy.blocked || policy.preset === 'deny') {
+      if (requested) throw new KernelFault('permission-denied');
+      return readMagpieLocalGateway();
+    }
+    if (!this.host.verifySource(manifest.id)) throw new KernelFault('package-changed');
+    return readMagpieLocalGateway(filePath);
+  }
+
+  private async magpieAvailable(
+    config: JsonObject,
+    revision: number,
+    feed?: MagpieCatalogFeed,
+  ): Promise<boolean> {
+    const { baseUrl, catalog } = feed ?? (await this.magpieFeed(savedMagpieSource(config)));
+    const available =
+      config['baseUrl'] === baseUrl && catalog.models.some(({ id }) => id === config['model']);
+    if (
+      !available &&
+      this.check.binding?.connectorId === MAGPIE_CONNECTION &&
+      this.check.binding.configRevision === revision
+    ) {
+      this.check = emptyModelCheck(true);
+      this.checkAbort?.abort();
+      this.runtime.notify();
+    }
+    return available;
+  }
+
+  async readMagpieCatalog(source: CompanionMagpieSource = 'handoff'): Promise<CompanionMagpieCatalog> {
+    const current = await this.configured(MAGPIE_CONNECTION);
+    const feed = await this.magpieFeed(source, true);
+    if (current.config['magpieManaged'] === true && savedMagpieSource(current.config) === source)
+      await this.magpieAvailable(current.config, current.revision, feed);
+    return feed.catalog;
+  }
+
+  async admitForeground(): Promise<void> {
+    if (this.appliedKey !== MAGPIE_CONNECTION) return;
+    const { manifest } = this.connections.registration(MAGPIE_CONNECTION);
+    const current = await this.host.configs.get(identity(manifest.id));
+    if (!current.ok) throw new KernelFault(current.error.code);
+    const { data, revision } = current.value;
+    if (data['magpieManaged'] === true && !(await this.magpieAvailable(data, revision)))
+      throw new KernelFault('not-ready');
   }
 
   private version(): string {
@@ -169,7 +244,7 @@ export class ModelConnectionController {
   }> {
     const profile = await this.runtime.profile();
     const selected = profile.data['modelConnection'];
-    const mode = profile.data['modelMode'];
+    const mode = this.desktopOwned ? 'model' : profile.data['modelMode'];
     return {
       connectorId: typeof selected === 'string' ? selected : MAGPIE_CONNECTION,
       mode: mode === 'model' || mode === 'scripted' ? mode : this.runtime.options.mode,
@@ -287,20 +362,34 @@ export class ModelConnectionController {
     const desired = await this.desired();
     const connectors: CompanionModelConnectorView[] = [];
     let selected: Awaited<ReturnType<ModelConnectionController['configured']>> | undefined;
+    let selectedAvailable = true;
     let sourceError: KernelError | null = null;
     for (const [key, registration] of this.connections.list('foreground')) {
       try {
         const current = await this.configured(key);
-        if (key === desired.connectorId) selected = current;
         const { description, slot } = current;
+        const magpie =
+          key === MAGPIE_CONNECTION && current.config['magpieManaged'] === true
+            ? {
+                available: await this.magpieAvailable(current.config, current.revision),
+                ...(savedMagpieSource(current.config) === 'local-gateway'
+                  ? { source: 'local-gateway' as const }
+                  : {}),
+              }
+            : undefined;
+        if (key === desired.connectorId) {
+          selected = current;
+          selectedAvailable = magpie?.available ?? true;
+        }
         const noSecret = !description.credentialRequired;
         connectors.push({
           id: key,
           label: description.label,
           synthetic: description.synthetic,
           configRevision: current.revision,
-          settings: description.settings,
+          settings: magpie ? null : description.settings,
           model: description.model,
+          ...(magpie ? { magpie } : {}),
           credential: {
             required: description.credentialRequired,
             available: noSecret || Boolean(slot.value),
@@ -346,6 +435,7 @@ export class ModelConnectionController {
     const allowed = !sourceError && policy && !policy.blocked && policy.preset !== 'deny';
     const applied: CompanionModelBindingView | null =
       allowed &&
+      selectedAvailable &&
       selected &&
       binding &&
       binding.revision === selected.revision &&
@@ -388,32 +478,50 @@ export class ModelConnectionController {
     const record = body(
       input,
       ['commandId', 'expectedProfileRevision', 'connectorId', 'expectedConfigRevision', 'mode'],
-      ['config'],
+      ['config', 'magpie'],
     );
     if (
       !id(record['commandId']) ||
       typeof record['connectorId'] !== 'string' ||
       !revision(record['expectedProfileRevision']) ||
       !revision(record['expectedConfigRevision']) ||
-      !['scripted', 'model'].includes(String(record['mode']))
+      (record['mode'] !== 'scripted' && record['mode'] !== 'model')
     )
       throw new KernelFault('invalid-input');
+    const manual = record['config'];
+    if (
+      Object.hasOwn(record, 'config') &&
+      (manual === null ||
+        typeof manual !== 'object' ||
+        Array.isArray(manual) ||
+        (record['connectorId'] === MAGPIE_CONNECTION &&
+          (Object.hasOwn(manual, 'magpieManaged') || Object.hasOwn(manual, 'magpieSource'))))
+    )
+      throw new KernelFault('invalid-input');
+    if (Object.hasOwn(record, 'magpie')) {
+      const selection = body(record['magpie'], ['catalogRevision', 'modelId'], ['source']);
+      if (
+        Object.hasOwn(record, 'config') ||
+        record['connectorId'] !== MAGPIE_CONNECTION ||
+        record['mode'] !== 'model' ||
+        (Object.hasOwn(selection, 'source') && !isCompanionMagpieSource(selection['source'])) ||
+        typeof selection['catalogRevision'] !== 'string' ||
+        !selection['catalogRevision'] ||
+        selection['catalogRevision'].length > 128 ||
+        typeof selection['modelId'] !== 'string' ||
+        !selection['modelId'] ||
+        selection['modelId'].length > 128
+      )
+        throw new KernelFault('invalid-input');
+    }
     const command = record as unknown as CompanionModelSaveCommand;
+    if (this.desktopOwned && command.mode === 'scripted')
+      throw new KernelFault('permission-denied');
     return this.runtime.withModelControl(async () => {
       let applicationChanged = false;
       try {
         const desired = await this.desired();
         const current = await this.configured(command.connectorId);
-        let config = command.config ?? current.config;
-        const registration = this.connections.registration(command.connectorId);
-        const description = validateModelConnectionDescription(
-          registration.connection.describeConfig(config),
-        );
-        if (description.settings) config = { ...config, ...description.settings };
-        if (this.redactor.contains(JSON.stringify(config)))
-          throw new KernelFault('permission-denied');
-        const definition = this.host.configs.definition(identity(registration.manifest.id));
-        if (!definition?.validate(config).ok) throw new KernelFault('invalid-input');
         const lookup = {
           commandId: command.commandId,
           kind: 'model.save',
@@ -426,14 +534,45 @@ export class ModelConnectionController {
             desired.profileRevision !== command.expectedProfileRevision)
         )
           throw new KernelFault('conflict');
+        let config = command.config ?? current.config;
+        if (command.magpie) {
+          const { catalogRevision, modelId, source = 'handoff' } = command.magpie;
+          const feed = await this.magpieFeed(source, true);
+          const { baseUrl, catalog } = feed;
+          if (current.config['magpieManaged'] === true && savedMagpieSource(current.config) === source)
+            await this.magpieAvailable(current.config, current.revision, feed);
+          if (
+            catalog.revision !== catalogRevision ||
+            !baseUrl ||
+            !catalog.models.some(({ id }) => id === modelId)
+          )
+            throw new KernelFault('conflict');
+          config = {
+            baseUrl,
+            model: modelId,
+            authMode: 'local-client-id',
+            magpieManaged: true,
+            ...(source === 'local-gateway' ? { magpieSource: source } : {}),
+          };
+        }
+        const registration = this.connections.registration(command.connectorId);
+        const description = validateModelConnectionDescription(
+          registration.connection.describeConfig(config),
+        );
+        if (description.settings) config = { ...config, ...description.settings };
+        if (this.redactor.contains(JSON.stringify(config)))
+          throw new KernelFault('permission-denied');
+        const definition = this.host.configs.definition(identity(registration.manifest.id));
+        if (!definition?.validate(config).ok) throw new KernelFault('invalid-input');
         if (
           known &&
           !equal(config, current.config) &&
           current.revision !== command.expectedConfigRevision
         )
           throw new KernelFault('conflict');
+        const savedMode = this.desktopOwned ? desired.data['modelMode'] : desired.mode;
         const desiredMatches =
-          desired.connectorId === command.connectorId && desired.mode === command.mode;
+          desired.connectorId === command.connectorId && savedMode === command.mode;
         if (known && !desiredMatches && desired.profileRevision !== command.expectedProfileRevision)
           throw new KernelFault('conflict');
         const receipt = known ?? (await this.runtime.state('recordCommand', lookup));
@@ -598,6 +737,8 @@ export class ModelConnectionController {
             )
           )
             throw new KernelFault('unavailable');
+          if (current.config['magpieManaged'] === true)
+            await this.magpieAvailable(current.config, current.revision);
         } catch (cause) {
           const policy = this.host.permissionControl.inspect(
             identity(this.connections.registration(command.connectorId).manifest.id),

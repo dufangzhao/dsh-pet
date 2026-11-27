@@ -28,6 +28,9 @@ it('freezes fixed operations with exact arity and keeps binary PCM off control i
   expect(invoke).not.toHaveBeenCalled();
   await bridge.stop({ connectionId: 'connection' });
   expect(invoke).toHaveBeenCalledWith(DESKTOP_SPEECH_IPC.stop, { connectionId: 'connection' });
+  const enable = { connectionId: 'connection', enabled: true };
+  await bridge.setEnabled(enable);
+  expect(invoke).toHaveBeenCalledWith(DESKTOP_SPEECH_IPC.setEnabled, enable);
   const identity = {
     connectionId: 'connection',
     utteranceId: 'utterance',

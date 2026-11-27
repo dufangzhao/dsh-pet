@@ -117,25 +117,41 @@ let preferences: DesktopPresentationPreferences | null = null;
 let quitting = false;
 let petBudgetStart = performance.now();
 let petRequests = 0;
+function watchVoiceOwner(owner: BrowserWindow): void {
+  const contents = owner.webContents;
+  let documentFrame = contents.mainFrame;
+  owner.on('hide', () => voice?.ownerHidden(documentFrame));
+  contents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) voice?.ownerHidden(documentFrame);
+  });
+  contents.on('did-navigate', () => {
+    voice?.ownerGone(documentFrame);
+    documentFrame = contents.mainFrame;
+  });
+  contents.on('render-process-gone', () => voice?.ownerGone(documentFrame));
+  contents.once('destroyed', () => voice?.ownerGone(documentFrame));
+}
 const settings = new ConsoleWindow(
   consoleEntry,
   preload,
   () => presentation.ownerClosed(),
   false,
-  (owner) => {
-    let documentFrame = owner.webContents.mainFrame;
-    owner.on('hide', () => voice?.ownerHidden());
-    owner.webContents.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) voice?.ownerHidden();
-    });
-    owner.webContents.on('did-navigate', () => {
-      voice?.ownerGone(documentFrame);
-      documentFrame = owner.webContents.mainFrame;
-    });
-    owner.webContents.on('render-process-gone', () => voice?.ownerGone(documentFrame));
-    owner.webContents.once('destroyed', () => voice?.ownerGone(documentFrame));
-  },
+  watchVoiceOwner,
 );
+function isVisibleVoiceFrame(frame: object): boolean {
+  return (
+    voiceFrameMatches(window, petUrl, frame) || voiceFrameMatches(settings.current, consoleUrl, frame)
+  );
+}
+function voiceFrameMatches(
+  owner: BrowserWindow | undefined,
+  url: string,
+  frame: object,
+): boolean {
+  if (!owner || owner.isDestroyed() || !owner.isVisible()) return false;
+  const contents = owner.webContents;
+  return !contents.isDestroyed() && contents.mainFrame === frame && contents.getURL() === url;
+}
 const broadcast = (channel: string): void => {
   for (const target of [window, settings.current])
     if (target && !target.isDestroyed()) target.webContents.send(channel);
@@ -343,15 +359,10 @@ const startup = app
     voice = new SharedVoiceController(
       companion,
       new SharedVoiceCaptureHost(activeHost),
-      () => {
-        const contents = settings.current?.webContents;
-        return contents && !contents.isDestroyed() && contents.getURL() === consoleUrl
-          ? contents.mainFrame
-          : null;
-      },
+      isVisibleVoiceFrame,
       () => broadcast(DESKTOP_VOICE_IPC.changed),
     );
-    installSharedVoicePermission(session.defaultSession, settings, consoleUrl, voice);
+    installSharedVoicePermission(session.defaultSession, voice);
     const activeVoice = voice;
     const voiceService = companion;
     for (const [action, channel] of Object.entries(DESKTOP_VOICE_IPC))
@@ -382,18 +393,24 @@ const startup = app
     );
     const ledger = await SharedApplicationState.create(app.getPath('userData'));
     for (const id of localRoles) {
-      if (ledger.disabled(id)) continue;
+      const disabled = ledger.disabled(id);
+      if (disabled && id !== SPEECH_FEATURE_PLUGIN_ID) continue;
       const entry = activeHost.manager.get({ pluginId: id, instanceId: 'default' });
       const source = entry ? activeHost.getPackage(entry.owner) : null;
       if (!entry || entry.state === 'rejected' || !source || !admittedApplicationSource(source))
         continue;
       const review = activeHost.describeTrust(entry.owner);
       if (!review || !(await activeHost.verifyTrust(entry.owner, review.digest))) continue;
-      activeHost.permissionControl.confirmTrust(
-        { pluginId: id, instanceId: 'default' },
-        review.digest,
-        true,
-      );
+      if (
+        !review.trusted &&
+        !activeHost.permissionControl.confirmTrust(
+          { pluginId: id, instanceId: 'default' },
+          review.digest,
+          true,
+        )
+      )
+        continue;
+      if (disabled) continue;
       const config = await activeHost.configs.get({ pluginId: id, instanceId: 'default' });
       if (config.ok)
         await activeHost.manager.enable({ pluginId: id, instanceId: 'default' }, config.value.data);
@@ -457,6 +474,14 @@ const startup = app
           entry: path.resolve(here, '../local-agent/main.mjs'),
           projectRoot: app.isPackaged ? process.resourcesPath : path.resolve(here, '../../../..'),
           dataDirectory: path.join(app.getPath('userData'), 'companion-agent'),
+          magpieHandoffPath:
+            process.env['PET_MAGPIE_HANDOFF_PATH'] ||
+            path.join(app.getPath('home'), '.config', 'dsh-pet', 'magpie-agent.json'),
+          magpieSettingsPath: path.join(
+            process.env['XDG_CONFIG_HOME'] || path.join(app.getPath('home'), '.config'),
+            'magpie',
+            'settings.json',
+          ),
         },
         signal,
       ),
@@ -556,12 +581,15 @@ const startup = app
     for (const [action, channel] of Object.entries(DESKTOP_COMPANION_IPC))
       if (action !== 'changed' && action !== 'deploymentChoiceChanged')
         ipcMain.handle(channel, (event, ...args: unknown[]) =>
-          action === 'getDeploymentChoice' || action === 'setDeploymentChoice'
+          action === 'getDeploymentChoice' ||
+          action === 'setDeploymentChoice' ||
+          action === 'completeAgentSetup'
             ? handleDeploymentRequest(
                 requestSource(event),
                 action as DeploymentAction,
                 args,
                 activeDeployment,
+                activeCompanion,
               )
             : handleDesktopCompanionRequest(
                 requestSource(event),
@@ -620,6 +648,24 @@ const startup = app
             args,
             activeSpeech,
             activeCompanion,
+            async (source, targetSession, enabled) => {
+              const entry = activeHost.manager.get({
+                pluginId: SPEECH_FEATURE_PLUGIN_ID,
+                instanceId: 'default',
+              });
+              if (!entry) throw new KernelFault('not-ready');
+              const changed = await plugins.handle(
+                source,
+                [{ owner: entry.owner, action: enabled ? 'enable' : 'disable' }],
+                targetSession.isCurrent,
+              );
+              if (!changed.ok) return changed;
+              if (changed.value.operationError)
+                return { ok: false, error: changed.value.operationError };
+              await activeSpeech.refreshSource();
+              if (!(await targetSession.isCurrent())) throw new KernelFault('stale-owner');
+              return activeSpeech.getState();
+            },
           ),
         );
     ipcMain.handle(CONSOLE_IPC.snapshot, (event, ...args: unknown[]) =>
@@ -726,6 +772,7 @@ const startup = app
     });
     if (!(pet.window instanceof BrowserWindow)) throw new Error('Invalid pet window');
     window = pet.window;
+    watchVoiceOwner(window);
     let speechFrame = window.webContents.mainFrame;
     window.webContents.on('did-navigate', () => {
       speech?.ownerGone(speechFrame);

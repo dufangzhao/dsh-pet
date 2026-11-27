@@ -18,7 +18,7 @@ if (options && process.connected) {
     register({ tsconfig: false });
     const { createCompanionService } = await import('@pet/companion-service/src/service.ts');
     if (process.connected) {
-      const { projectRoot, dataDirectory, token } = options;
+      const { projectRoot, dataDirectory, magpieHandoffPath, magpieSettingsPath, token } = options;
       const owner = new DatabaseSync(path.join(dataDirectory, 'owner.sqlite'));
       try {
         // The old child may still be draining when the user relaunches after a desktop crash.
@@ -27,6 +27,9 @@ if (options && process.connected) {
         const service = await createCompanionService({
           projectRoot,
           dataDirectory,
+          magpieHandoffPath,
+          magpieSettingsPath,
+          desktopOwned: true,
           token,
           hostname: '127.0.0.1',
           port: 0,

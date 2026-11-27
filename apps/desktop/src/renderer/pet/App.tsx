@@ -62,11 +62,15 @@ import { classifyGesture, type PetGesture } from './pet-gesture.js';
 import { readBridge, usePetBridge } from './use-pet-bridge.js';
 import { newCommandId } from '../shared/commands.js';
 import { useCompanion } from '../shared/use-companion.js';
+import { useDeploymentChoice } from '../shared/use-deployment-choice.js';
 import { useQQSetup } from '../shared/use-qq-setup.js';
 import { pluginSectionKey, usePluginSettings } from '../shared/use-plugin-settings.js';
 import { PetPluginSettings, type PetPluginPanel } from './PetPluginSettings.js';
 import { usePluginInvitation } from './use-plugin-invitation.js';
-import { useDeploymentPrompt } from './use-deployment-prompt.js';
+import { MagpieModelPicker } from '../shared/MagpieModelPicker.js';
+import { FirstRunForm } from './FirstRunForm.js';
+import { VoiceSetupStep } from './VoiceSetupStep.js';
+import { useFirstRun } from './use-first-run.js';
 import { useLocalPresentation } from '../shared/use-local-presentation.js';
 import {
   clipBubbleText,
@@ -381,15 +385,34 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       (section) =>
         section.bubble && (section.view === 'schema' || (section === qqSection && qq.available)),
     ) ?? [];
-  const invitation = usePluginInvitation(pluginSections);
   const [pluginPanel, setPluginPanel] = useState<PetPluginPanel | null>(null);
+  const pluginFocusPending = useRef(false);
+  const openPluginPanel = (panel: PetPluginPanel): void => {
+    pluginFocusPending.current = true;
+    setMenuOpen(false);
+    setPluginPanel(panel);
+  };
+  const closePluginPanel = (): void => {
+    pluginFocusPending.current = true;
+    setPluginPanel(null);
+  };
+  const invitation = usePluginInvitation(bubbleSections, openPluginPanel);
   const panelAvailable =
     pluginPanel === 'list'
       ? bubbleSections.length > 0
       : bubbleSections.some((section) => pluginSectionKey(section) === pluginPanel);
   const visiblePluginPanel = !menuOpen && panelAvailable ? pluginPanel : null;
+  const showFirstRun = visiblePluginPanel === null && !menuOpen;
+  const [inviteAfterFirstRun, setInviteAfterFirstRun] = useState(false);
+  const deployment = useDeploymentChoice();
+  const firstRun = useFirstRun({
+    companion,
+    deployment,
+    visible: showFirstRun,
+    onContinue: () => setInviteAfterFirstRun(true),
+  });
+  const shownPrompt = showFirstRun ? firstRun : null;
   const pluginRef = useRef<HTMLElement>(null);
-  const pluginFocusPending = useRef(false);
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
   const hoverExitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -442,20 +465,21 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     message === null ? null : notice !== null ? `error:${notice}` : `reply:${reply?.id}:${message}`;
   const showMessage = messageKey !== null && messageKey !== closedBubble;
   const visibleInvitation =
-    saidBubble &&
-    !showMessage &&
-    !chatPresence.present &&
-    !menuOpen &&
-    visiblePluginPanel === null &&
-    !speech.stoppable &&
-    state !== 'listening' &&
-    state !== 'thinking'
+    showFirstRun &&
+    shownPrompt === null &&
+    !deployment.loading &&
+    deployment.saving === null &&
+    !deployment.pendingLocalModel &&
+    (inviteAfterFirstRun ||
+      (saidBubble &&
+        !showMessage &&
+        !chatPresence.present &&
+        !speech.stoppable &&
+        state !== 'listening' &&
+        state !== 'thinking'))
       ? invitation
       : null;
-  const bubbleText = showMessage ? message : (visibleInvitation?.text ?? null);
-  // The first-run deployment question outranks the other bubbles: nothing can connect before it.
-  const deploymentPrompt = useDeploymentPrompt();
-  const shownPrompt = visiblePluginPanel === null && !menuOpen ? deploymentPrompt : null;
+  const bubbleText = visibleInvitation?.text ?? (showMessage ? message : null);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const toolsRef = useRef<HTMLDivElement | null>(null);
@@ -463,6 +487,12 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const avatarRef = useRef<SVGSVGElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const nextInvitationKey = inviteAfterFirstRun ? visibleInvitation?.key : undefined;
+  useLayoutEffect(() => {
+    if (nextInvitationKey !== undefined && document.hasFocus()) {
+      bubbleRef.current?.querySelector<HTMLButtonElement>('.pet-bubble__action')?.focus();
+    }
+  }, [nextInvitationKey]);
   const pressRef = useRef<PressRecord | null>(null);
   const unmounting = useRef(false);
   const [dragging, setDragging] = useState(false);
@@ -641,6 +671,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const geometry =
     geometryKey(figure, size) +
     `:${composing}:${chatPresence.present}:${toolsVisible}:${menuOpen}:${visiblePluginPanel ?? ''}:${bubbleText ?? ''}:${visibleInvitation?.key ?? ''}` +
+    `:${shownPrompt?.key ?? ''}:${shownPrompt?.form != null}:${shownPrompt?.model?.connectionId ?? ''}` +
     // 连接状态与待确认条目也会改变面板高度：它们变了必须重算命中区。
     `:${serviceState?.phase ?? 'none'}:${serviceState?.pending.length ?? 0}:` +
     (serviceState?.snapshot?.tasks.map((task) => task.id + ':' + task.status).join(',') ?? '');
@@ -864,19 +895,10 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const restoreAvatarFocus = (): void => {
     avatarRef.current?.focus();
   };
-  const openPluginPanel = (panel: PetPluginPanel): void => {
-    pluginFocusPending.current = true;
-    setMenuOpen(false);
-    setPluginPanel(panel);
-  };
   const restorePluginFocus = useCallback((): void => {
     if (chatOpen) composerRef.current?.querySelector('textarea')?.focus();
     else avatarRef.current?.focus();
   }, [chatOpen]);
-  const closePluginPanel = (): void => {
-    pluginFocusPending.current = true;
-    setPluginPanel(null);
-  };
   useLayoutEffect(() => {
     if (!pluginFocusPending.current) return;
     pluginFocusPending.current = false;
@@ -1055,14 +1077,36 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
         {shownPrompt !== null ? (
           <PetBubble
             key={shownPrompt.key}
-            state="idle"
+            state={shownPrompt.tone === 'error' ? 'error' : 'idle'}
             text={shownPrompt.text}
             lifetimeMs={null}
             reducedMotion={reducedMotion}
             choices={shownPrompt.choices}
             choicesError={shownPrompt.error}
+            composer={
+              shownPrompt.form !== null ? (
+                <FirstRunForm form={shownPrompt.form} onGeometryChange={resyncHitShapes} />
+              ) : shownPrompt.voice !== null ? (
+                <VoiceSetupStep
+                  key={`voice-setup-${shownPrompt.key}`}
+                  companion={companion}
+                  onContinue={shownPrompt.voice.onContinue}
+                  onSkip={shownPrompt.voice.onSkip}
+                />
+              ) : shownPrompt.model !== null ? (
+                <MagpieModelPicker
+                  key={shownPrompt.model.connectionId}
+                  companion={companion}
+                  onContinue={shownPrompt.model.complete}
+                  onSwitchRemote={shownPrompt.model.switchRemote}
+                />
+              ) : null
+            }
             onGeometryChange={resyncHitShapes}
-            onDismiss={shownPrompt.dismiss}
+            onDismiss={() => {
+              shownPrompt.dismiss();
+              restorePluginFocus();
+            }}
             register={(element) => {
               bubbleRef.current = element;
             }}
@@ -1077,7 +1121,10 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             reducedMotion={reducedMotion}
             onGeometryChange={resyncHitShapes}
             onDismiss={() => {
-              visibleInvitation?.dismiss();
+              if (visibleInvitation !== null) {
+                visibleInvitation.dismiss();
+                setInviteAfterFirstRun(false);
+              }
               restorePluginFocus();
             }}
             {...(visibleInvitation === null
@@ -1092,9 +1139,12 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
                   lifetimeMs: null,
                   action: {
                     label: visibleInvitation.actionLabel,
-                    opening: visibleInvitation.opening,
-                    error: visibleInvitation.error,
-                    onActivate: () => void visibleInvitation.open(),
+                    opening: false,
+                    error: null,
+                    onActivate: () => {
+                      visibleInvitation.open();
+                      setInviteAfterFirstRun(false);
+                    },
                   },
                 })}
             register={(element) => {

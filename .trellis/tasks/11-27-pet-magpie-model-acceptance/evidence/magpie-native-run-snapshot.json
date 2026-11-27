@@ -1,0 +1,112 @@
+{
+  "executablePath": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-magpie-first-use-20261127\\Pet.exe",
+  "profiles": [
+    "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-g5AETw",
+    "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-ArDuUy"
+  ],
+  "results": [
+    {
+      "name": "ordinary blank",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-g5AETw",
+      "mode": "unset",
+      "revision": 1,
+      "settingsVisible": false
+    },
+    {
+      "name": "ordinary connected before picker",
+      "mode": "local-host",
+      "phase": "live",
+      "localPhase": "running"
+    },
+    {
+      "name": "refresh, choose and save",
+      "model": "pet-qa/mock-alpha",
+      "inference": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "explicit connection test",
+      "model": "pet-qa/mock-alpha",
+      "upstream": "mock-alpha",
+      "failed": true,
+      "inference": 1
+    },
+    {
+      "name": "explicit connection test",
+      "model": "pet-qa/mock-alpha",
+      "upstream": "mock-alpha",
+      "failed": false,
+      "inference": 1
+    },
+    {
+      "name": "ordinary advanced to QQ",
+      "settingsVisible": false,
+      "inference": 0
+    },
+    {
+      "name": "group blank",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-ArDuUy",
+      "mode": "unset",
+      "revision": 1,
+      "settingsVisible": false
+    },
+    {
+      "name": "group connected before picker",
+      "mode": "local-host",
+      "phase": "live",
+      "localPhase": "running"
+    },
+    {
+      "name": "distinguished unlinked, empty and invalid catalogs",
+      "inference": 0
+    },
+    {
+      "name": "refresh, choose and save",
+      "model": "group/pet-model",
+      "inference": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "incomplete profile resumed",
+      "model": "group/pet-model",
+      "sameAgent": true,
+      "inference": 0
+    },
+    {
+      "name": "explicit connection test",
+      "model": "group/pet-model",
+      "upstream": "mock-beta",
+      "failed": false,
+      "inference": 1
+    },
+    {
+      "name": "group advanced to QQ",
+      "settingsVisible": false,
+      "inference": 0
+    },
+    {
+      "name": "failed",
+      "detail": "expect(locator).toContainText(expected) failed\n\nLocator: getByTestId('magpie-model-picker')\nExpected substring: \"已保存模型：group/pet-model\"\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" getByTestId('magpie-model-picker') with timeout 15000ms\n  - waiting for getByTestId('magpie-model-picker')\n"
+    }
+  ],
+  "upstream": [
+    {
+      "model": "mock-alpha",
+      "stream": true
+    },
+    {
+      "model": "mock-alpha",
+      "stream": true
+    },
+    {
+      "model": "mock-beta",
+      "stream": true
+    }
+  ]
+}

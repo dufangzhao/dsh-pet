@@ -1,0 +1,1083 @@
+{
+  "schema": "qa-first-use-acceptance-v2",
+  "startedAt": "2026-11-27T05:53:40.366Z",
+  "executable": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-first-use-20261127\\Pet.exe",
+  "remoteUrl": "http://127.0.0.1:4151",
+  "otherUrl": "http://127.0.0.1:4152",
+  "tokenBytes": 64,
+  "cases": [
+    {
+      "scope": "setup",
+      "name": "isolated-test-agent-reachable",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fixture",
+        "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+        "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f"
+      }
+    },
+    {
+      "scope": "local",
+      "name": "blank-profile-asks-first",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 8,
+        "bubbleText": "初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。自动部署本地 Agent连接远端 Agent"
+      }
+    },
+    {
+      "scope": "local",
+      "name": "ask-offers-both-modes",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "buttons": [
+          {
+            "label": "自动部署本地 Agent",
+            "disabled": false,
+            "busy": false
+          },
+          {
+            "label": "连接远端 Agent",
+            "disabled": false,
+            "busy": false
+          }
+        ]
+      }
+    },
+    {
+      "scope": "local",
+      "name": "nothing-starts-before-choice",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "choice": {
+          "mode": "unset",
+          "timestamp": 0
+        },
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "idle",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": null,
+          "agentId": null,
+          "epoch": null,
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-shows-progress",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 1,
+        "text": "正在启动本地 Agent…",
+        "msFromClick": 1014
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-reaches-connected",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 4002,
+        "text": "已连接本地 Agent。继续",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": "fc7a3f68-917c-479e-a208-4652cd1a7ae0",
+          "agentId": "c1bf562a-0226-4485-9797-18f88fc7bea0",
+          "epoch": "59f7b88a-8570-4b99-bb53-5ec5157e9ce6",
+          "errorCode": null
+        },
+        "msFromClick": 5061
+      }
+    },
+    {
+      "scope": "local",
+      "name": "single-agent-process-after-double-click",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "childPids": [
+          33532
+        ]
+      }
+    },
+    {
+      "scope": "local",
+      "name": "bubble-offers-continue",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "buttons": [
+          {
+            "label": "继续",
+            "disabled": false,
+            "busy": false
+          }
+        ]
+      }
+    },
+    {
+      "scope": "local",
+      "name": "settings-hidden-throughout",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "local",
+      "name": "settings-shows-same-connection",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "statusText": "已连接 · 最后确认 13:53",
+        "deploymentChoice": {
+          "mode": "local",
+          "timestamp": 1795758822741
+        },
+        "fromSettings": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": "fc7a3f68-917c-479e-a208-4652cd1a7ae0",
+          "agentId": "c1bf562a-0226-4485-9797-18f88fc7bea0",
+          "epoch": "59f7b88a-8570-4b99-bb53-5ec5157e9ce6",
+          "errorCode": null
+        },
+        "fromPet": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": "fc7a3f68-917c-479e-a208-4652cd1a7ae0",
+          "agentId": "c1bf562a-0226-4485-9797-18f88fc7bea0",
+          "epoch": "59f7b88a-8570-4b99-bb53-5ec5157e9ce6",
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "continue-shows-qq-invitation-first",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 0,
+        "text": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+        "actions": [
+          {
+            "label": "打开 QQ 接入设置",
+            "tag": "button"
+          }
+        ],
+        "guideOpenedImmediately": null
+      }
+    },
+    {
+      "scope": "local",
+      "name": "qq-accept-opens-guide-in-bubble",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "clicked": "打开 QQ 接入设置",
+        "waitedMs": 2,
+        "guide": {
+          "visible": true,
+          "label": "QQ 接入向导",
+          "text": "想用哪个客户端接入 QQ？官方 QQ 机器人NapCatSnowLuma已有 OneBot 客户端稍后再说"
+        }
+      }
+    },
+    {
+      "scope": "local",
+      "name": "qq-guide-reaches-basic-form",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "pickedClient": "官方 QQ 机器人",
+        "triedClients": [
+          "官方 QQ 机器人"
+        ],
+        "startHostClicked": "clicked",
+        "waitedMs": 13393,
+        "inputs": [
+          {
+            "type": "input",
+            "placeholder": "",
+            "readOnly": false
+          }
+        ],
+        "buttons": [
+          "更换客户端",
+          "保存 AppID",
+          "稍后再说"
+        ],
+        "text": "官方 QQ 机器人更换客户端未启用AppID保存 AppID稍后再说",
+        "reason": null
+      }
+    },
+    {
+      "scope": "local",
+      "name": "settings-still-hidden-after-qq-accept",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "local",
+      "name": "quit-stops-owned-agent",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "exitCode": 0,
+        "ownedBeforeQuit": [
+          33532
+        ],
+        "stillAlive": []
+      }
+    },
+    {
+      "scope": "skip",
+      "name": "qq-skip-keeps-guide-closed",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "skipVia": "dismiss-button",
+        "bubbleTextAfterSkip": null,
+        "guideAfterSkip": null,
+        "formAfterSkip": null
+      }
+    },
+    {
+      "scope": "skip",
+      "name": "settings-hidden-throughout",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "localfail",
+      "name": "start-failure-surfaces",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "fault": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-acceptance-profiles-v2\\localfail-ovSxyC\\companion-agent",
+        "waitedMs": 2510,
+        "text": "本地 Agent 没能启动。重试启动改用远端 Agent没有获得授权",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "idle",
+          "localPhase": "failed",
+          "localError": "permission-denied",
+          "failureStage": "start",
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": null,
+          "agentId": null,
+          "epoch": null,
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "localfail",
+      "name": "start-failure-not-stuck-in-progress",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "text": "本地 Agent 没能启动。重试启动改用远端 Agent没有获得授权"
+      }
+    },
+    {
+      "scope": "localfail",
+      "name": "start-failure-offers-retry-and-switch",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "buttons": [
+          {
+            "label": "重试启动",
+            "disabled": false,
+            "busy": false
+          },
+          {
+            "label": "改用远端 Agent",
+            "disabled": false,
+            "busy": false
+          }
+        ]
+      }
+    },
+    {
+      "scope": "localfail",
+      "name": "retry-after-failure-recovers",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "clicked": "重试启动",
+        "waitedMs": 2999,
+        "msFromClick": 3016,
+        "text": "已连接本地 Agent。继续",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "",
+          "configRevision": 1,
+          "connectionId": "e62201ec-8839-47f8-9ba4-d035eec381ce",
+          "agentId": "370c4355-f5c0-4a90-8a6e-b632ff8b9e5f",
+          "epoch": "ef997f8a-0800-4bf3-9588-dae44bcfbfe4",
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "localfail",
+      "name": "retry-starts-exactly-one-agent",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "childPids": [
+          21212
+        ]
+      }
+    },
+    {
+      "scope": "localfail",
+      "name": "settings-hidden-throughout",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "remote2local",
+      "name": "remote-auth-failure-first",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "waitedMs": 215,
+        "formError": "Agent 拒绝了管理令牌，请核对后重试。",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "offline",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": "36130cc5-9c4e-4f22-97d8-7ea72a9d7e64",
+          "agentId": null,
+          "epoch": null,
+          "errorCode": "auth-failed"
+        }
+      }
+    },
+    {
+      "scope": "remote2local",
+      "name": "remote-snapshot-then-local-failure",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "waitedMs": 2378,
+        "msFromSwitch": 2405,
+        "text": "本地 Agent 没能启动。重试启动改用远端 Agent没有获得授权",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "offline",
+          "localPhase": "failed",
+          "localError": "permission-denied",
+          "failureStage": "start",
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": null,
+          "agentId": null,
+          "epoch": null,
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "remote2local",
+      "name": "no-unusable-reconnect-choice",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "buttons": [
+          {
+            "label": "重试启动",
+            "disabled": false,
+            "busy": false
+          },
+          {
+            "label": "改用远端 Agent",
+            "disabled": false,
+            "busy": false
+          }
+        ],
+        "note": "pet 角色的 reconnect 会被 IPC 拒绝（companion-client-request.ts 只允许 console），所以气泡不该给这个按钮"
+      }
+    },
+    {
+      "scope": "remote2local",
+      "name": "token-cleared-when-switching-mode",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "tokenBeforeSwitch": "token-that-must-not-survive-mode-switch",
+        "tokenAfterSwitch": "",
+        "form": {
+          "inputs": [
+            {
+              "type": "url",
+              "placeholder": "http://127.0.0.1:4151",
+              "value": "http://127.0.0.1:4151",
+              "readOnly": false,
+              "invalid": "false"
+            },
+            {
+              "type": "password",
+              "placeholder": null,
+              "value": "",
+              "readOnly": false,
+              "invalid": "false"
+            }
+          ],
+          "error": null,
+          "buttons": [
+            {
+              "label": "连接",
+              "busy": false,
+              "disabled": false
+            }
+          ],
+          "submit": "连接",
+          "submitBusy": false
+        }
+      }
+    },
+    {
+      "scope": "remote2local",
+      "name": "switch-then-retry-recovers",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "clicked": "重试启动",
+        "waitedMs": 2341,
+        "text": "已连接本地 Agent。继续",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "local-host",
+          "phase": "live",
+          "localPhase": "running",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": "1034ded7-6771-4ca9-b334-98fbe1768717",
+          "agentId": "83a6f6d3-a5df-413a-a950-9232716713e1",
+          "epoch": "0a63ac17-30fb-4957-b6e6-d30655b96adb",
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "remote2local",
+      "name": "settings-hidden-throughout",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "fault-injection",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "bubble-offers-address-and-token",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 212,
+        "form": {
+          "inputs": [
+            {
+              "type": "url",
+              "placeholder": "http://127.0.0.1:4151",
+              "value": "",
+              "readOnly": false,
+              "invalid": "false"
+            },
+            {
+              "type": "password",
+              "placeholder": null,
+              "value": "",
+              "readOnly": false,
+              "invalid": "false"
+            }
+          ],
+          "error": null,
+          "buttons": [
+            {
+              "label": "连接",
+              "busy": false,
+              "disabled": false
+            }
+          ],
+          "submit": "连接",
+          "submitBusy": false
+        }
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "form-has-url-and-password-token",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "addrAt": 0,
+        "tokenAt": 1,
+        "mapping": [
+          {
+            "type": "url",
+            "placeholder": "http://127.0.0.1:4151",
+            "value": "",
+            "readOnly": false,
+            "invalid": "false"
+          },
+          {
+            "type": "password",
+            "placeholder": null,
+            "value": "",
+            "readOnly": false,
+            "invalid": "false"
+          }
+        ]
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "token-cleared-when-address-changes",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "tokenBeforeAddr": "token-to-be-cleared-by-address-edit",
+        "tokenAfterAddr": ""
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "wrong-token-shows-error",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 219,
+        "text": "这次没能连接，改一下再试。改用本地 Agent远端地址管理令牌Agent 拒绝了管理令牌，请核对后重试。连接",
+        "formError": "Agent 拒绝了管理令牌，请核对后重试。",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "offline",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": "c8e1ebe0-65a9-4a50-a50b-def51e2d5a4e",
+          "agentId": null,
+          "epoch": null,
+          "errorCode": "auth-failed"
+        }
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "wrong-token-does-not-advance",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "offline",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": "c8e1ebe0-65a9-4a50-a50b-def51e2d5a4e",
+          "agentId": null,
+          "epoch": null,
+          "errorCode": "auth-failed"
+        }
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "error-keeps-form-editable",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "form": {
+          "inputs": [
+            {
+              "type": "url",
+              "placeholder": "http://127.0.0.1:4151",
+              "value": "http://127.0.0.1:4151",
+              "readOnly": false,
+              "invalid": "false"
+            },
+            {
+              "type": "password",
+              "placeholder": null,
+              "value": "",
+              "readOnly": false,
+              "invalid": "false"
+            }
+          ],
+          "error": "Agent 拒绝了管理令牌，请核对后重试。",
+          "buttons": [
+            {
+              "label": "连接",
+              "busy": false,
+              "disabled": false
+            }
+          ],
+          "submit": "连接",
+          "submitBusy": false
+        },
+        "waitedMs": 1
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "correct-token-reaches-connected",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 5,
+        "text": "已连接远端 Agent。继续",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "live",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": "c38102e1-dfcc-4bde-a357-97c330fc8a43",
+          "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+          "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f",
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "double-submit-single-connection",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "afterSettle": {
+          "text": "已连接远端 Agent。继续",
+          "alert": null,
+          "form": null,
+          "state": {
+            "ok": true,
+            "source": "ready",
+            "mode": "remote",
+            "phase": "live",
+            "localPhase": "stopped",
+            "localError": null,
+            "failureStage": null,
+            "baseUrl": "http://127.0.0.1:4151",
+            "configRevision": 2,
+            "connectionId": "c38102e1-dfcc-4bde-a357-97c330fc8a43",
+            "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+            "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f",
+            "errorCode": null
+          }
+        }
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "connected-to-test-agent-identity",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "expected": {
+          "id": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+          "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f"
+        },
+        "actual": {
+          "id": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+          "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f"
+        }
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "bubble-offers-continue-after-success",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "buttons": [
+          {
+            "label": "继续",
+            "disabled": false,
+            "busy": false
+          }
+        ]
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "token-cleared-after-submit",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "tokenLeft": null
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "settings-hidden-throughout",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "settings-shows-same-connection",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "statusText": "已连接 · 最后确认 13:54",
+        "deploymentChoice": {
+          "mode": "remote",
+          "timestamp": 1795758881297
+        },
+        "fromSettings": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "live",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": "c38102e1-dfcc-4bde-a357-97c330fc8a43",
+          "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+          "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f",
+          "errorCode": null
+        },
+        "fromPet": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "live",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": "c38102e1-dfcc-4bde-a357-97c330fc8a43",
+          "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+          "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f",
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "remote",
+      "name": "remote-agent-still-serves-after-quit",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "exitCode": 0,
+        "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+        "error": null
+      }
+    },
+    {
+      "scope": "collapse",
+      "name": "token-absent-after-collapse",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "beforeCollapse": "token-that-must-not-survive-collapse",
+        "after": {
+          "bubble": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "passwordInputs": 0,
+          "secretInHtml": false
+        }
+      }
+    },
+    {
+      "scope": "collapse",
+      "name": "settings-hidden-throughout",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "sightings": 0,
+        "first": null
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "other-window-pushed-new-endpoint",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "draftRevision": 1,
+        "baseUrlAfterConsole": "http://127.0.0.1:4152",
+        "revisionAfterConsole": 2
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "draft-revision-conflict-not-overwritten",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "waitedMs": 9,
+        "msFromSubmit": 9,
+        "baseUrlAfterSubmit": "http://127.0.0.1:4152",
+        "expectedToSurvive": "http://127.0.0.1:4152",
+        "draftWanted": "http://127.0.0.1:4151",
+        "connectDisabled": true,
+        "buttons": [
+          {
+            "label": "读取最新 Agent 地址",
+            "busy": false,
+            "disabled": false
+          },
+          {
+            "label": "连接",
+            "busy": false,
+            "disabled": true
+          }
+        ],
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "offline",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4152",
+          "configRevision": 2,
+          "connectionId": "5b73abcc-1a46-4b5d-9a26-64dc44298d7f",
+          "agentId": null,
+          "epoch": null,
+          "errorCode": "network"
+        }
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "conflict-surfaces-a-message",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "formError": "Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。",
+        "alert": "Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。",
+        "bubbleText": "这次没能连接，改一下再试。改用本地 Agent远端地址管理令牌Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。读取最新 Agent 地址连接",
+        "reason": null
+      }
+    },
+    {
+      "scope": "conflict",
+      "name": "reread-then-connect-recovers",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "rereadClicked": true,
+        "connectEnabledAfterReread": true,
+        "submitted": true,
+        "urlAt": 0,
+        "pwAt": 1,
+        "waitedMs": 220,
+        "phase": "live",
+        "baseUrl": "http://127.0.0.1:4151"
+      }
+    },
+    {
+      "scope": "reopen",
+      "name": "keeps-saved-choice",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+        "savedChoice": {
+          "mode": "remote",
+          "timestamp": 1795758881297
+        },
+        "expectedMode": "remote",
+        "state": {
+          "ok": true,
+          "source": "ready",
+          "mode": "remote",
+          "phase": "idle",
+          "localPhase": "stopped",
+          "localError": null,
+          "failureStage": null,
+          "baseUrl": "http://127.0.0.1:4151",
+          "configRevision": 2,
+          "connectionId": null,
+          "agentId": null,
+          "epoch": null,
+          "errorCode": null
+        }
+      }
+    },
+    {
+      "scope": "reopen",
+      "name": "settings-hidden-on-reopen",
+      "status": "pass",
+      "detail": {
+        "evidenceType": "portable-package",
+        "sightings": 0
+      }
+    }
+  ],
+  "notes": [],
+  "settingsWindowSightings": [],
+  "remoteAgentBefore": {
+    "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+    "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f"
+  },
+  "localProfile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-acceptance-profiles-v2\\local-qLjPme",
+  "localState": {
+    "ok": true,
+    "source": "ready",
+    "mode": "local-host",
+    "phase": "live",
+    "localPhase": "running",
+    "localError": null,
+    "failureStage": null,
+    "baseUrl": "",
+    "configRevision": 1,
+    "connectionId": "fc7a3f68-917c-479e-a208-4652cd1a7ae0",
+    "agentId": "c1bf562a-0226-4485-9797-18f88fc7bea0",
+    "epoch": "59f7b88a-8570-4b99-bb53-5ec5157e9ce6",
+    "errorCode": null
+  },
+  "remoteSnapshotBeforeLocalSwitch": {
+    "ok": true,
+    "source": "ready",
+    "mode": "remote",
+    "phase": "offline",
+    "localPhase": "stopped",
+    "localError": null,
+    "failureStage": null,
+    "baseUrl": "http://127.0.0.1:4151",
+    "configRevision": 2,
+    "connectionId": "36130cc5-9c4e-4f22-97d8-7ea72a9d7e64",
+    "agentId": null,
+    "epoch": null,
+    "errorCode": "auth-failed"
+  },
+  "inputMapping": {
+    "addrAt": 0,
+    "tokenAt": 1,
+    "mapping": [
+      {
+        "type": "url",
+        "placeholder": "http://127.0.0.1:4151",
+        "value": "",
+        "readOnly": false,
+        "invalid": "false"
+      },
+      {
+        "type": "password",
+        "placeholder": null,
+        "value": "",
+        "readOnly": false,
+        "invalid": "false"
+      }
+    ]
+  },
+  "remoteProfile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-acceptance-profiles-v2\\remote-c6892z",
+  "remoteState": {
+    "ok": true,
+    "source": "ready",
+    "mode": "remote",
+    "phase": "live",
+    "localPhase": "stopped",
+    "localError": null,
+    "failureStage": null,
+    "baseUrl": "http://127.0.0.1:4151",
+    "configRevision": 2,
+    "connectionId": "c38102e1-dfcc-4bde-a357-97c330fc8a43",
+    "agentId": "e6ade3e7-c12f-43ff-abfc-28c2721a05d2",
+    "epoch": "19a0aa19-6259-4216-a301-d5d0b4bce75f",
+    "errorCode": null
+  },
+  "conflictProfile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-acceptance-profiles-v2\\conflict-q5NQnz",
+  "finishedAt": "2026-11-27T05:55:10.060Z",
+  "counts": {
+    "pass": 51
+  }
+}

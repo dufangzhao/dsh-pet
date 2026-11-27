@@ -27,6 +27,8 @@ export function createDesktopSpeechBridge(
     readSpeech: (...args) => call(DESKTOP_SPEECH_IPC.readSpeech, args),
     saveTtsProvider: (...args) => call(DESKTOP_SPEECH_IPC.saveTtsProvider, args),
     readTtsCatalog: (...args) => call(DESKTOP_SPEECH_IPC.readTtsCatalog, args),
+    testTtsConnection: (...args) => call(DESKTOP_SPEECH_IPC.testTtsConnection, args),
+    setEnabled: (...args) => call(DESKTOP_SPEECH_IPC.setEnabled, args),
     stop: (...args) => call(DESKTOP_SPEECH_IPC.stop, args),
     playerReady: (...args) => call(DESKTOP_SPEECH_IPC.playerReady, args),
     consume: (...args) => call(DESKTOP_SPEECH_IPC.consume, args),

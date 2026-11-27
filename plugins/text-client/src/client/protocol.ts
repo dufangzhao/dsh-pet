@@ -15,6 +15,8 @@ import {
   type CompanionCommandReceipt,
   type CompanionEvent,
   type CompanionMessageCommand,
+  type CompanionMagpieCatalog,
+  type CompanionMagpieSource,
   type CompanionModelCommandResult,
   type CompanionModelCredentialCommand,
   type CompanionModelSaveCommand,
@@ -32,6 +34,7 @@ import {
   parseMemory,
   parseMemoryMutation,
   parseEvent,
+  parseMagpieCatalog,
   parseModelView,
   parseReceipt,
   parseSnapshot,
@@ -152,6 +155,33 @@ export async function stopTask(
   return result.ok && result.value.taskId !== taskId
     ? { ok: false, error: makeError('unavailable', false) }
     : result;
+}
+
+export async function readMagpieCatalog(
+  transport: ClientTransport,
+  signal: AbortSignal,
+  source?: CompanionMagpieSource,
+): Promise<Result<CompanionMagpieCatalog>> {
+  const route = '/api/model/magpie-catalog';
+  const query = source ? `?source=${encodeURIComponent(source)}` : '';
+  const result = await request(transport, route + query, { method: 'GET', signal });
+  if (!result.ok) return result;
+  const value = parseMagpieCatalog(result.value);
+  return value === null || (value.source ?? 'handoff') !== (source ?? 'handoff')
+    ? { ok: false, error: makeError('unavailable', false) }
+    : { ok: true, value };
+}
+
+export async function readModel(
+  transport: ClientTransport,
+  signal: AbortSignal,
+): Promise<Result<CompanionModelView>> {
+  const result = await request(transport, '/api/model', { method: 'GET', signal });
+  if (!result.ok) return result;
+  const value = parseModelView(result.value);
+  return value === null
+    ? { ok: false, error: makeError('unavailable', false) }
+    : { ok: true, value };
 }
 
 /**

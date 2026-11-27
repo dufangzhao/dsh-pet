@@ -65,6 +65,7 @@ import type {
   HarnessOutput,
   HarnessReplyAttachment,
   HarnessWorkRequest,
+  HarnessDocumentWorkRequest,
   HarnessProfileBinding as ProfileBinding,
 } from '@pet/harness-cortico';
 import {
@@ -81,7 +82,12 @@ import {
 import { COMPANION_HOST_ID, type CompanionPluginHost } from './plugin-host.js';
 import { profileCommand, memoryCommand, legacyMemoryCommand, memoryCue } from './persona-memory.js';
 import { withSourceAuthority } from './source-authority.js';
-import { EXECUTION_CAPABILITY, HARNESS_CAPABILITY, STATE_CAPABILITY } from './core-plugin.js';
+import {
+  DOCUMENT_EXECUTION_CAPABILITY,
+  EXECUTION_CAPABILITY,
+  HARNESS_CAPABILITY,
+  STATE_CAPABILITY,
+} from './core-plugin.js';
 import { json, object, payload } from './json.js';
 import {
   OWNER_INPUT_SCOPE,
@@ -128,6 +134,7 @@ export interface RuntimeOptions {
   readonly stateProviderId: string;
   readonly executionPluginId: string;
   readonly executionProviderId: string;
+  readonly documentWork?: boolean;
   readonly executionTimeoutMs: number;
   readonly optionalPluginIds?: readonly string[];
   readonly profileOverrides?: { readonly name: boolean; readonly persona: boolean };
@@ -164,7 +171,8 @@ interface RuntimeInput {
   terminal?: Promise<void>;
 }
 
-type WorkTaskCommand = HarnessWorkRequest & Pick<CompanionTaskCommand, 'commandId'>;
+type WorkTaskCommand = (HarnessWorkRequest | HarnessDocumentWorkRequest) &
+  Pick<CompanionTaskCommand, 'commandId'>;
 interface WorkMaterials {
   readonly origin: CompanionTaskOrigin;
   readonly entries: readonly {
@@ -206,6 +214,7 @@ const executionIdentity = (commandId: string): string =>
 
 export interface RuntimeModelControls {
   view(): Promise<CompanionModelView>;
+  admitForeground(): Promise<void>;
   isChecking(): boolean;
   close(): Promise<void>;
 }
@@ -228,6 +237,7 @@ export class CompanionRuntime {
     (value: RuntimeInputTerminal) => void | Promise<void>
   >();
   private readonly failures: KernelError[] = [];
+  private readonly executionCapability: string;
   private selectedHarness = '';
   private agentStatus: CompanionAgentView['status'] = 'unavailable';
   private agentError: KernelError | null = null;
@@ -244,6 +254,9 @@ export class CompanionRuntime {
     readonly options: RuntimeOptions,
   ) {
     this.mode = options.mode;
+    this.executionCapability = options.documentWork
+      ? DOCUMENT_EXECUTION_CAPABILITY
+      : EXECUTION_CAPABILITY;
   }
 
   setModelControls(controls: RuntimeModelControls): void {
@@ -620,7 +633,7 @@ export class CompanionRuntime {
   async initialize(): Promise<void> {
     this.host.bind(STATE_CAPABILITY, this.options.statePluginId, this.options.stateProviderId);
     this.host.bind(
-      EXECUTION_CAPABILITY,
+      this.executionCapability,
       this.options.executionPluginId,
       this.options.executionProviderId,
     );
@@ -646,6 +659,10 @@ export class CompanionRuntime {
         this.notify();
         return;
       }
+      if (this.options.documentWork && this.mode === 'model') {
+        const model = await this.modelControls?.view();
+        if (model?.error && !model.applied) throw new KernelFault(model.error.code);
+      }
       await this.host.setEnabled(selected.pluginId, true);
       this.host.bind(HARNESS_CAPABILITY, selected.pluginId, selected.providerId);
       await this.refreshHarnessStatus();
@@ -657,6 +674,7 @@ export class CompanionRuntime {
   }
 
   async reconcileExecution(): Promise<void> {
+    if (this.options.documentWork) return;
     let cursor: string | null = null;
     do {
       const page: CloudReconcileResult = payload(
@@ -1011,6 +1029,10 @@ export class CompanionRuntime {
       });
       this.requireInteraction();
       if (known) return known;
+      if (this.mode === 'model' && this.modelControls) {
+        await this.modelControls.admitForeground();
+        this.requireInteraction();
+      }
       const cueEnd = memoryCue(command.text);
       reserved = cueEnd !== null;
       if (
@@ -1181,22 +1203,25 @@ export class CompanionRuntime {
     if (this.closing || this.quiescing === 'state') throw new KernelFault('not-ready');
     signal?.throwIfAborted();
     const safe = json(command) as unknown as WorkTaskCommand;
+    const document = 'document' in safe;
+    if (document && (!origin || !authority)) throw new KernelFault('permission-denied');
+    if (document !== Boolean(this.options.documentWork)) throw new KernelFault('unavailable');
+    const fields = document
+      ? ['commandId', 'title', 'document']
+      : [
+          'commandId',
+          'title',
+          'code',
+          'files',
+          'outputs',
+          'timeoutMs',
+          ...(origin && authority ? ['materials'] : []),
+        ];
     if (
       typeof safe.commandId !== 'string' ||
       !safe.commandId ||
       safe.commandId.length > 128 ||
-      Object.keys(safe).some(
-        (key) =>
-          ![
-            'commandId',
-            'title',
-            'code',
-            'files',
-            'outputs',
-            'timeoutMs',
-            ...(origin && authority ? ['materials'] : []),
-          ].includes(key),
-      )
+      Object.keys(safe).some((key) => !fields.includes(key))
     )
       throw new KernelFault('invalid-input');
     if (authority) await checkInputGrant(authority);
@@ -1260,20 +1285,25 @@ export class CompanionRuntime {
         await this.recordOutcome(task, undefined, makeError('cancelled'));
         return;
       }
-      const request = {
-        code: command.code,
-        executionId: task.executionId,
-        ...(command.files ? { files: command.files } : {}),
-        ...(command.materials ? { materials: command.materials } : {}),
-        ...(command.outputs ? { outputs: command.outputs } : {}),
-        ...(command.timeoutMs !== undefined ? { timeoutMs: command.timeoutMs } : {}),
-      };
+      const request =
+        'document' in command
+          ? { document: command.document, executionId: task.executionId }
+          : {
+              code: command.code,
+              executionId: task.executionId,
+              ...(command.files ? { files: command.files } : {}),
+              ...(command.materials ? { materials: command.materials } : {}),
+              ...(command.outputs ? { outputs: command.outputs } : {}),
+              ...(command.timeoutMs !== undefined ? { timeoutMs: command.timeoutMs } : {}),
+            };
       pending.handle = this.host.runCapability(
-        EXECUTION_CAPABILITY,
+        this.executionCapability,
         'execute',
         json(request),
         {
-          timeoutMs: (command.timeoutMs ?? this.options.executionTimeoutMs) + 30000,
+          timeoutMs:
+            (('timeoutMs' in request ? request.timeoutMs : undefined) ??
+              this.options.executionTimeoutMs) + 30000,
           ...(pending.authority ? { signal: pending.authority.signal } : {}),
         },
         (value) => {
@@ -1999,9 +2029,7 @@ export class CompanionRuntime {
     ): Promise<T> => {
       await this.checkInput(input);
       const capabilities =
-        capability === EXECUTION_CAPABILITY
-          ? [STATE_CAPABILITY, EXECUTION_CAPABILITY]
-          : [capability];
+        capability === this.executionCapability ? [STATE_CAPABILITY, capability] : [capability];
       return withSourceAuthority(
         this.host,
         input.owner.pluginId,
@@ -2148,21 +2176,29 @@ export class CompanionRuntime {
       publish: (output) =>
         scoped(STATE_CAPABILITY, (signal) => this.publishInput(input, output, signal)),
       startWork: (request, origin) =>
-        scoped(EXECUTION_CAPABILITY, async (signal) => {
+        scoped(this.executionCapability, async (signal) => {
           mutable(origin);
-          let prepared = request;
-          if (input.admission.materialIds.length || request.materials?.length) {
-            if (!this.inputPorts.prepareWork) throw new KernelFault('not-ready');
-            prepared = await this.inputPorts.prepareWork(
-              input.admission,
-              request,
-              this.accessFor(input, signal),
-            );
-            await this.checkInput(input);
-          }
-          const selectedMaterials = await this.captureWorkMaterials(input, prepared, signal);
           const source = input.admission.origin;
-          if (!source.principalId) throw new KernelFault('permission-denied');
+          const document = 'document' in request;
+          if (!source.principalId || (document && source.kind !== 'owner'))
+            throw new KernelFault('permission-denied');
+          if (document !== Boolean(this.options.documentWork)) throw new KernelFault('unavailable');
+          let prepared = request;
+          let selectedMaterials: Awaited<ReturnType<CompanionRuntime['captureWorkMaterials']>>;
+          if (!document) {
+            let codeWork = request;
+            if (input.admission.materialIds.length || request.materials?.length) {
+              if (!this.inputPorts.prepareWork) throw new KernelFault('not-ready');
+              codeWork = await this.inputPorts.prepareWork(
+                input.admission,
+                request,
+                this.accessFor(input, signal),
+              );
+              await this.checkInput(input);
+            }
+            selectedMaterials = await this.captureWorkMaterials(input, codeWork, signal);
+            prepared = codeWork;
+          }
           const taskOrigin: CompanionTaskOrigin = {
             inputId: input.admission.id,
             principalId: source.principalId,
@@ -2185,7 +2221,7 @@ export class CompanionRuntime {
           );
         }),
       stopWork: (id, origin) =>
-        scoped(EXECUTION_CAPABILITY, async (signal) => {
+        scoped(this.executionCapability, async (signal) => {
           mutable(origin);
           const task = await this.state(
             'getTask',

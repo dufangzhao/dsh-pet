@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/model-connections.md","reason":"Check the catalog selection, revision conflict, withdrawal and explicit test boundaries."}
+{"file":".trellis/spec/backend/desktop-companion.md","reason":"Check current desktop connection identity and local Agent lifetime."}
+{"file":".trellis/spec/frontend/model-settings.md","reason":"Check current selection and model test reconciliation in Settings and the bubble."}
+{"file":".trellis/spec/frontend/shared-desktop-entry.md","reason":"Check native bubble reachability and the shared settings snapshot."}

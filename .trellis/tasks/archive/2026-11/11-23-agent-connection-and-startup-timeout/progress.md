@@ -4,7 +4,11 @@
 
 ## Windows 真机验收
 
-通过包内 [Pet.exe](../../../../../dist/portable/windows-local-agent-20261125/Pet.exe)和独立的 `--user-data-dir` 打开桌宠，实际操作气泡与设置页。以下耗时为该轮实测值。另在资源管理器双击 [Start Pet.cmd](<../../../../../dist/portable/windows-local-agent-20261125/Start Pet.cmd>)，Windows 弹出运行确认，目标版本尚未启动。旧版桌宠仍在后台使用默认资料，默认资料下的启动仍待验收。
+通过包内 [Pet.exe](../../../../../dist/portable/windows-local-agent-20261125/Pet.exe)和独立的 `--user-data-dir` 打开桌宠，实际操作气泡与设置页。下表记录首轮结果。
+
+同日晚间从资源管理器双击交付目录的 [Start Pet.cmd](<../../../../../dist/portable/windows-local-agent-20261125/Start Pet.cmd>)，确认新进程来自交付目录，桌宠窗口已出现。该实例随后退出，原因未确认。用同一包的 `--show-settings` 重新打开后，现有资料自动恢复本地模式，[Agent 连接显示已连接](evidence/default-profile-connected-2026-11-25.png)，保留运行。当前回复方式为脚本演示。
+
+用独立资料重新从气泡点选两种部署方式，七项检查通过。本地一键自动连接用时 5.283 秒，远端由气泡进入设置页，填写测试地址和令牌后连通。
 
 | 检查 | 结果 |
 | --- | --- |

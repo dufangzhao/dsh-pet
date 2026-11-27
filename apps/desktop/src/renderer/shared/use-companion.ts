@@ -13,6 +13,7 @@
  * 桥缺失是真实状态（这台机器没有这条通道），不画假数据，也不本地造一个连接。
  */
 import type {
+  CompanionMagpieCatalog,
   CompanionModelSaveCommand,
   CompanionModelTestCommand,
   CompanionModelView,
@@ -24,6 +25,7 @@ import type {
   CompanionProfileView,
   CompanionTask,
   DesktopArtifactSave,
+  DeploymentChoice,
   DesktopCompanionBridge,
   DesktopCompanionState,
   DesktopVoiceBridge,
@@ -39,6 +41,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { readLocalHostBridge } from '../console/local-host/read-bridge.js';
 import { errorText, settleTarget, type TargetSettlement } from './companion-state.js';
+import {
+  appliedMagpieBinding,
+  isLiveLocalAgent,
+  sameModelBinding,
+  verifiesMagpieModel,
+  type MagpieModelProof,
+} from './magpie-model.js';
 
 /** 一次动作的真实结论；只有 accepted 允许清草稿。 */
 export type CompanionOutcome = 'accepted' | 'uncertain' | 'failed' | 'stale';
@@ -56,6 +65,7 @@ export interface CompanionResult {
  */
 export interface ConnectResult extends CompanionResult {
   readonly configRevision: number | null;
+  readonly endpoint: Pick<DesktopCompanionState, 'baseUrl' | 'connectionId'> | null;
 }
 
 const OK: CompanionResult = { outcome: 'accepted', error: null };
@@ -121,8 +131,13 @@ export interface CompanionView {
   forgetFact(command: CompanionMemoryForgetCommand): Promise<Result<CompanionMemoryMutationResult>>;
   readTask(taskId: string): Promise<Result<CompanionTask>>;
   saveArtifact(artifactId: string): Promise<Result<DesktopArtifactSave>>;
+  readMagpieCatalog(): Promise<Result<CompanionMagpieCatalog>>;
   saveModel(command: CompanionModelSaveCommand): Promise<Result<CompanionModelView>>;
-  testModel(command: CompanionModelTestCommand): Promise<Result<CompanionModelView>>;
+  testModel(
+    command: CompanionModelTestCommand,
+    proof?: MagpieModelProof,
+  ): Promise<Result<CompanionModelView>>;
+  completeAgentSetup(proof?: MagpieModelProof): Promise<Result<DeploymentChoice>>;
   /** 语音设置：与文字模型分开的一份，保存它不改连接也不重建 Core。 */
   readVoice(): Promise<Result<VoiceView>>;
   saveVoiceSettings(command: VoiceSettingsCommand): Promise<Result<VoiceView>>;
@@ -257,7 +272,12 @@ export function useCompanion(): CompanionView {
     }): Promise<ConnectResult> => {
       const bridge = bridgeRef.current;
       if (bridge === null || state === null)
-        return { outcome: 'failed', error: '这台机器没有连接通道。', configRevision: null };
+        return {
+          outcome: 'failed',
+          error: '这台机器没有连接通道。',
+          configRevision: null,
+          endpoint: null,
+        };
       setNotice(null);
       // 期望版本是草稿读入时那一份 Config 的 CAS 版本，不是 Main 的投影序，
       // 也不是「现在最新」的那一份——否则别处的改动会被静默覆盖。
@@ -272,9 +292,21 @@ export function useCompanion(): CompanionView {
       );
       await read(false);
       if (result.outcome !== 'accepted') setNotice(result.error);
-      // 只把这次 connect 真正写下的 Config 版本交给表单做 CAS 基线。
-      // 不猜 rev+1，也不拿随便一份最新视图抹掉别处的更新。
-      return { ...result, configRevision: value?.configRevision ?? null };
+      // Main 在保存后察觉外部更新时，也可能以快照报告冲突。
+      if (value?.error?.code === 'conflict') {
+        return {
+          outcome: 'failed',
+          error: errorText(value.error),
+          configRevision: null,
+          endpoint: null,
+        };
+      }
+      return {
+        ...result,
+        configRevision: value?.configRevision ?? null,
+        endpoint:
+          value === null ? null : { baseUrl: value.baseUrl, connectionId: value.connectionId },
+      };
     },
     [read, run, state],
   );
@@ -388,15 +420,15 @@ export function useCompanion(): CompanionView {
    * 读取类动作：结果只对发起时那个 connectionId 成立。
    * 返回前同样过栅栏；换代的旧读取一律变成 stale-owner，界面据此不采纳旧正文。
    */
+  const connectionId = state?.connectionId ?? null;
   const readWith = useCallback(
     async <T>(
       call: (bridge: DesktopCompanionBridge, connectionId: string) => Promise<Result<T>>,
     ): Promise<Result<T>> => {
       const bridge = bridgeRef.current;
-      const current = state;
-      if (bridge === null || current === null || current.connectionId === null)
+      const target = connectionId;
+      if (bridge === null || target === null)
         return { ok: false, error: makeError('not-ready', false) };
-      const target = current.connectionId;
       // 派发前先比一次：这一帧属于 A，而缓存已前进到 B，就一个请求都不发。
       if (settleTarget(latest.current, target) === 'stale')
         return { ok: false, error: makeError('stale-owner', false) };
@@ -405,7 +437,7 @@ export function useCompanion(): CompanionView {
         return { ok: false, error: makeError('stale-owner', false) };
       return result;
     },
-    [settle, state],
+    [settle, connectionId],
   );
 
   const readProfile = useCallback(
@@ -441,14 +473,82 @@ export function useCompanion(): CompanionView {
       readWith((bridge, connectionId) => bridge.saveArtifact({ connectionId, artifactId })),
     [readWith, state],
   );
+  const readMagpieCatalog = useCallback(async (): Promise<Result<CompanionMagpieCatalog>> => {
+    if (!isLiveLocalAgent(latest.current)) return { ok: false, error: makeError('not-ready') };
+    const result = await readWith(async (bridge, target) => {
+      try {
+        return await bridge.readMagpieCatalog({ connectionId: target });
+      } catch {
+        return { ok: false, error: makeError('network') };
+      }
+    });
+    return isLiveLocalAgent(latest.current)
+      ? result
+      : { ok: false, error: makeError('stale-owner') };
+  }, [readWith]);
   const saveModel = useCallback(
     (command: CompanionModelSaveCommand) =>
-      readWith((bridge, connectionId) => bridge.saveModel({ connectionId, command })),
-    [readWith, state],
+      readWith(async (bridge, target): Promise<Result<CompanionModelView>> => {
+        if (command.magpie && !isLiveLocalAgent(latest.current))
+          return { ok: false, error: makeError('stale-owner') };
+        try {
+          return await bridge.saveModel({ connectionId: target, command });
+        } catch {
+          return { ok: false, error: makeError('network') };
+        }
+      }),
+    [readWith],
   );
   const testModel = useCallback(
-    (command: CompanionModelTestCommand) =>
-      readWith((bridge, connectionId) => bridge.testModel({ connectionId, command })),
+    (command: CompanionModelTestCommand, proof?: MagpieModelProof) =>
+      readWith(async (bridge, target): Promise<Result<CompanionModelView>> => {
+        if (
+          proof &&
+          (!isLiveLocalAgent(latest.current) ||
+            !sameModelBinding(
+              appliedMagpieBinding(latest.current?.snapshot?.model, proof.modelId),
+              proof.binding,
+            ))
+        )
+          return { ok: false, error: makeError('conflict') };
+        try {
+          return await bridge.testModel({ connectionId: target, command });
+        } catch {
+          return { ok: false, error: makeError('network') };
+        }
+      }),
+    [readWith],
+  );
+  const completeAgentSetup = useCallback(
+    async (proof?: MagpieModelProof): Promise<Result<DeploymentChoice>> => {
+      const matches = () => {
+        const current = latest.current;
+        if (
+          !state ||
+          current?.source !== 'ready' ||
+          current.phase !== 'live' ||
+          current.connectionId !== state.connectionId
+        )
+          return false;
+        return proof
+          ? isLiveLocalAgent(current) && verifiesMagpieModel(current.snapshot?.model, proof)
+          : current.mode === 'remote' &&
+              current.baseUrl === state.baseUrl &&
+              current.configRevision === state.configRevision;
+      };
+      if (!matches()) return { ok: false, error: makeError('stale-owner') };
+      const result = await readWith(async (bridge, target): Promise<Result<DeploymentChoice>> => {
+        try {
+          return await bridge.completeAgentSetup({
+            connectionId: target,
+            ...(proof ? { commandId: proof.commandId } : {}),
+          });
+        } catch {
+          return { ok: false, error: makeError('network') };
+        }
+      });
+      return matches() ? result : { ok: false, error: makeError('stale-owner') };
+    },
     [readWith, state],
   );
 
@@ -537,8 +637,10 @@ export function useCompanion(): CompanionView {
     forgetFact,
     readTask,
     saveArtifact,
+    readMagpieCatalog,
     saveModel,
     testModel,
+    completeAgentSetup,
     readVoice,
     saveVoiceSettings,
     saveAsrProvider,

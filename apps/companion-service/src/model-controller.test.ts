@@ -5,7 +5,10 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   JSON_MAX_BYTES,
+  type CompanionCommandReceipt,
+  type CompanionMagpieCatalog,
   type CompanionModelCommandResult,
+  type CompanionModelSaveCommand,
   type CompanionModelView,
   type CompanionSnapshot,
   type Result,
@@ -39,8 +42,9 @@ function value<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(result.error.code);
   return result.value;
 }
-async function setup(publicOrigin?: string) {
+async function setup(publicOrigin?: string, withMagpieHandoff = false, desktopOwned = false) {
   const directory = await mkdtemp(path.join(tmpdir(), 'companion-model-http-'));
+  const handoffPath = path.join(directory, 'magpie-agent.json');
   const calls: Array<{
     body: Record<string, unknown>;
     authorization: string | undefined;
@@ -50,6 +54,8 @@ async function setup(publicOrigin?: string) {
   let responseText = 'Gateway fixture OK';
   let protocolSettings: { eventType?: string; instructions?: string } = {};
   let hanging = false;
+  let responseGate: Promise<void> | undefined;
+  let nextWorkCall: { callId: string; args: Promise<Record<string, unknown>> } | undefined;
   let closedStreams = 0;
   const native = createFixtureModelClient();
   const gateway = createServer((incoming, outgoing) => {
@@ -66,6 +72,8 @@ async function setup(publicOrigin?: string) {
         outgoing.write(': controlled hanging stream\n\n');
         return;
       }
+      if (responseGate) await responseGate;
+      if (outgoing.destroyed) return;
       if (status !== 200) {
         outgoing.writeHead(status);
         outgoing.end(responseText);
@@ -74,17 +82,27 @@ async function setup(publicOrigin?: string) {
       const generation = await native.respond({ model: String(body['model']), input: [] });
       const item = generation.response.output[0];
       if (!item || item.type !== 'message') throw new Error('missing fixture output');
+      const workCall = nextWorkCall;
+      nextWorkCall = undefined;
+      const output = workCall
+        ? {
+            type: 'function_call' as const,
+            id: `fc_${workCall.callId}`,
+            call_id: workCall.callId,
+            name: 'start_work',
+            arguments: JSON.stringify(await workCall.args),
+            status: 'completed',
+          }
+        : {
+            ...item,
+            content: [{ type: 'output_text', text: responseText, annotations: [], logprobs: [] }],
+          };
       const completed = {
         ...generation.response,
         ...(protocolSettings.instructions !== undefined
           ? { instructions: protocolSettings.instructions }
           : {}),
-        output: [
-          {
-            ...item,
-            content: [{ type: 'output_text', text: responseText, annotations: [], logprobs: [] }],
-          },
-        ],
+        output: [output],
       };
       if (body['stream'] === true) {
         const events = [
@@ -97,7 +115,10 @@ async function setup(publicOrigin?: string) {
             type: 'response.output_item.added',
             sequence_number: 1,
             output_index: 0,
-            item: { ...completed.output[0], status: 'in_progress', content: [] },
+            item:
+              output.type === 'function_call'
+                ? { ...output, status: 'in_progress', arguments: '' }
+                : { ...output, status: 'in_progress', content: [] },
           },
           {
             type: 'response.output_item.done',
@@ -122,12 +143,15 @@ async function setup(publicOrigin?: string) {
   const address = gateway.address();
   if (!address || typeof address === 'string') throw new Error('missing gateway port');
   const baseUrl = `http://127.0.0.1:${address.port}/v1`;
-  let service = await createCompanionService({
+  const options = {
     dataDirectory: directory,
     token,
     port: 0,
+    desktopOwned,
     ...(publicOrigin ? { publicOrigin } : {}),
-  });
+    ...(withMagpieHandoff ? { magpieHandoffPath: handoffPath } : {}),
+  };
+  let service = await createCompanionService(options);
   cleanups.push(async () => {
     await service.close();
     gateway.closeAllConnections();
@@ -196,17 +220,364 @@ async function setup(publicOrigin?: string) {
       protocolSettings = value;
     },
     closedStreams: () => closedStreams,
+    holdResponse(gate: Promise<void>) {
+      responseGate = gate;
+    },
+    completeNextWithWork(callId: string, args: Promise<Record<string, unknown>>) {
+      nextWorkCall = { callId, args };
+    },
+    async writeHandoff(handoff: unknown) {
+      await writeFile(handoffPath, JSON.stringify(handoff));
+    },
     async restart() {
       await service.close();
-      service = await createCompanionService({
-        dataDirectory: directory,
-        token,
-        port: 0,
-        ...(publicOrigin ? { publicOrigin } : {}),
-      });
+      service = await createCompanionService(options);
     },
   };
 }
+
+function magpieSave(view: CompanionModelView, catalogRevision: string | null, modelId: string) {
+  const connector = view.connectors.find(({ id }) => id === MAGPIE_CONNECTION);
+  if (!connector || catalogRevision === null) throw new Error('missing Magpie selection');
+  return {
+    commandId: crypto.randomUUID(),
+    expectedProfileRevision: view.profileRevision,
+    connectorId: connector.id,
+    expectedConfigRevision: connector.configRevision,
+    mode: 'model',
+    magpie: { catalogRevision, modelId },
+  } satisfies CompanionModelSaveCommand;
+}
+
+function magpieTest(view: CompanionModelView) {
+  if (!view.applied) throw new Error('missing applied binding');
+  return {
+    commandId: crypto.randomUUID(),
+    connectorId: view.applied.connectorId,
+    expectedConfigRevision: view.applied.configRevision,
+    expectedCredentialVersion: view.applied.credentialVersion,
+  };
+}
+
+describe('owned Magpie catalog over HTTP', () => {
+  const catalogPath = '/api/model/magpie-catalog';
+  // The sanitized Windows Magpie 0.1.4947 handoff, without its ephemeral URL.
+  const group = { id: 'group/pet-fixture-route', label: 'Pet Fixture Route · routing group' };
+  const ordinary = {
+    id: 'pet-fixture/vendor/alpha-chat',
+    label: 'vendor/alpha-chat · pet-fixture',
+  };
+  const handoff = { version: 1, clientId: 'magpie-dsh-pet', models: [group, ordinary] };
+
+  it('projects the real handoff, rejects stale selections and manual provenance, and uses both full IDs', async () => {
+    const f = await setup(undefined, true);
+    const readCatalog = async () =>
+      value((await f.request<CompanionMagpieCatalog>(catalogPath)).result);
+    const connected = { ...handoff, baseUrl: f.baseUrl };
+    const narrowed = { ...connected, models: [group] };
+    expect(await readCatalog()).toEqual({ status: 'unlinked', revision: null, models: [] });
+    await f.writeHandoff({ ...connected, models: [] });
+    expect(await readCatalog()).toEqual({ status: 'empty', revision: null, models: [] });
+    await f.writeHandoff({ ...connected, gatewayKey: key });
+    expect(await readCatalog()).toEqual({ status: 'invalid', revision: null, models: [] });
+    await f.writeHandoff(connected);
+    const original = await readCatalog();
+    expect(original).toEqual({
+      status: 'ready',
+      revision: expect.stringMatching(/^[a-f0-9]{64}$/),
+      models: connected.models,
+    });
+    expect(await readCatalog()).toEqual(original);
+    const remote = { Origin: 'https://pet.example' };
+    expect((await f.request(catalogPath, undefined, remote)).status).toBe(403);
+    expect(
+      (await f.request(catalogPath, undefined, { Authorization: 'Bearer invalid' })).status,
+    ).toBe(401);
+    const initial = await f.view();
+    const originalSelection = magpieSave(initial, original.revision, group.id);
+    expect((await f.request('/api/model', originalSelection, remote)).status).toBe(403);
+    expect((await f.request('/api/model', { ...originalSelection, config: {} })).status).toBe(400);
+    const { magpie, ...manual } = originalSelection;
+    expect(
+      (
+        await f.request('/api/model', {
+          ...manual,
+          config: {
+            baseUrl: f.baseUrl,
+            model: magpie.modelId,
+            authMode: 'local-client-id',
+            magpieManaged: true,
+          },
+        })
+      ).status,
+    ).toBe(400);
+    expect(await f.view()).toEqual(initial);
+    await f.writeHandoff(narrowed);
+    const refreshed = await readCatalog();
+    expect(refreshed.revision).not.toBe(original.revision);
+    expect(refreshed.models).toEqual(narrowed.models);
+    expect((await f.request('/api/model', originalSelection)).status).toBe(409);
+    expect(
+      (await f.request('/api/model', magpieSave(initial, refreshed.revision, ordinary.id))).status,
+    ).toBe(409);
+
+    await f.writeHandoff(connected);
+    for (const [index, { id: modelId }] of handoff.models.entries()) {
+      const before = f.calls.length;
+      const selection = magpieSave(await f.view(), (await readCatalog()).revision, modelId);
+      const saved = value(
+        (await f.request<CompanionModelCommandResult>('/api/model', selection)).result,
+      ).view;
+      expect(f.calls).toHaveLength(before);
+      expect(saved).toMatchObject({
+        enabled: true,
+        check: { state: 'configured' },
+        applied: { connectorId: MAGPIE_CONNECTION },
+      });
+      expect(saved.connectors.find(({ id }) => id === MAGPIE_CONNECTION)).toMatchObject({
+        model: modelId,
+        settings: null,
+        magpie: { available: true },
+      });
+      for (const privateValue of [f.baseUrl, 'magpie-dsh-pet', key, f.directory])
+        expect(JSON.stringify(saved)).not.toContain(privateValue);
+      const check = magpieTest(saved);
+      expect((await f.request('/api/model/test', check)).status).toBe(202);
+      await vi.waitFor(async () =>
+        expect((await f.view()).check).toMatchObject({
+          commandId: check.commandId,
+          state: 'verified',
+          evidence: 'network',
+          binding: saved.applied,
+        }),
+      );
+      expect(f.calls).toHaveLength(before + 1);
+      expect(
+        (
+          await f.request('/api/messages', {
+            commandId: crypto.randomUUID(),
+            text: `Say hello using ${modelId}`,
+          })
+        ).status,
+      ).toBe(202);
+      await vi.waitFor(async () => {
+        const snapshot = value((await f.request<CompanionSnapshot>('/api/snapshot')).result);
+        expect(snapshot.messages.filter(({ role }) => role === 'assistant')).toHaveLength(
+          index + 1,
+        );
+      });
+      expect(f.calls).toHaveLength(before + 2);
+      for (const call of f.calls.slice(before))
+        expect(call).toMatchObject({ path: '/v1/responses', body: { model: modelId } });
+    }
+
+    await f.restart();
+    const reopened = await f.view();
+    expect(reopened).toMatchObject({ enabled: true, check: { state: 'configured' } });
+    await f.writeHandoff(narrowed);
+    const denied = await f.request('/api/messages', {
+      commandId: crypto.randomUUID(),
+      text: 'Withdrawn route',
+    });
+    expect(denied.result).toMatchObject({ ok: false, error: { code: 'not-ready' } });
+    const withdrawn = await f.view();
+    expect(withdrawn).toMatchObject({
+      applied: null,
+      enabled: false,
+      check: { state: 'configured' },
+    });
+    expect(withdrawn.connectors.find(({ id }) => id === MAGPIE_CONNECTION)).toMatchObject({
+      model: ordinary.id,
+      magpie: { available: false },
+    });
+    expect((await f.request('/api/model/test', magpieTest(reopened))).result).toMatchObject({
+      ok: false,
+      error: { code: 'not-ready' },
+    });
+    expect(f.calls).toHaveLength(4);
+
+    const manualConfig = {
+      baseUrl: f.baseUrl,
+      model: 'manual/fixture',
+      authMode: 'local-client-id',
+    };
+    const manualView = value(
+      (await f.save(withdrawn, manualConfig, MAGPIE_CONNECTION, 'model')).result,
+    ).view;
+    expect(manualView.applied?.connectorId).toBe(MAGPIE_CONNECTION);
+    const connector = manualView.connectors.find(({ id }) => id === MAGPIE_CONNECTION);
+    expect(connector?.settings).toEqual(manualConfig);
+    expect(connector?.magpie).toBeUndefined();
+    expect(f.calls).toHaveLength(4);
+  }, 30_000);
+
+  it.runIf(process.platform === 'win32' && process.arch === 'x64')(
+    'runs owned document work through native model tools and keeps the artifact after restart',
+    async () => {
+      const f = await setup(undefined, true, true);
+      const readSnapshot = async () =>
+        value((await f.request<CompanionSnapshot>('/api/snapshot')).result);
+      const initial = await f.view();
+      expect(initial).toMatchObject({
+        desired: { mode: 'model' },
+        applied: null,
+        enabled: false,
+        check: { state: 'unconfigured' },
+        error: { code: 'not-ready' },
+      });
+      expect((await f.save(initial)).result).toMatchObject({
+        ok: false,
+        error: { code: 'permission-denied' },
+      });
+      expect(
+        (await f.request('/api/messages', { commandId: crypto.randomUUID(), text: 'Hello' }))
+          .result,
+      ).toMatchObject({ ok: false, error: { code: 'not-ready' } });
+      expect((await readSnapshot()).messages).toEqual([]);
+      expect(f.calls).toHaveLength(0);
+
+      await f.writeHandoff({ ...handoff, baseUrl: f.baseUrl });
+      const catalog = value((await f.request<CompanionMagpieCatalog>(catalogPath)).result);
+      const model = ordinary.id;
+      const saved = value(
+        (
+          await f.request<CompanionModelCommandResult>(
+            '/api/model',
+            magpieSave(initial, catalog.revision, model),
+          )
+        ).result,
+      ).view;
+      const check = magpieTest(saved);
+      expect((await f.request('/api/model/test', check)).status).toBe(202);
+      await vi.waitFor(async () =>
+        expect((await f.view()).check).toMatchObject({
+          commandId: check.commandId,
+          state: 'verified',
+          evidence: 'network',
+        }),
+      );
+      expect((await f.request('/api/tasks', {
+        commandId: crypto.randomUUID(),
+        title: 'JavaScript request',
+        code: '1',
+      })).result).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+
+      const name = '交付清单.md';
+      const content = '# 交付清单\n\n- 核对版本\n- 运行测试\n- 归档产物\n';
+      const text = '请生成一份名为交付清单.md 的 Markdown 文件，标题是「交付清单」，列出核对版本、运行测试、归档产物三项，并把文件交给我。';
+      const submitWork = async (title: string, path: string, callId: string) => {
+        let resolveInput: (inputId: string | null) => void = () => {};
+        const input = new Promise<string | null>((resolve) => {
+          resolveInput = resolve;
+        });
+        f.completeNextWithWork(
+          callId,
+          input.then((inputId) => ({ inputId, title, document: { path, content } })),
+        );
+        const response = await f.request<CompanionCommandReceipt>('/api/messages', {
+          commandId: crypto.randomUUID(),
+          text,
+        });
+        resolveInput(response.result.ok ? response.result.value.messageId : null);
+        expect(response.status).toBe(202);
+        expect(value(response.result).messageId).toBeTruthy();
+      };
+      const awaitTask = (title: string, status: 'completed' | 'failed') =>
+        vi.waitFor(async () => {
+          const task = (await readSnapshot()).tasks.find((entry) => entry.title === title);
+          if (!task) throw new Error('Expected a durable document task');
+          expect(task.status).toBe(status);
+          return task;
+        }, { timeout: 10_000 });
+
+      await submitWork('交付清单', name, 'document-success');
+      const completed = await awaitTask('交付清单', 'completed');
+      expect(completed.exitCode).toBe(0);
+      expect(f.calls[1]).toMatchObject({
+        path: '/v1/responses',
+        body: { model, tools: expect.arrayContaining([{
+          name: 'start_work',
+          type: 'function',
+          description: expect.any(String),
+          parameters: expect.objectContaining({
+            required: ['inputId', 'title', 'document'],
+            additionalProperties: false,
+          }),
+          strict: expect.any(Boolean),
+        }]) },
+      });
+      const artifact = completed.artifacts[0];
+      expect(completed.artifacts).toHaveLength(1);
+      if (!artifact) throw new Error('Expected a durable document artifact');
+      expect(artifact).toMatchObject({
+        taskId: completed.id,
+        name,
+        mediaType: 'text/markdown',
+        sizeBytes: Buffer.byteLength(content),
+      });
+      const route = `/api/artifacts/${artifact.id}`;
+      const download = () => fetch(f.service().url + route, { headers: { Authorization: `Bearer ${token}` } });
+      expect((await f.request(route, undefined, { Authorization: 'Bearer invalid' })).status).toBe(401);
+      const first = await download();
+      expect(first.status).toBe(200);
+      expect(first.headers.get('Content-Type')).toBe('text/markdown');
+      expect(await first.text()).toBe(content);
+      await vi.waitFor(() => expect(f.service().runtime.diagnostics().pendingInputs).toBe(0));
+
+      await submitWork('保留名校验', 'NUL.md', 'document-invalid-name');
+      const failed = await awaitTask('保留名校验', 'failed');
+      expect(failed).toMatchObject({ error: { code: 'invalid-input' }, artifacts: [] });
+
+      await f.restart();
+      expect((await readSnapshot()).tasks).toContainEqual(completed);
+      expect(await (await download()).text()).toBe(content);
+      expect(await f.view()).toMatchObject({ desired: { mode: 'model' }, enabled: true });
+    },
+    30_000,
+  );
+
+  it('invalidates a delayed test when Magpie disconnects before the response completes', async () => {
+    const f = await setup(undefined, true);
+    const connected = { ...handoff, baseUrl: f.baseUrl };
+    await f.writeHandoff(connected);
+    const catalog = value((await f.request<CompanionMagpieCatalog>(catalogPath)).result);
+    const command = magpieSave(await f.view(), catalog.revision, ordinary.id);
+    const saved = value(
+      (await f.request<CompanionModelCommandResult>('/api/model', command)).result,
+    ).view;
+    const check = magpieTest(saved);
+    let release = () => {};
+    f.holdResponse(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    try {
+      expect((await f.request('/api/model/test', check)).status).toBe(202);
+      await vi.waitFor(() => expect(f.calls).toHaveLength(1));
+      // Magpie restores an otherwise empty handoff to {} on clean detach.
+      await f.writeHandoff({});
+      release();
+      await vi.waitFor(() => expect(f.service().models.isChecking()).toBe(false));
+      // Restore before any view read so projection cannot hide a stale successful check.
+      await f.writeHandoff(connected);
+      expect(await f.view()).toMatchObject({
+        applied: saved.applied,
+        check: { commandId: null, state: 'configured', binding: null, evidence: null },
+      });
+      await f.writeHandoff({});
+      expect(value((await f.request<CompanionMagpieCatalog>(catalogPath)).result)).toEqual({
+        status: 'unlinked',
+        revision: null,
+        models: [],
+      });
+      expect(await f.view()).toMatchObject({ applied: null, enabled: false });
+      expect(f.calls).toHaveLength(1);
+    } finally {
+      release();
+    }
+  });
+});
 
 it('does not expose or select a participation source through foreground model controls', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'companion-model-purpose-'));
@@ -904,6 +1275,7 @@ describe('final snapshot budget over retained history', () => {
     ).toBeGreaterThan(JSON_MAX_BYTES);
     runtime.setModelControls({
       view: async () => maximum,
+      admitForeground: () => f.service().models.admitForeground(),
       isChecking: () => false,
       close: () => f.service().models.close(),
     });

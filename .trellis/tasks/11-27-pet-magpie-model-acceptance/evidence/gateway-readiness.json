@@ -1,0 +1,49 @@
+{
+  "date": "2026-11-27",
+  "platform": "Windows",
+  "magpieVersion": "0.1.4947",
+  "petAgentPluginVersion": "0.1.0",
+  "nodeVersion": "26.13.0",
+  "fixture": {
+    "gatewayPort": 51384,
+    "gatewayPid": 24224,
+    "upstreamPort": 51385,
+    "upstreamPid": 27856,
+    "webPort": 51386,
+    "gatewayHealthcheckPassed": true,
+    "magpieDataPathsVerified": true,
+    "gatewayStatusMatchedPidAndConfig": true,
+    "petAgentRegistered": true,
+    "handoffExistsBeforeConnect": false,
+    "webHttpStatusBeforeSignIn": 401,
+    "temporaryWebEntryWritten": true
+  },
+  "modelIds": [
+    "group/pet-model",
+    "pet-qa/mock-alpha",
+    "pet-qa/mock-beta"
+  ],
+  "catalogInferenceCalls": 0,
+  "responses": [
+    {
+      "selectedModelId": "pet-qa/mock-alpha",
+      "status": 400,
+      "upstream": { "path": "/v1/chat/completions", "model": "mock-alpha", "stream": true }
+    },
+    {
+      "selectedModelId": "pet-qa/mock-alpha",
+      "status": 200,
+      "completed": true,
+      "upstream": { "path": "/v1/chat/completions", "model": "mock-alpha", "stream": true }
+    },
+    {
+      "selectedModelId": "group/pet-model",
+      "status": 200,
+      "completed": true,
+      "upstream": { "path": "/v1/chat/completions", "model": "mock-beta", "stream": true }
+    }
+  ],
+  "processesAndDataRemoved": true,
+  "dailyGatewayTcpListenerBefore": true,
+  "dailyGatewayTcpListenerAfter": true
+}

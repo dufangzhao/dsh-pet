@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "group/pet-fixture-route",
+      "label": "Pet Fixture Route · routing group"
+    }
+  ],
+  "clientId": "magpie-dsh-pet",
+  "baseUrl": "http://127.0.0.1:43525/v1"
+}

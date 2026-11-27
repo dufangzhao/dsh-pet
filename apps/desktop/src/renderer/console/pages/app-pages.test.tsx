@@ -59,7 +59,12 @@ function companion(over: Partial<CompanionView> = {}): CompanionView {
     readError: null,
     notice: null,
     refresh: noop,
-    connect: async () => ({ outcome: 'accepted', error: null, configRevision: null }),
+    connect: async () => ({
+      outcome: 'accepted',
+      error: null,
+      configRevision: null,
+      endpoint: null,
+    }),
     start: async () => ({ outcome: 'accepted', error: null }),
     reconnect: async () => ({ outcome: 'accepted', error: null }),
     disconnect: async () => ({ outcome: 'accepted', error: null }),
@@ -95,11 +100,19 @@ function companion(over: Partial<CompanionView> = {}): CompanionView {
       ok: false,
       error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
     }),
+    readMagpieCatalog: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
     saveModel: async () => ({
       ok: false,
       error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
     }),
     testModel: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
+    completeAgentSetup: async () => ({
       ok: false,
       error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
     }),
@@ -345,7 +358,9 @@ describe('Agent 连接页', () => {
   it('在线时也能提交换目标：按钮可点，措辞说的是「更新」', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion({ state: snapshot({ mode: 'remote', phase: 'live', connectionId: 'c1' }) })}
+        companion={companion({
+          state: snapshot({ mode: 'remote', phase: 'live', connectionId: 'c1' }),
+        })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}
@@ -359,7 +374,9 @@ describe('Agent 连接页', () => {
   it('断线后有当前会话时优先提供免填令牌的重新连接', () => {
     const html = renderToStaticMarkup(
       <StartPage
-        companion={companion({ state: snapshot({ mode: 'remote', phase: 'offline', connectionId: 'c1' }) })}
+        companion={companion({
+          state: snapshot({ mode: 'remote', phase: 'offline', connectionId: 'c1' }),
+        })}
         presentation={presentation()}
         voice={voice()}
         notify={noop}

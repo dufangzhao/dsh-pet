@@ -35,7 +35,11 @@ Import DTOs from `@pet/contracts`; never restate their shape.
 
 ### Pet window specifics
 
-The pet window has **no** connect/disconnect rights — only the console may call `connect|reconnect|disconnect|saveModel|testModel`. The pet shows facts and opens settings.
+[Agent onboarding](../../../apps/desktop/src/renderer/pet/use-first-run.ts) stays in the bubble. In the local step, read `localAgent.failureStage` before interpreting the connection projection, which can still describe a previous remote attempt. Both local retry actions select `local` again. The Main lifecycle handles a failed launch and an offline connection through the [local deployment contract](../backend/desktop-companion.md#3-contracts).
+
+In the remote step, call `CompanionView.connect` after Main applies the remote choice. Use the draft's Config revision. On conflict, hold the typed address until the user selects 「读取最新 Agent 地址」, then take the current address and revision and ask for the token again. One synchronous lock guards deployment choices and connection submits. Clear the token on dispatch, address edit, conflict, mode change, and collapse.
+
+Show 「继续」 after Main reports `live` for the selected local Agent or for the remote attempt whose canonical address, Config revision, and `connectionId` match the accepted result. For a pending local setup, first continue to the model picker. Bubble visibility can change while `pendingLocalModel` remains true. Use the saved marker as well as the open onboarding state when deciding whether to request the next invitation. Closing the connected bubble or the picker keeps QQ gated. For local mode, `completeAgentSetup({ connectionId, commandId })` clears the marker only for the current model test that verified the current applied connection over the network. Accepting the optional QQ invitation opens the guide in the bubble. Skipping dismisses the invitation.
 
 Presentation is scoped: `@pet/text-client/model.css` and the ui-kit tokens are imported by the console only. The pet bundle must stay free of `pk-*` and `tc-model-dialog` so the transparent window is not painted opaque. A closed dialog must occupy no layout box and intercept no pointer events.
 

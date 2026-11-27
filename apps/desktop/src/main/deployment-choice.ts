@@ -1,6 +1,13 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { makeError, type DeploymentChoice, type DeploymentMode, type Result } from '@pet/contracts';
+import {
+  makeError,
+  type DeploymentChoice,
+  type DeploymentMode,
+  type DesktopAgentSetupCompletion,
+  type JsonObject,
+  type Result,
+} from '@pet/contracts';
 import { FileConfigStore, KernelFault, exactKeys, type StoredConfig } from '@pet/host-kernel';
 import { pointsToLocalAgent } from './local-endpoint.js';
 
@@ -52,14 +59,21 @@ export class DeploymentChoiceController {
         ...identity,
         schemaVersion: 1,
         revision: 1,
-        data: { mode, timestamp: mode === 'unset' ? 0 : Date.now() },
+        data:
+          mode === 'unset'
+            ? { mode, timestamp: 0, pendingLocalModel: true }
+            : { mode, timestamp: Date.now() },
       };
       if (!(await store.compareAndSet(identity, null, current))) throw new KernelFault('conflict');
     }
     const mode = current.data['mode'];
     if (
       current.schemaVersion !== 1 ||
-      !exactKeys(current.data, ['mode', 'timestamp']) ||
+      !(
+        exactKeys(current.data, ['mode', 'timestamp']) ||
+        (exactKeys(current.data, ['mode', 'timestamp', 'pendingLocalModel']) &&
+          current.data['pendingLocalModel'] === true)
+      ) ||
       !(mode === 'unset' || target(mode)) ||
       !Number.isSafeInteger(current.data['timestamp']) ||
       (current.data['timestamp'] as number) < 0
@@ -76,13 +90,49 @@ export class DeploymentChoiceController {
   get(): Result<DeploymentChoice> {
     return {
       ok: true,
-      value: { mode: this.read(), timestamp: this.current.data['timestamp'] as number },
+      value: {
+        mode: this.read(),
+        timestamp: this.current.data['timestamp'] as number,
+        ...(this.read() === 'local' && this.current.data['pendingLocalModel'] === true
+          ? { pendingLocalModel: true }
+          : {}),
+      },
     };
   }
 
   /** Saves run one at a time, so two quick answers never conflict on one stored revision. */
   set(mode: DeploymentTarget): Promise<Result<DeploymentChoice>> {
-    const result = this.writes.then(() => this.write(mode));
+    return this.queue(async () => {
+      if (!target(mode)) return failure('invalid-input');
+      if (!(await this.write({ ...this.current.data, mode, timestamp: Date.now() })))
+        return failure('conflict');
+      this.options.apply(mode);
+      this.options.changed();
+      return this.get();
+    });
+  }
+
+  complete(
+    input: DesktopAgentSetupCompletion,
+    verify: (input: DesktopAgentSetupCompletion, mode: DeploymentTarget) => Promise<Result<null>>,
+  ): Promise<Result<DeploymentChoice>> {
+    return this.queue(async () => {
+      const mode = this.read();
+      if (mode === 'unset') return failure('not-ready');
+      const verified = await verify(input, mode);
+      if (!verified.ok) return verified;
+      if (this.current.data['pendingLocalModel'] !== true) return this.get();
+      if (!(await this.write({ mode, timestamp: this.current.data['timestamp'] as number })))
+        return failure('conflict');
+      this.options.changed();
+      return this.get();
+    });
+  }
+
+  private queue(
+    operation: () => Promise<Result<DeploymentChoice>>,
+  ): Promise<Result<DeploymentChoice>> {
+    const result = this.writes.then(operation);
     this.writes = result.then(
       () => undefined,
       () => undefined,
@@ -90,18 +140,14 @@ export class DeploymentChoiceController {
     return result;
   }
 
-  private async write(mode: DeploymentTarget): Promise<Result<DeploymentChoice>> {
-    if (!target(mode)) return failure('invalid-input');
+  private async write(data: JsonObject): Promise<boolean> {
     const next: StoredConfig = {
       ...this.current,
       revision: this.current.revision + 1,
-      data: { mode, timestamp: Date.now() },
+      data,
     };
-    if (!(await this.store.compareAndSet(identity, this.current.revision, next)))
-      return failure('conflict');
+    if (!(await this.store.compareAndSet(identity, this.current.revision, next))) return false;
     this.current = next;
-    this.options.apply(mode);
-    this.options.changed();
-    return this.get();
+    return true;
   }
 }

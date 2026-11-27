@@ -1,0 +1,21 @@
+{
+  "switchConnected": true,
+  "cleanDetach": {
+    "fileExists": true,
+    "contents": {}
+  },
+  "catalogWhileConnected": {
+    "narrowed": [
+      "group/pet-fixture-route"
+    ],
+    "restored": [
+      "group/pet-fixture-route",
+      "pet-fixture/vendor/alpha-chat"
+    ]
+  },
+  "previousValueRestore": {
+    "version": 97,
+    "baseUrl": "isolated-original-value",
+    "preserveMe": "isolated-original-sibling"
+  }
+}

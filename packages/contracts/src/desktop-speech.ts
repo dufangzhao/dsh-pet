@@ -105,6 +105,10 @@ export interface DesktopSpeechBridge {
   readTtsCatalog(
     input: DesktopCompanionTarget & SpeechRemoteBinding,
   ): Promise<Result<SpeechCatalog>>;
+  testTtsConnection(input: DesktopCompanionTarget & SpeechRemoteBinding): Promise<Result<null>>;
+  setEnabled(
+    input: DesktopCompanionTarget & { readonly enabled: boolean },
+  ): Promise<Result<DesktopSpeechState>>;
   stop(input: DesktopCompanionTarget): Promise<Result<DesktopSpeechState>>;
   playerReady(input: DesktopSpeechReady): Promise<Result<null>>;
   consume(input: DesktopSpeechConsume): Promise<Result<null>>;
@@ -118,6 +122,8 @@ export const DESKTOP_SPEECH_IPC = {
   readSpeech: 'speech:desktop:v1:readSpeech',
   saveTtsProvider: 'speech:desktop:v1:saveTtsProvider',
   readTtsCatalog: 'speech:desktop:v1:readTtsCatalog',
+  testTtsConnection: 'speech:desktop:v1:testTtsConnection',
+  setEnabled: 'speech:desktop:v1:setEnabled',
   stop: 'speech:desktop:v1:stop',
   playerReady: 'speech:desktop:v1:playerReady',
   consume: 'speech:desktop:v1:consume',

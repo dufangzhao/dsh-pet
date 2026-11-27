@@ -1,0 +1,731 @@
+{
+  "startedAt": "2026-11-25T12:52:16.510Z",
+  "executable": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-local-agent-20261125\\Pet.exe",
+  "profile": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.cache\\qa-first-use-evidence-20261125\\local-profile-qXzwnK",
+  "timeline": [
+    {
+      "at": "click",
+      "elapsedMs": 0
+    },
+    {
+      "at": "after-click",
+      "samples": [
+        {
+          "elapsedMs": 5,
+          "bubblePresent": true,
+          "bubbleText": "初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。自动部署本地 Agent连接远端 Agent",
+          "buttons": [
+            "自动部署本地 Agent",
+            "连接远端 Agent"
+          ],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 508,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 1010,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 1513,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 2016,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 2521,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 3028,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 3531,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 4034,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 4536,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 5041,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 5543,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 6045,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 6549,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 7057,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 7562,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 8066,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 8570,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 9072,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 9576,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 10079,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 10583,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 11084,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "elapsedMs": 11586,
+          "bubblePresent": true,
+          "bubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置",
+          "buttons": [],
+          "windows": [
+            {
+              "url": "console/index.html",
+              "visible": false
+            },
+            {
+              "url": "pet/index.html",
+              "visible": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "name": "choice-saved-local",
+      "ok": true,
+      "detail": {
+        "mode": "local",
+        "timestamp": 1795611138528
+      }
+    },
+    {
+      "name": "local-agent-started",
+      "ok": true,
+      "detail": "running"
+    },
+    {
+      "name": "bubble-shows-progress",
+      "ok": true,
+      "detail": {
+        "bubbleDisappeared": false,
+        "lastBubbleText": "要在 QQ 上继续聊天吗？ 打开 QQ 接入设置"
+      }
+    },
+    {
+      "name": "bubble-offers-continue",
+      "ok": false,
+      "detail": {}
+    },
+    {
+      "name": "settings-stayed-hidden",
+      "ok": true,
+      "detail": {
+        "settingsOpened": false
+      }
+    }
+  ],
+  "pid": 3332,
+  "finalState": {
+    "choice": {
+      "ok": true,
+      "value": {
+        "mode": "local",
+        "timestamp": 1795611138528
+      }
+    },
+    "state": {
+      "ok": true,
+      "value": {
+        "version": 1,
+        "revision": 7,
+        "source": "ready",
+        "mode": "local-host",
+        "localAgent": {
+          "phase": "running",
+          "error": null
+        },
+        "baseUrl": "",
+        "configRevision": 1,
+        "connectionId": "fd93b283-6a8d-44d0-bfdf-650d6f15e966",
+        "phase": "live",
+        "confirmedAt": 1795611143852,
+        "snapshot": {
+          "protocolVersion": 1,
+          "epoch": "6aa7860e-37a1-4cd1-b856-31d381a2516e",
+          "cursor": 0,
+          "now": 1795611143782,
+          "agent": {
+            "id": "31c3e0f6-166e-4697-8932-cc14c74ee932",
+            "name": "同伴",
+            "harness": "pet.harness-cortico/cortico",
+            "mode": "scripted",
+            "status": "ready",
+            "profileRevision": 1,
+            "error": null,
+            "profileApplication": {
+              "appliedRevision": 1,
+              "error": null
+            }
+          },
+          "messages": [],
+          "tasks": [],
+          "facts": [],
+          "plugins": [
+            {
+              "id": "pet.companion-host",
+              "name": "持续 Agent 服务",
+              "state": "active",
+              "desiredActive": true,
+              "protected": true
+            },
+            {
+              "id": "pet.state-sqlite",
+              "name": "伙伴持久状态",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            },
+            {
+              "id": "pet.cloud-exec",
+              "name": "云端 JavaScript 执行",
+              "state": "rejected",
+              "desiredActive": false,
+              "protected": false
+            },
+            {
+              "id": "pet.harness-cortico",
+              "name": "Cortico 服务运行时",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            },
+            {
+              "id": "pet.harness-fixture",
+              "name": "确定性验证适配器",
+              "state": "disabled",
+              "desiredActive": false,
+              "protected": false
+            },
+            {
+              "id": "pet.text-client",
+              "name": "文字客户端",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            },
+            {
+              "id": "pet.model-connection-magpie",
+              "name": "Magpie 模型连接",
+              "state": "disabled",
+              "desiredActive": false,
+              "protected": false
+            },
+            {
+              "id": "pet.model-connection-fixture",
+              "name": "模拟模型连接",
+              "state": "disabled",
+              "desiredActive": false,
+              "protected": false
+            },
+            {
+              "id": "pet.qq-participation-magpie",
+              "name": "QQ 主动参与判断模型",
+              "state": "disabled",
+              "desiredActive": false,
+              "protected": false
+            },
+            {
+              "id": "pet.local-host-bridge",
+              "name": "本地 QQ 宿主桥",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            },
+            {
+              "id": "pet.shared-qq",
+              "name": "共享 QQ 接入",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            },
+            {
+              "id": "pet.qq-official",
+              "name": "QQ 官方机器人",
+              "state": "disabled",
+              "desiredActive": false,
+              "protected": false
+            },
+            {
+              "id": "pet.qq-onebot",
+              "name": "QQ OneBot v11",
+              "state": "disabled",
+              "desiredActive": false,
+              "protected": false
+            },
+            {
+              "id": "pet.qq-media-codec",
+              "name": "QQ 媒体转码",
+              "state": "rejected",
+              "desiredActive": false,
+              "protected": false
+            },
+            {
+              "id": "pet.shared-voice",
+              "name": "共享语音输入",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            },
+            {
+              "id": "pet.shared-speech",
+              "name": "共享语音输出",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            },
+            {
+              "id": "pet.tts-magpie",
+              "name": "Magpie 语音合成",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            },
+            {
+              "id": "pet.asr-magpie",
+              "name": "Magpie 语音识别",
+              "state": "active",
+              "desiredActive": true,
+              "protected": false
+            }
+          ],
+          "projection": {
+            "hasMoreMessages": false,
+            "hasMoreTasks": false,
+            "taskDetailsTruncated": false
+          },
+          "model": {
+            "profileRevision": 1,
+            "desired": {
+              "mode": "scripted",
+              "connectorId": "pet.model-connection-magpie/magpie"
+            },
+            "applied": null,
+            "enabled": false,
+            "connectors": [
+              {
+                "id": "pet.model-connection-magpie/magpie",
+                "label": "Magpie",
+                "synthetic": false,
+                "configRevision": 1,
+                "settings": {
+                  "baseUrl": "http://127.0.0.1:3425/v1",
+                  "model": "",
+                  "authMode": "local-client-id"
+                },
+                "model": null,
+                "credential": {
+                  "required": false,
+                  "available": true,
+                  "source": "local-client-id",
+                  "version": "81679c73-e3a3-45dd-923c-dc2a3de62b90:3002bf1e-b693-4302-92a1-4e638c6ff25e",
+                  "writable": false
+                }
+              },
+              {
+                "id": "pet.model-connection-fixture/fixture",
+                "label": "模拟连接（无真实模型）",
+                "synthetic": true,
+                "configRevision": 1,
+                "settings": null,
+                "model": "connection-fixture",
+                "credential": {
+                  "required": false,
+                  "available": true,
+                  "source": "not-required",
+                  "version": "81679c73-e3a3-45dd-923c-dc2a3de62b90:0cde23e9-ba70-425c-a70d-be084190e9b6",
+                  "writable": false
+                }
+              }
+            ],
+            "check": {
+              "state": "unconfigured",
+              "commandId": null,
+              "binding": null,
+              "startedAt": null,
+              "checkedAt": null,
+              "elapsedMs": null,
+              "evidence": null,
+              "error": null
+            },
+            "error": null
+          },
+          "memory": {
+            "revision": 0,
+            "application": {
+              "appliedRevision": 0,
+              "error": null
+            },
+            "usage": {
+              "count": 0,
+              "dataBytes": 2,
+              "originBytes": 2
+            }
+          },
+          "qq": {
+            "version": 1,
+            "sources": [
+              {
+                "protocol": "official",
+                "sourcePluginId": "pet.qq-official",
+                "desiredEnabled": false,
+                "source": "disabled",
+                "phase": "disabled",
+                "account": null,
+                "cleanup": "settled",
+                "error": null
+              },
+              {
+                "protocol": "onebot-v11",
+                "sourcePluginId": "pet.qq-onebot",
+                "desiredEnabled": false,
+                "source": "disabled",
+                "phase": "disabled",
+                "account": null,
+                "cleanup": "settled",
+                "error": null
+              }
+            ]
+          }
+        },
+        "pending": [],
+        "error": null
+      }
+    }
+  },
+  "storedChoice": {
+    "format": 1,
+    "pluginId": "host.deployment-choice",
+    "instanceId": "default",
+    "schemaVersion": 1,
+    "revision": 2,
+    "data": {
+      "mode": "local",
+      "timestamp": 1795611138528
+    }
+  },
+  "childPids": [
+    "23284"
+  ],
+  "finishedAt": "2026-11-25T12:52:32.810Z"
+}

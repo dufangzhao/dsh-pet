@@ -31,6 +31,9 @@ import {
   companionHostDefinition,
   companionHostManifest,
   COMPANION_HOST_ID,
+  documentExecutionDefinition,
+  documentExecutionManifest,
+  documentExecutionProvider,
   createFixturePlugin,
   fixtureManifest,
   createFixtureModelPlugin,
@@ -84,10 +87,15 @@ export interface CompanionServiceOptions {
   readonly publicOrigin?: string;
   readonly projectRoot?: string;
   readonly image?: string;
+  /** Trusted local composition selected by the desktop-owned service entry. */
+  readonly desktopOwned?: boolean;
   readonly mode?: 'scripted' | 'model';
   readonly model?: string;
   readonly modelBaseUrl?: string;
   readonly modelApiKey?: string;
+  /** Set by the desktop-owned Agent launcher, or by an isolated service fixture. */
+  readonly magpieHandoffPath?: string;
+  readonly magpieSettingsPath?: string;
   /** Explicit synthetic composition seam, not proof of a live model connection. */
   readonly client?: ResponseClient;
   readonly connectionPlugins?: readonly ((
@@ -195,8 +203,11 @@ export async function createCompanionService(
     manifestSha256: String(codecLock['manifestSha256']),
   });
   const hostDataDirectory = path.join(data, 'plugin-data', COMPANION_HOST_ID);
+  const documentWork = options.desktopOwned === true && process.platform === 'win32' && process.arch === 'x64';
+  const documentDataDirectory = path.join(data, 'plugin-data', documentExecutionManifest.id);
   const artifactRoots = new Map([
     [cloudManifest.id, path.join(data, 'plugin-data', cloudManifest.id, 'jobs')],
+    [documentExecutionManifest.id, documentDataDirectory],
   ]);
   const configRoot = path.join(data, 'configuration');
   await mkdir(configRoot, { recursive: true, mode: 0o700 });
@@ -312,7 +323,8 @@ export async function createCompanionService(
   const profileOverrides: JsonObject = {};
   if (options.name !== undefined) profileOverrides['name'] = options.name;
   if (options.persona !== undefined) profileOverrides['persona'] = options.persona;
-  if (options.mode !== undefined) profileOverrides['modelMode'] = options.mode;
+  if (!options.desktopOwned && options.mode !== undefined)
+    profileOverrides['modelMode'] = options.mode;
   if (options.client) profileOverrides['modelConnection'] = FIXTURE_MODEL_CONNECTION;
   const magpieOverrides: JsonObject = {};
   if (options.model !== undefined) magpieOverrides['model'] = options.model;
@@ -439,6 +451,16 @@ export async function createCompanionService(
       ...(options.image !== undefined ? { config: { image: options.image } } : {}),
       dataDirectory: path.join(data, 'plugin-data', cloudManifest.id),
     },
+    ...(documentWork
+      ? [{
+          manifest: documentExecutionManifest,
+          directory: directories.runtime,
+          definition: documentExecutionDefinition,
+          preset: 'allow' as const,
+          enabled: !disabled.has(documentExecutionManifest.id),
+          dataDirectory: documentDataDirectory,
+        }]
+      : []),
     {
       manifest: harnessManifest,
       directory: directories.harness,
@@ -454,6 +476,7 @@ export async function createCompanionService(
               name: profile.name,
               persona: profile.persona,
               profileRevision: profile.revision,
+              documentWork,
               ...foreground,
             },
             current.harnessPorts(corticoKey, profile),
@@ -593,11 +616,12 @@ export async function createCompanionService(
     const profile = await host.configs.get({ pluginId: COMPANION_HOST_ID, instanceId: 'default' });
     if (!profile.ok) throw new KernelFault(profile.error.code);
     runtime = new CompanionRuntime(host, {
-      mode: profile.value.data['modelMode'] === 'model' ? 'model' : 'scripted',
+      mode: options.desktopOwned || profile.value.data['modelMode'] === 'model' ? 'model' : 'scripted',
       statePluginId: stateManifest.id,
       stateProviderId: 'sqlite',
-      executionPluginId: cloudManifest.id,
-      executionProviderId: 'docker',
+      executionPluginId: documentWork ? documentExecutionManifest.id : cloudManifest.id,
+      executionProviderId: documentWork ? documentExecutionProvider : 'docker',
+      documentWork,
       executionTimeoutMs: executionConfig.value.timeoutMs,
       optionalPluginIds: [QQ_OFFICIAL_PLUGIN_ID, QQ_ONEBOT_PLUGIN_ID],
       profileOverrides: {
@@ -605,8 +629,16 @@ export async function createCompanionService(
         persona: options.persona !== undefined,
       },
     });
-    models = new ModelConnectionController(host, runtime, connections, (owner, baseUrl) =>
-      requireJudge().transport(owner, baseUrl),
+    models = new ModelConnectionController(
+      host,
+      runtime,
+      connections,
+      (owner, baseUrl) => requireJudge().transport(owner, baseUrl),
+      {
+        handoff: options.magpieHandoffPath,
+        'local-gateway': options.magpieSettingsPath,
+      },
+      options.desktopOwned,
     );
     runtime.setModelControls(models);
     if (options.modelApiKey && options.modelBaseUrl)

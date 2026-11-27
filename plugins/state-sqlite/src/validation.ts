@@ -455,6 +455,20 @@ export function validateInput<K extends keyof StateMethodInputs>(
       requireValue(id(body['commandId']) && text(body['text'], COMPANION_MAX_TEXT));
       break;
     case 'createTask':
+      if ('document' in body) {
+        keys(body, ['commandId', 'title', 'document', 'executionId', 'origin']);
+        const document = object(body['document']);
+        keys(document, ['path', 'content']);
+        requireValue(
+          id(body['commandId']) &&
+            text(body['title'], 256) &&
+            id(body['executionId']) &&
+            isCompanionTaskOrigin(body['origin']) &&
+            text(document['path'], 80) &&
+            text(document['content'], 24_576),
+        );
+        break;
+      }
       keys(
         body,
         ['commandId', 'title', 'code'],

@@ -2,7 +2,7 @@
 
 桌宠是应用主入口。目标体验是从「设置 → 插件」启用 Agent、QQ 和气泡等能力。Agent 插件默认在本机部署，退出整个桌宠应用时一同停止。选择远端挂载后，桌宠退出只断开连接，服务器可继续工作。[项目导览 · 架构、进度与路线](docs/project-overview.html) · [架构决策与验收条件](docs/adr/0017-pet-entry-and-agent-lifecycle.md)
 
-现有版本已能从桌宠连接单独启动的文字 Agent，桌宠、设置台和网页可读回同一份记录。默认本地 Agent 随应用启停、从插件栏部署所选 QQ 协议端、通过通用气泡接口提供引导，仍需按目标架构验收。[共享桌面 Agent](docs/36-shared-desktop-agent.md) · [QQ 首次接入进度](.trellis/tasks/11-18-qq-client-onboarding/prd.md)
+Windows 便携版可在气泡中完成 Agent 首次连接。本地 Agent 随桌宠启停，远端地址和管理令牌在气泡中填写。Magpie 模型验收版在本地 Agent 连通后进入模型选择、保存和测试，通过后继续 QQ 引导。桌宠和设置台共用同一份模型配置。[Magpie 插件安装](integrations/magpie-pet-agent/README.md) · [共享桌面 Agent](docs/36-shared-desktop-agent.md) · [QQ 首次接入进度](.trellis/tasks/11-18-qq-client-onboarding/prd.md)
 
 项目采用统一插件规范，用户可按需组合角色、语音、模型和其他能力。DSH 可作为集成选项。既有桌面 Demo 和独立服务各有使用说明与验证记录。[插件式桌宠指南](docs/34-plugin-pet-guide.md) · [文字 Agent 服务](docs/35-text-agent-foundation.md) · [服务验收](qa/companion-acceptance.md)
 
@@ -12,11 +12,32 @@ Linux 服务端使用 Node 26.13.0+。完成依赖安装后运行 `pnpm companio
 
 QQ 官方机器人与 OneBot 双入口的配置、身份名单、可选语音和投递说明见[QQ 接入指南](docs/40-qq-platform-entry.md)。两个入口默认停用，沿用同一 Agent 的持久状态与工作。桌面设置台管理本地协议接入，Web 管理服务端名单和投递。
 
-## 打开现有桌面 Demo
+## Windows 启动入口
 
-双击项目根目录的[启动桌宠.cmd](启动桌宠.cmd)，桌宠和设置台会按当前已保存的启用选择显示。首次可直接在桌宠气泡完成初始化。重复双击复用同一设置窗口；桌宠面板和托盘都可退出。首次选择模型、确认功能与对话步骤见[当前使用说明](docs/34-plugin-pet-guide.md)。启动器直接打开当前构建，不需要全局安装 Node 或 pnpm。
+| 用途 | 打开方式 | 启动内容与资料 |
+| --- | --- | --- |
+| **正式使用** | 双击便携包内的 [Start Pet.cmd](<dist/portable/windows-first-use-20261127/Start Pet.cmd>) | 使用日常资料，沿用已保存的部署选择。 |
+| **首次体验验收** | 双击 [Start Pet First Use.cmd](<qa/Start Pet First Use.cmd>) | 启动脚本指定的便携包，每次创建独立空白资料，从部署选择气泡开始。 |
+| **源码开发** | 在仓库根目录运行 `pnpm dev` | 重新构建并启动桌面应用，沿用仓库内的 `.cache/pet-prototype-profile` 开发资料。 |
+| **打开已有开发构建** | 双击根目录的 [启动桌宠.cmd](启动桌宠.cmd) | 用项目内的 Electron 打开已有构建和设置台，沿用开发资料。 |
+| **Electron 界面预览** | 双击 [Start-Website-Style.cmd](Start-Website-Style.cmd) | 打开当前开发构建的设置界面，使用独立的 `website-source-preview` 预览资料。需要先安装依赖并完成桌面构建。 |
+| **浏览器样板预览** | 双击 [Preview-Minimal-Settings.cmd](Preview-Minimal-Settings.cmd) 或 [Preview-Website-Styles.cmd](Preview-Website-Styles.cmd) | 分别在浏览器打开精简设置和网站风格的静态样板。 |
 
-启动器先按标准模式运行；遇到本机已确认的启动失败（退出码3或STATUS_BREAKPOINT），会自动重试本地兼容预览，仅该次启动关闭 Electron 沙箱，不再等待按键。缺依赖、缺构建或兼容启动仍失败时会保留错误提示。
+当前日常使用的便携包为 `0.1.0-local-agent.20261127.2`（Windows x64）。首用验收可先用候选包验证气泡引导，再切换正式入口。[首用验收记录](.trellis/tasks/11-25-agent-first-use-bubble/progress.md)
+
+[Start-Design-Lab.cmd](Start-Design-Lab.cmd) 是历史评审脚本。当前桌面入口未接入五套方案画廊，相关样板见[风格评审记录](qa/start-style-families-review.md)。
+
+## 工作区目录
+
+| 位置 | 用途与保留方式 |
+| --- | --- |
+| `apps/`、`packages/`、`plugins/`、`integrations/` | 应用、共享代码、插件和集成随 Git 管理。新建独立工作树时，放到仓库外的 `dsh-pet-worktrees/<任务名>/`。成果合入后，确认没有未提交改动或还需保留的文件，再用 `git worktree remove` 回收。 |
+| `dist/portable/` | 保留当前 Windows 正式包和最近三个旧包，另存正在验收的候选包。候选通过验收、正式与首用入口均指向新版后，轮换最旧版本。需要分发 ZIP 时从对应便携包生成。 |
+| `qa/`、`.trellis/tasks/` | 可复跑的公共验收脚本和夹具放在 `qa/`，每个任务的截图、结果和复跑说明留在对应的 Trellis `evidence/`。 |
+| `.cache/`、`%TEMP%` | 工具下载、临时构建和隔离资料按任务归拢。验收完成后按[首用验收说明](qa/first-use-entry/README.md)退出实例及夹具、留存证据，再清理本轮临时产物。 |
+| `.companion-data/`、Windows 应用资料目录、`.cache/pet-prototype-profile` | 分别存放本地 Agent 数据及锁定工具、便携版日常资料和源码开发资料，按需单独备份。长期使用的预览资料和真实账号实测资料也按持久资料管理。 |
+
+依赖安装、固定运行时与迁移说明见 [Windows 开发交接](docs/41-windows-development-handoff.md)。
 
 ## 从这里阅读
 

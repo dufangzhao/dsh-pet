@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rm, readdir, access } from 'node:fs/promises';
+import { access, mkdtemp, realpath, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 import { DockerExecutor, parseConfig } from '../src/index.ts';
 
@@ -13,11 +13,9 @@ if (process.env['PET_CLOUD_EXEC_DOCKER_TEST'] === '1' && !process.env['PET_CLOUD
     'Set PET_CLOUD_EXEC_IMAGE to an already installed Node image; tests never pull images.',
   );
 }
-const scratch = fileURLToPath(new URL('../.cache/', import.meta.url));
-
 export async function fixture(t, overrides = {}, readMaterial) {
-  await mkdir(scratch, { recursive: true });
-  const root = await mkdtemp(path.join(scratch, 'test-'));
+  const scratch = await realpath(tmpdir());
+  const root = await mkdtemp(path.join(scratch, 'pet-cloud-exec-test-'));
   const config = parseConfig({ image, timeoutMs: 10_000, ...overrides });
   assert.equal(config.ok, true);
   const executor = new DockerExecutor({
@@ -31,7 +29,7 @@ export async function fixture(t, overrides = {}, readMaterial) {
     // Verify the exact fixture root before recursive deletion; no shared data roots are used.
     assert.equal(await realpath(root), root);
     assert.equal(path.dirname(root), scratch.replace(/\/$/, ''));
-    assert.ok(path.basename(root).startsWith('test-'));
+    assert.ok(path.basename(root).startsWith('pet-cloud-exec-test-'));
     await rm(root, { recursive: true });
   });
   return { root, executor, config: config.value };

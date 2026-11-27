@@ -1,11 +1,15 @@
-import type { JsonObject, ResponsesConnectionSettings } from '@pet/contracts';
+import {
+  COMPANION_MAGPIE_CONNECTOR_ID,
+  type JsonObject,
+  type ResponsesConnectionSettings,
+} from '@pet/contracts';
 import type { PluginContext, PluginDefinition } from '@pet/plugin-sdk';
 import type { ResponseClient } from '@pet/harness-cortico';
 import type { ServicePluginRegistration } from './plugin-host.js';
 
 export type { ResponseClient } from '@pet/harness-cortico';
 export const MODEL_CONNECTION_CAPABILITY = 'companion.model.connection@1';
-export const MAGPIE_CONNECTION = 'pet.model-connection-magpie/magpie';
+export const MAGPIE_CONNECTION = COMPANION_MAGPIE_CONNECTOR_ID;
 export type ModelConnectionPurpose = 'foreground' | 'qq-participation';
 
 export interface TextModelBinding {

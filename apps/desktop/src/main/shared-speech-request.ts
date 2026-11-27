@@ -8,6 +8,7 @@ import {
   LOCAL_ID_PATTERN,
   makeError,
   type DesktopSpeechBridge,
+  type DesktopSpeechState,
   type Result,
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
@@ -15,7 +16,7 @@ import { exactKeys, record, KernelFault } from '@pet/host-kernel';
 import type { DemoRequestSource } from './demo-request.js';
 import { isTrustedPetSource } from './ipc-request.js';
 import type { SharedSpeechController } from './shared-speech-controller.js';
-import type { CompanionSpeechService } from './companion-speech-service.js';
+import type { CompanionSpeechService, CompanionSpeechSession } from './companion-speech-service.js';
 export type DesktopSpeechAction = Exclude<
   keyof DesktopSpeechBridge,
   'version' | 'onChanged' | 'onAudio'
@@ -34,6 +35,11 @@ export async function handleDesktopSpeechRequest(
     'getState' | 'stop' | 'playerReady' | 'consume' | 'reportPlayback' | 'reportReleased'
   >,
   service: CompanionSpeechService,
+  setEnabled: (
+    source: DemoRequestSource,
+    session: CompanionSpeechSession,
+    enabled: boolean,
+  ) => Promise<Result<DesktopSpeechState>>,
 ): Promise<Result<unknown>> {
   if (!frame || !isTrustedPetSource(source) || (source.role !== 'pet' && source.role !== 'console'))
     return fail('permission-denied');
@@ -74,17 +80,23 @@ export async function handleDesktopSpeechRequest(
     const target = { connectionId: input['connectionId'] };
     if (action === 'stop')
       return exactKeys(input, ['connectionId']) ? controller.stop(target) : fail('invalid-input');
-    if (source.role !== 'console') return fail('permission-denied');
+    if (action === 'setEnabled')
+      return exactKeys(input, ['connectionId', 'enabled']) && typeof input['enabled'] === 'boolean'
+        ? await setEnabled(source, service.speechSession(target), input['enabled'])
+        : fail('invalid-input');
     if (action === 'readSpeech')
       return exactKeys(input, ['connectionId'])
         ? service.speechSession(target).readSpeech()
         : fail('invalid-input');
-    if (action === 'readTtsCatalog') {
+    if (action === 'readTtsCatalog' || action === 'testTtsConnection') {
       const binding = { providerRef: input['providerRef'], bindingId: input['bindingId'] };
-      return exactKeys(input, ['connectionId', 'providerRef', 'bindingId']) &&
-        isSpeechRemoteBinding(binding)
-        ? service.speechSession(target).catalog(binding)
-        : fail('invalid-input');
+      if (
+        !exactKeys(input, ['connectionId', 'providerRef', 'bindingId']) ||
+        !isSpeechRemoteBinding(binding)
+      )
+        return fail('invalid-input');
+      const session = service.speechSession(target);
+      return action === 'readTtsCatalog' ? session.catalog(binding) : session.testConnection(binding);
     }
     if (action === 'saveTtsProvider')
       return exactKeys(input, ['connectionId', 'command']) &&

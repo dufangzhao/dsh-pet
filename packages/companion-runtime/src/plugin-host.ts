@@ -292,11 +292,15 @@ export class CompanionPluginHost {
       platform: `${process.platform}-${process.arch}` as PlatformTarget,
       protectedPackages,
       cleanupTimeoutMs: 30000,
-      trust: async (snapshot) =>
-        permission.service.isTrusted(
+      trust: async (snapshot) => {
+        // Built-in plugins are automatically trusted without manual authorization
+        if (snapshot.origin === 'builtin') return true;
+        // Third-party user plugins require explicit trust
+        return permission.service.isTrusted(
           identity(snapshot.owner.pluginId),
           sourceFor(snapshot.owner.pluginId).fingerprint,
-        ),
+        );
+      },
       readiness: async (snapshot) => {
         // This headless composition has no media, desktop-input or resource-download adapter.
         if (snapshot.manifest.resources?.length) return makeError('not-ready', false);

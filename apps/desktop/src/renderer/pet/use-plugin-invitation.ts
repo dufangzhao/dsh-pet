@@ -1,8 +1,7 @@
 import type { PluginSettingsSection } from '@pet/contracts';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { pluginSectionKey, type PluginSectionKey } from '../shared/use-plugin-settings.js';
-import { PET_COPY } from './copy.js';
 
 const DISMISSALS = 'pet.plugin-invitation-dismissals';
 
@@ -16,23 +15,24 @@ function readDismissals(): Set<string> {
   return new Set();
 }
 
-export function usePluginInvitation(sections: readonly PluginSettingsSection[] | null) {
+/**
+ * 气泡里的邀请就是通往插件设置栏的入口：点一下在桌宠窗口内打开它，
+ * 不另开设置窗，也不在这里等一个跨窗口的结果。
+ */
+export function usePluginInvitation(
+  sections: readonly PluginSettingsSection[] | null,
+  open: (key: PluginSectionKey) => void,
+) {
   const [dismissed, setDismissed] = useState(readDismissals);
-  const [opening, setOpening] = useState(false);
-  const [failed, setFailed] = useState<PluginSectionKey | null>(null);
-  const inFlight = useRef(false);
-  const latestDismissals = useRef(dismissed);
-  const launcher = typeof window === 'undefined' ? undefined : window.petSettings;
   const section = sections?.find(
     (entry) =>
       entry.bubble && entry.invitation !== undefined && !dismissed.has(pluginSectionKey(entry)),
   );
-  if (!launcher || !section?.invitation) return null;
+  if (!section?.invitation) return null;
 
   const key = pluginSectionKey(section);
   const dismiss = (): void => {
-    const next = new Set(latestDismissals.current).add(key);
-    latestDismissals.current = next;
+    const next = new Set(dismissed).add(key);
     setDismissed(next);
     try {
       window.sessionStorage.setItem(DISMISSALS, JSON.stringify([...next]));
@@ -41,29 +41,13 @@ export function usePluginInvitation(sections: readonly PluginSettingsSection[] |
     }
   };
 
-  const open = async (): Promise<void> => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setOpening(true);
-    setFailed(null);
-    try {
-      const result = await launcher.open({ view: key });
-      if (result.ok) dismiss();
-      else setFailed(key);
-    } catch {
-      setFailed(key);
-    } finally {
-      inFlight.current = false;
-      setOpening(false);
-    }
-  };
-
   return {
     ...section.invitation,
     key,
-    opening,
-    error: failed === key ? PET_COPY.settingsFailed : null,
-    open,
+    open: (): void => {
+      open(key);
+      dismiss();
+    },
     dismiss,
   };
 }

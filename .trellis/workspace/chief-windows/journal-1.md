@@ -192,7 +192,7 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 
 ### 本地便携包
 
-- [Windows x64 便携版](../../../release/pet-plugin-settings-0.1.0-preview.12-win-x64.zip) 内的 3,758 个文件与实测包逐一核验。压缩包 SHA-256 为 `7673d43578301be701a916cd0f7091fdcc3e5800070c7f1ee84b104a64d52954`。
+- 当时的 Windows x64 便携包 `pet-plugin-settings-0.1.0-preview.12-win-x64.zip` 内的 3,758 个文件与实测包逐一核验。[旧包回收与校验值](../../tasks/archive/2026-11/11-27-workspace-storage-cleanup/progress.md#2026-11-28-旧产物回收)
 
 
 ## Session 6: 更换桌宠气泡后接续 QQ 设置
@@ -226,7 +226,7 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 
 ### 本地便携包
 
-- 便携包的 3,758 个文件均与 Windows 实测目录逐一核对，压缩包 SHA-256 为 `3301aebfddbdab0c61a90ecdb42f99c3c74d3d7596c0d1ab6afc682e44280e3a`。[Windows x64 便携版](../../../release/pet-qq-settings-0.1.0-preview.13-win-x64.zip)
+- 当时的 Windows x64 便携包 `pet-qq-settings-0.1.0-preview.13-win-x64.zip` 内的 3,758 个文件与实测包逐一核验。[旧包回收与校验值](../../tasks/archive/2026-11/11-27-workspace-storage-cleanup/progress.md#2026-11-28-旧产物回收)
 
 
 ## Session 7: 桌宠接入已有的官方 QQ 机器人

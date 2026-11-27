@@ -1,0 +1,42 @@
+{
+  "executablePath": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-magpie-first-use-20261127\\Pet.exe",
+  "profiles": [
+    "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-ArDuUy"
+  ],
+  "results": [
+    {
+      "name": "native instance started",
+      "pid": 9088,
+      "executablePath": "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\dist\\portable\\windows-magpie-first-use-20261127\\Pet.exe",
+      "profile": "C:\\Users\\kingBZ\\AppData\\Local\\Temp\\pet-magpie-native-ArDuUy"
+    },
+    {
+      "name": "configured restart and Settings read-back",
+      "model": "group/pet-model"
+    },
+    {
+      "name": "chat after restart",
+      "model": "group/pet-model",
+      "upstream": "mock-beta",
+      "inference": 1
+    }
+  ],
+  "upstream": [
+    {
+      "model": "mock-alpha",
+      "stream": true
+    },
+    {
+      "model": "mock-alpha",
+      "stream": true
+    },
+    {
+      "model": "mock-beta",
+      "stream": true
+    },
+    {
+      "model": "mock-beta",
+      "stream": true
+    }
+  ]
+}

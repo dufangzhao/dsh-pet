@@ -18,11 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  cloneWorkspace,
-  sourceFiles,
-  sourceModulesState,
-} from '../../qa/fixtures/local-host/package-layout.mjs';
+import { cloneWorkspace, sourceFiles, sourceModulesState } from './scripts/package-layout.mjs';
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -77,7 +73,7 @@ function environment() {
 }
 export async function validateRuntime(directory, target) {
   const version = (await readFile(path.join(directory, 'version'), 'utf8')).trim();
-  assert.equal(version, '45.0.0', 'The preview uses the locked Electron 45 runtime');
+  assert.equal(version, '45.0.0', 'Use the locked Electron 45 runtime');
   const executable = path.join(directory, target === 'win32-x64' ? 'electron.exe' : 'electron');
   const bytes = await readFile(executable);
   if (target === 'win32-x64') {
@@ -256,6 +252,51 @@ async function checkLayout(directory, target) {
   return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+export async function writePortableResources(workspace, output, target, version) {
+  const integration = 'integrations/magpie-pet-agent';
+  const installPath = `resources/${integration}`;
+  const source = path.join(workspace, integration);
+  const destination = path.join(output, installPath);
+  const entry = 'dsh-pet.agent.js';
+  const manifest = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'));
+  assert.equal(manifest.magpie?.agent, `./${entry}`, 'Invalid Magpie Pet Agent entry');
+  await mkdir(destination, { recursive: true });
+  for (const file of ['package.json', entry, 'README.md'])
+    await cp(path.join(source, file), path.join(destination, file));
+
+  const launcher = target === 'win32-x64' ? 'Start Pet.cmd' : './start-pet.sh';
+  const guide = `Pet desktop ${version} (${target})
+
+Open ${launcher}, then click Pet to open the bubble.
+
+Set up a local Agent
+1. In Magpie, add the ${installPath} folder as a local plugin.
+   In Agents, connect Pet Agent and choose the text models or routing groups to share.
+2. In the bubble, choose local deployment. After the Agent connects, refresh the
+   Magpie model list, choose a model or group, save it and run the model test.
+3. Choose whether to enable speech recognition and speech playback in the bubble.
+   For each enabled option, choose a compatible Magpie model and select Test connection.
+4. Speak or type a request in the bubble. Allow microphone access when you first record
+   and review the transcription before sending. Pet reads new replies aloud when
+   playback is enabled. When the Agent returns a file, save it to a location you choose.
+
+Choose Quit Pet in its menu to stop the local Agent. Pet reopens the same data when
+it starts again.
+
+Connect to a remote Agent
+Choose remote deployment in the bubble and enter the address and management token.
+The remote Agent stays online when Pet exits.
+
+Optional QQ setup
+Set up QQ from the desktop after connecting an Agent. Start the independent local
+plugin host, review the source and its permissions, configure the account, then
+explicitly link the host to the Agent. QQofficial and OneBot need to be enabled.
+SnowLuma is installed separately. Use Stop local host to stop the host, including
+while the Agent is offline. Restarting the host requires its temporary keys again.
+`;
+  await writeFile(path.join(output, 'README.txt'), guide);
+}
+
 export async function packagePortable({
   output,
   runtimeDirectory,
@@ -265,7 +306,7 @@ export async function packagePortable({
   provisionCache,
 }) {
   assert.ok(['win32-x64', 'linux-x64'].includes(target));
-  assert.ok(/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version), 'Use an explicit preview version');
+  assert.ok(/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version), 'Use an explicit version');
   assert.ok(path.isAbsolute(output) && path.isAbsolute(runtimeDirectory));
   assert.equal(await realpath(runtimeDirectory), runtimeDirectory);
   await assert.rejects(lstat(output), { code: 'ENOENT' });
@@ -482,10 +523,7 @@ export async function packagePortable({
         { mode: 0o755 },
       );
     }
-    await writeFile(
-      path.join(output, 'README.txt'),
-      `Pet desktop ${version} (${target})\n\nStart the application with ${target === 'win32-x64' ? 'Start Pet.cmd' : './start-pet.sh'}.\nChoose local deployment or connect to a remote Agent in the pet bubble or on the Start page. The desktop starts and stops the local Agent with the app and reopens its data on the next launch. An existing remote Agent stays online when the desktop exits.\nFor QQ, start the independent local plugin host, review each source and its permissions, configure the account, then explicitly link the host to your Agent. QQofficial and OneBot remain disabled until you enable them. SnowLuma is installed and operated separately.\nUse Stop local host to stop the QQ plugin host, including while the Agent is offline. Restarting the host requires its temporary keys again.\n`,
-    );
+    await writePortableResources(workspace, output, target, version);
     report.files = await checkLayout(output, target);
     report.status = 'portable-candidate-assembled';
     return report;
@@ -516,7 +554,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         );
       assert.ok(
         match,
-        'Use --output=ABS --runtimeDirectory=ABS --target=win32-x64 --version=X.Y.Z-preview.N',
+        'Use --output=ABS --runtimeDirectory=ABS --target=win32-x64|linux-x64 --version=X.Y.Z[-suffix]',
       );
       return [match[1], match[2]];
     }),

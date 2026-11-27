@@ -40,6 +40,9 @@ export interface DesktopVoiceBridge {
   readAsrCatalog(
     input: Target & { readonly providerRef: string; readonly bindingId: string },
   ): Promise<Result<VoiceCatalog>>;
+  testAsrConnection(
+    input: Target & { readonly providerRef: string; readonly bindingId: string },
+  ): Promise<Result<null>>;
   begin(input: Target & VoiceBeginSelection): Promise<Result<VoiceTicket>>;
   readCaptureResult(input: Target & VoiceResultKey): Promise<Result<VoiceCaptureResult>>;
   captureReady(input: Capture & { readonly sampleRate: 16000 }): Promise<Result<null>>;
@@ -61,6 +64,7 @@ export const DESKTOP_VOICE_IPC = {
   saveVoiceSettings: 'voice:desktop:v1:saveVoiceSettings',
   saveAsrProvider: 'voice:desktop:v1:saveAsrProvider',
   readAsrCatalog: 'voice:desktop:v1:readAsrCatalog',
+  testAsrConnection: 'voice:desktop:v1:testAsrConnection',
   begin: 'voice:desktop:v1:begin',
   readCaptureResult: 'voice:desktop:v1:readCaptureResult',
   captureReady: 'voice:desktop:v1:captureReady',

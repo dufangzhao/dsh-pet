@@ -1,24 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
-import { needsDeploymentChoice, readDeploymentMode } from './use-deployment-choice.js';
+import { needsDeploymentChoice, readDeploymentChoice } from './use-deployment-choice.js';
 
-function stored(mode: unknown): unknown {
-  return { ok: true, value: { mode, timestamp: 1 } };
+function stored(mode: unknown, pendingLocalModel?: unknown): unknown {
+  return { ok: true, value: { mode, timestamp: 1, pendingLocalModel } };
 }
 
-describe('readDeploymentMode', () => {
-  it('reads the mode out of the agreed Result<DeploymentChoice>', () => {
-    expect(readDeploymentMode(stored('unset'))).toBe('unset');
-    expect(readDeploymentMode(stored('local'))).toBe('local');
-    expect(readDeploymentMode(stored('remote'))).toBe('remote');
+describe('readDeploymentChoice', () => {
+  it('recognizes a pending model only for explicitly marked local profiles', () => {
+    expect(readDeploymentChoice(stored('local', true))).toEqual({
+      mode: 'local',
+      pendingLocalModel: true,
+    });
+    expect(readDeploymentChoice(stored('local'))).toEqual({
+      mode: 'local',
+      pendingLocalModel: false,
+    });
+    expect(readDeploymentChoice(stored('local', 'true'))?.pendingLocalModel).toBe(false);
+    expect(readDeploymentChoice(stored('remote', true))).toEqual({
+      mode: 'remote',
+      pendingLocalModel: false,
+    });
+    expect(readDeploymentChoice(stored('unset', true))).toEqual({
+      mode: 'unset',
+      pendingLocalModel: false,
+    });
   });
 
   it('treats failures, bare values and unknown modes as unreadable', () => {
-    expect(readDeploymentMode({ ok: false, error: { code: 'unavailable' } })).toBeNull();
-    expect(readDeploymentMode({ mode: 'local', timestamp: 1 })).toBeNull();
-    expect(readDeploymentMode('remote')).toBeNull();
-    expect(readDeploymentMode(stored('cloud'))).toBeNull();
-    expect(readDeploymentMode(undefined)).toBeNull();
+    expect(readDeploymentChoice({ ok: false, error: { code: 'unavailable' } })).toBeNull();
+    expect(readDeploymentChoice({ mode: 'local', timestamp: 1 })).toBeNull();
+    expect(readDeploymentChoice('remote')).toBeNull();
+    expect(readDeploymentChoice(stored('cloud'))).toBeNull();
+    expect(readDeploymentChoice(undefined)).toBeNull();
   });
 });
 

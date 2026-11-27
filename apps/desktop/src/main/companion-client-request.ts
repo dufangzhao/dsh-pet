@@ -1,6 +1,8 @@
 import {
+  COMPANION_MAGPIE_CONNECTOR_ID,
   makeError,
   isCompanionAudience,
+  isCompanionMagpieSource,
   type DesktopCompanionBridge,
   type Result,
 } from '@pet/contracts';
@@ -9,7 +11,15 @@ import { exactKeys, record } from '@pet/host-kernel';
 import { isTrustedPetSource } from './ipc-request.js';
 import type { DemoRequestSource } from './demo-request.js';
 import type { DesktopCompanionController } from './companion-client-controller.js';
-export type DesktopCompanionAction = Exclude<keyof DesktopCompanionBridge, 'version' | 'onChanged'>;
+export type DesktopCompanionAction = Exclude<
+  keyof DesktopCompanionBridge,
+  | 'version'
+  | 'onChanged'
+  | 'onDeploymentChoiceChanged'
+  | 'getDeploymentChoice'
+  | 'setDeploymentChoice'
+  | 'completeAgentSetup'
+>;
 const id = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 const revision = (value: unknown): value is number =>
@@ -27,19 +37,14 @@ export async function handleDesktopCompanionRequest(
   controller: DesktopCompanionController,
 ): Promise<Result<unknown>> {
   if (!isTrustedPetSource(source)) return denied('permission-denied');
-  if (action === 'openWeb' && source.role !== 'console' && source.role !== 'pet')
+  if (
+    (action === 'openWeb' || action === 'connect') &&
+    source.role !== 'console' &&
+    source.role !== 'pet'
+  )
     return denied('permission-denied');
   if (
-    [
-      'connect',
-      'reconnect',
-      'disconnect',
-      'saveModel',
-      'testModel',
-      'saveProfile',
-      'upsertFact',
-      'forgetFact',
-    ].includes(action) &&
+    ['reconnect', 'disconnect', 'saveProfile', 'upsertFact', 'forgetFact'].includes(action) &&
     source.role !== 'console'
   )
     return denied('permission-denied');
@@ -57,14 +62,23 @@ export async function handleDesktopCompanionRequest(
       typeof body['token'] !== 'string'
     )
       return denied('invalid-input');
-    return controller.connect({
-      expectedRevision: body['expectedRevision'],
-      baseUrl: body['baseUrl'],
-      token: body['token'],
-    });
+    return controller.connect(
+      {
+        expectedRevision: body['expectedRevision'],
+        baseUrl: body['baseUrl'],
+        token: body['token'],
+      },
+      source.role === 'pet',
+    );
   }
   if (!id(body['connectionId'])) return denied('invalid-input');
   const target = { connectionId: body['connectionId'] };
+  if (action === 'readMagpieCatalog') {
+    if (exactKeys(body, ['connectionId'])) return controller.readMagpieCatalog(target);
+    if (!exactKeys(body, ['connectionId', 'source']) || !isCompanionMagpieSource(body['source']))
+      return denied('invalid-input');
+    return controller.readMagpieCatalog({ ...target, source: body['source'] });
+  }
   if (
     [
       'reconnect',
@@ -173,6 +187,13 @@ export async function handleDesktopCompanionRequest(
   }
   if (action === 'saveModel' || action === 'testModel') {
     const command = record(body['command'] ?? null);
+    const hasMagpie = command !== null && Object.hasOwn(command, 'magpie');
+    if (
+      source.role === 'pet' &&
+      (command?.['connectorId'] !== COMPANION_MAGPIE_CONNECTOR_ID ||
+        (action === 'saveModel' && !hasMagpie))
+    )
+      return denied('permission-denied');
     if (
       !exactKeys(body, ['connectionId', 'command']) ||
       !command ||
@@ -194,15 +215,18 @@ export async function handleDesktopCompanionRequest(
         typeof command['expectedCredentialVersion'] !== 'string'
       )
         return denied('invalid-input');
-      return controller.testModel({
-        ...target,
-        command: {
-          commandId: command['commandId'],
-          connectorId: command['connectorId'] as string,
-          expectedConfigRevision: command['expectedConfigRevision'],
-          expectedCredentialVersion: command['expectedCredentialVersion'],
+      return controller.testModel(
+        {
+          ...target,
+          command: {
+            commandId: command['commandId'],
+            connectorId: command['connectorId'] as string,
+            expectedConfigRevision: command['expectedConfigRevision'],
+            expectedCredentialVersion: command['expectedCredentialVersion'],
+          },
         },
-      });
+        source.role === 'pet',
+      );
     }
     if (
       !exactKeys(command, [
@@ -212,13 +236,34 @@ export async function handleDesktopCompanionRequest(
         'expectedConfigRevision',
         'mode',
         ...(Object.hasOwn(command, 'config') ? ['config'] : []),
+        ...(hasMagpie ? ['magpie'] : []),
       ]) ||
       !revision(command['expectedProfileRevision']) ||
       !['scripted', 'model'].includes(command['mode'] as string)
     )
       return denied('invalid-input');
     const config = command['config'] === undefined ? undefined : record(command['config']);
-    if (config === null) return denied('invalid-input');
+    if (config === null || (config && hasMagpie)) return denied('invalid-input');
+    const selection = hasMagpie ? record(command['magpie'] ?? null) : null;
+    const catalogRevision = selection?.['catalogRevision'];
+    const modelId = selection?.['modelId'];
+    const magpieSource = selection?.['source'];
+    const hasMagpieSource = selection !== null && Object.hasOwn(selection, 'source');
+    if (
+      hasMagpie &&
+      (!selection ||
+        !exactKeys(selection, ['catalogRevision', 'modelId', ...(hasMagpieSource ? ['source'] : [])]) ||
+        (hasMagpieSource && !isCompanionMagpieSource(magpieSource)) ||
+        command['connectorId'] !== COMPANION_MAGPIE_CONNECTOR_ID ||
+        command['mode'] !== 'model' ||
+        typeof catalogRevision !== 'string' ||
+        !catalogRevision ||
+        catalogRevision.length > 128 ||
+        typeof modelId !== 'string' ||
+        !modelId ||
+        modelId.length > 128)
+    )
+      return denied('invalid-input');
     if (
       config &&
       (!exactKeys(config, ['baseUrl', 'model', 'authMode']) ||
@@ -236,6 +281,15 @@ export async function handleDesktopCompanionRequest(
         expectedConfigRevision: command['expectedConfigRevision'],
         mode: command['mode'] as 'model' | 'scripted',
         ...(config ? { config } : {}),
+        ...(typeof catalogRevision === 'string' && typeof modelId === 'string'
+          ? {
+              magpie: {
+                catalogRevision,
+                modelId,
+                ...(isCompanionMagpieSource(magpieSource) ? { source: magpieSource } : {}),
+              },
+            }
+          : {}),
       },
     });
   }

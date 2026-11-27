@@ -58,7 +58,12 @@ export * from './local-host-qq.js';
 export * from './local-host-console.js';
 export * from './desktop-local-host.js';
 export * from './qq-setup.js';
+export { COMPANION_MAGPIE_CONNECTOR_ID, isCompanionMagpieSource } from './companion-model.js';
 export type {
+  CompanionMagpieCatalog,
+  CompanionMagpieModel,
+  CompanionMagpieSelection,
+  CompanionMagpieSource,
   ResponsesConnectionSettings,
   CompanionModelCredentialView,
   CompanionModelConnectorView,

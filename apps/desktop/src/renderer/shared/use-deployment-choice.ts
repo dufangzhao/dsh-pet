@@ -10,6 +10,7 @@ export interface DeploymentChoiceView {
   readonly loading: boolean;
   /** Last answer from Main; null until there is one. */
   readonly mode: DeploymentMode | null;
+  readonly pendingLocalModel: boolean;
   /** The option being saved right now. */
   readonly saving: DeploymentTarget | null;
   readonly error: string | null;
@@ -28,10 +29,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Main answers `Result<DeploymentChoice>`. Nothing checks it on the way over IPC, so anything
  * else, a bare mode included, counts as unreadable.
  */
-export function readDeploymentMode(raw: unknown): DeploymentMode | null {
+export function readDeploymentChoice(
+  raw: unknown,
+): Pick<DeploymentChoiceView, 'mode' | 'pendingLocalModel'> | null {
   const choice = isRecord(raw) && raw['ok'] === true ? raw['value'] : null;
-  const mode = isRecord(choice) ? choice['mode'] : null;
-  return mode === 'unset' || mode === 'local' || mode === 'remote' ? mode : null;
+  if (!isRecord(choice)) return null;
+  const mode = choice['mode'];
+  if (mode !== 'unset' && mode !== 'local' && mode !== 'remote') return null;
+  return { mode, pendingLocalModel: mode === 'local' && choice['pendingLocalModel'] === true };
 }
 
 /** True only once Main has said the user still has to pick a deployment. */
@@ -47,7 +52,7 @@ function readBridge(): DesktopCompanionBridge | null {
 
 export function useDeploymentChoice(): DeploymentChoiceView {
   const [bridge] = useState(readBridge);
-  const [mode, setMode] = useState<DeploymentMode | null>(null);
+  const [choice, setChoice] = useState<ReturnType<typeof readDeploymentChoice>>(null);
   const [loading, setLoading] = useState(() => bridge !== null);
   const [saving, setSaving] = useState<DeploymentTarget | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
@@ -59,14 +64,14 @@ export function useDeploymentChoice(): DeploymentChoiceView {
   const reload = useCallback(async (): Promise<void> => {
     if (!bridge) return;
     const mine = ++ticket.current;
-    let next: DeploymentMode | null = null;
+    let next: ReturnType<typeof readDeploymentChoice> = null;
     try {
-      next = readDeploymentMode(await bridge.getDeploymentChoice());
+      next = readDeploymentChoice(await bridge.getDeploymentChoice());
     } catch {
       // A rejected read is reported like an unreadable answer below.
     }
     if (!alive.current || mine !== ticket.current) return;
-    if (next) setMode(next);
+    if (next) setChoice(next);
     setReadError(next ? null : DEPLOYMENT_READ_FAILED);
     setLoading(false);
   }, [bridge]);
@@ -88,23 +93,24 @@ export function useDeploymentChoice(): DeploymentChoiceView {
       setSaveError(null);
       const mine = ++ticket.current;
       setSaving(next);
-      let saved: boolean;
+      let received: ReturnType<typeof readDeploymentChoice> = null;
       try {
-        saved = readDeploymentMode(await bridge.setDeploymentChoice(next)) !== null;
+        received = readDeploymentChoice(await bridge.setDeploymentChoice(next));
       } catch {
-        saved = false;
+        // The save failure below keeps the last readable choice.
       }
+      const saved = received?.mode === next;
       if (!alive.current) return saved;
-      setSaving(null);
-      if (!saved) setSaveError(DEPLOYMENT_SAVE_FAILED);
-      // A change event that arrived meanwhile started a newer read; let that one decide.
-      if (mine !== ticket.current) return saved;
-      if (saved) {
-        setMode(next);
+      if (saved && mine === ticket.current) {
+        setChoice(received);
         setLoading(false);
       } else {
-        // Our ticket may have discarded an in-flight read; read again so `mode` and `loading` settle.
-        void reload();
+        // Keep the controls busy until a read settles the choice after a refusal or change event.
+        await reload();
+      }
+      if (alive.current) {
+        setSaving(null);
+        if (!saved) setSaveError(DEPLOYMENT_SAVE_FAILED);
       }
       return saved;
     },
@@ -114,7 +120,8 @@ export function useDeploymentChoice(): DeploymentChoiceView {
   return {
     available: bridge !== null,
     loading,
-    mode,
+    mode: choice?.mode ?? null,
+    pendingLocalModel: choice?.pendingLocalModel ?? false,
     saving,
     error: saveError ?? readError,
     choose,

@@ -96,7 +96,24 @@ export const toolSchemas = {
   list_work: object({}),
 };
 
+export const documentWorkSchema = object({
+  inputId: id,
+  title: text(160),
+  document: object({
+    path: {
+      ...text(80),
+      description: 'A single Windows file name ending in .md or .txt, without a directory.',
+      pattern: '^[^/\\\\:]+\\.(?:[mM][dD]|[tT][xX][tT])$',
+    },
+    content: {
+      ...text(24_576),
+      description: 'The full final document, up to 24 KiB in UTF-8.',
+    },
+  }),
+});
+
 const ajv = new Ajv({ strict: true });
+const validateDocumentWork = ajv.compile(documentWorkSchema);
 const validators = Object.fromEntries(
   Object.entries(toolSchemas).map(([name, schema]) => [name, ajv.compile(schema)]),
 );
@@ -118,6 +135,7 @@ const validateOptions = ajv.compile(
       name: text(120),
       persona: text(16384),
       profileRevision: { type: 'integer', minimum: 1 },
+      documentWork: { type: 'boolean' },
       mode: { enum: ['scripted', 'model'] },
       model: text(128),
       baseUrl: text(2048),
@@ -163,8 +181,8 @@ export function parseOptions(value) {
   return { ...options, client };
 }
 
-export function parseTool(name, value) {
-  const validator = validators[name];
+export function parseTool(name, value, documentWork) {
+  const validator = name === 'start_work' && documentWork ? validateDocumentWork : validators[name];
   if (!validator) throw new TypeError('Unknown Harness tool');
   const parsed = check(validator, value, 'tool arguments');
   if (name === 'start_work' && parsed.materials) {

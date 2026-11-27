@@ -23,6 +23,7 @@ export class ConsolePluginRequests {
   async handle(
     source: PetRequestSource,
     args: readonly unknown[],
+    isCurrent?: () => Promise<boolean>,
   ): Promise<Result<ConsolePluginChange>> {
     if (!isTrustedPetSource(source)) return fail('permission-denied');
     if (args.length !== 1) return fail('invalid-input');
@@ -52,12 +53,16 @@ export class ConsolePluginRequests {
         if (action === 'enable') {
           const lifetime = this.host.manager.ownerSignal(owner);
           const config = await this.host.configs.get(identity);
-          if (!lifetime || lifetime.aborted) return reply(makeError('stale-owner', false));
+          if ((isCurrent && !(await isCurrent())) || !lifetime || lifetime.aborted)
+            return reply(makeError('stale-owner', false));
           outcome = config.ok
             ? await this.host.manager.enable(identity, config.value.data)
             : config;
-        } else if (action === 'disable') outcome = await this.host.manager.disable(identity);
-        else outcome = await this.host.manager.uninstall(identity);
+        } else {
+          if (isCurrent && !(await isCurrent())) return reply(makeError('stale-owner', false));
+          if (action === 'disable') outcome = await this.host.manager.disable(identity);
+          else outcome = await this.host.manager.uninstall(identity);
+        }
         let error = outcome.ok ? null : outcome.error;
         const after = this.host.manager.get(identity);
         // Failure can follow adopted desired state (e.g. pending_restart during stop).
