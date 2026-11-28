@@ -514,8 +514,24 @@ describe('owned Magpie catalog over HTTP', () => {
         });
         resolveInput(response.result.ok ? response.result.value.messageId : null);
         expect(response.status).toBe(202);
-        expect(value(response.result).messageId).toBeTruthy();
+        const { messageId } = value(response.result);
+        if (!messageId) throw new Error('Expected an admitted document input');
+        return messageId;
       };
+      const awaitSettledInput = (id: string) =>
+        vi.waitFor(
+          async () => {
+            const input = await f.service().runtime.state('getInput', {
+              id,
+              scope: { kind: 'management' },
+            });
+            expect(input, `document input ${id}`).toMatchObject({
+              phase: 'completed',
+              cleanup: 'settled',
+            });
+          },
+          { timeout: 10_000 },
+        );
       const awaitTask = (title: string, status: 'completed' | 'failed') =>
         vi.waitFor(
           async () => {
@@ -534,7 +550,7 @@ describe('owned Magpie catalog over HTTP', () => {
         if (!artifactId) throw new Error('missing artifact ID in the work-result context');
         return { text: replyText, attachments: [{ kind: 'artifact', id: artifactId }] };
       });
-      await submitWork('交付清单', name, 'document-success');
+      const requestInputId = await submitWork('交付清单', name, 'document-success');
       await vi.waitFor(() =>
         expect(f.calls[1]).toMatchObject({
           path: '/v1/responses',
@@ -575,8 +591,8 @@ describe('owned Magpie catalog over HTTP', () => {
         { timeout: 10_000 },
       );
       expect(replyReceipt).toMatchObject({ output: expect.stringContaining('Reply committed.') });
-      await f.service().runtime.whenWorkSettled();
-      await vi.waitFor(async () => expect((await readSnapshot()).agent.status).toBe('ready'));
+      const inputId = `work-event-${completed.executionId}`;
+      await Promise.all([awaitSettledInput(requestInputId), awaitSettledInput(inputId)]);
       const taskReplies = ({ messages }: CompanionSnapshot) =>
         messages.filter(
           (message) => message.role === 'assistant' && message.taskId === completed.id,
@@ -584,7 +600,6 @@ describe('owned Magpie catalog over HTTP', () => {
       const replies = taskReplies(await readSnapshot());
       expect(replies).toHaveLength(1);
       const [reply] = replies;
-      const inputId = `work-event-${completed.executionId}`;
       expect(reply).toMatchObject({
         text: replyText,
         taskId: completed.id,
@@ -618,11 +633,13 @@ describe('owned Magpie catalog over HTTP', () => {
       expect(attachment.headers.get('Content-Type')).toBe('application/octet-stream');
       expect(await attachment.text()).toBe(content);
 
-      await submitWork('保留名校验', 'NUL.md', 'document-invalid-name');
+      const rejectedInputId = await submitWork('保留名校验', 'NUL.md', 'document-invalid-name');
       const failed = await awaitTask('保留名校验', 'failed');
       expect(failed).toMatchObject({ error: { code: 'invalid-input' }, artifacts: [] });
-      await f.service().runtime.whenWorkSettled();
-      await vi.waitFor(async () => expect((await readSnapshot()).agent.status).toBe('ready'));
+      await Promise.all([
+        awaitSettledInput(rejectedInputId),
+        awaitSettledInput(`work-event-${failed.executionId}`),
+      ]);
 
       const modelRequests = f.calls.length;
       await f.restart();
