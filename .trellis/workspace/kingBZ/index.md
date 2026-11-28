@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 31
+- **Total Sessions**: 32
 - **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1156 | Active |
+| `journal-1.md` | ~1189 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 32 | 2026-11-29 | Fix desktop local-agent-link activation, destroyed-window race, and M1 host-bridge smoke | `ae59264d283de505eca43f28acc393af21c44a71` | `main` |
 | 31 | 2026-11-29 | Establish multi-agent collaborative workflow spec | `55539e36eecbde6989de41b79c9fc26296f4fc64` | `main` |
 | 30 | 2026-11-29 | Repository cleanup, Era-1 retirement, and Trellis alignment | `a3b2dae`, `c7f823a`, `2be3f66`, `b9f90fd` | `main` |
 | 29 | 2026-11-16 | Local QQ bridge, Windows startup repair and development handoff | `3cbce0f118281d5d8f220a4cf74671ea19d866a6`, `4fa34da9640fc03ab32317609edcee671d8d82b9`, `ea500e5c97ad647a6e601ee909a8dd0564da4ff7`, `47fcd626d0a949056c034b05f7135979e9d23c76` | `feat/local-plugin-host-qq-bridge` |

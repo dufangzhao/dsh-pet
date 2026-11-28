@@ -1154,3 +1154,36 @@ Establish Chinese multi-agent workflow spec, single AGENTS.md pointer, and Codex
 ### Next Steps
 
 - None - task complete
+
+
+## Session 32: Fix desktop local-agent-link activation, destroyed-window race, and M1 host-bridge smoke
+
+**Date**: 2026-11-29
+**Task**: Fix desktop local-agent-link activation, destroyed-window race, and M1 host-bridge smoke
+**Branch**: `main`
+
+### Summary
+
+Remove local-agent-link from desktop auto-activation/admission, guard destroyed windows in presentation/broadcast paths, align M1 host-bridge smoke to 10 active builtins, and verify 8/8 M1 + two-round Windows live run
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ae59264d283de505eca43f28acc393af21c44a71` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
