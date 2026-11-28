@@ -10,4 +10,10 @@
 | 修复前 | `invalid-input` | `awaiting-audio` / `pending` | `conflict` |
 | 修复后 | `cancelled` | `cancelled` / `settled` | 获得新票据 |
 
-改动仅在客户端显式编码取消请求字段。服务端准入及 `begin` 的选择和身份校验继续执行。新增真实 HTTP 回归，断言这条路径发出零 ASR 请求。语音服务 23 项、桌面采集与宿主 12 项、文字客户端 323 项通过。[客户端修复](../../../../plugins/text-client/src/client/voice-protocol.ts#L157) · [回归](../../../../apps/companion-service/src/voice.test.ts#L674)
+客户端现在显式编码取消字段。HTTP 回归确认取消后可申请新票据，期间 ASR 请求为零。[客户端修复](../../../../plugins/text-client/src/client/voice-protocol.ts#L157) · [回归](../../../../apps/companion-service/src/voice.test.ts#L733)
+
+## 首用保存后在同一进程录音
+
+隔离服务用真实 HTTP 验证保存后的首次采集。沿用旧绑定或旧修订号均返回 409，使用保存返回的值返回 201，上传测试音频后得到 `final` / `settled` 与预期转写。[回归](../../../../apps/companion-service/src/voice.test.ts#L306)
+
+`.9` 首次失败时的绑定、修订号和活跃票据状态未知，原因待实机确认。复验步骤见[交接记录](../progress.md#接手顺序)。
