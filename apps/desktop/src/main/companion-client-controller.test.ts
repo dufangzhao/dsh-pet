@@ -1218,13 +1218,13 @@ describe('shared desktop contract seam', () => {
       ok: true,
       value: { status: 'cancelled', name: '验收清单.md', sizeBytes: 0 },
     });
-    expect(await f.controller.saveMaterial({ ...target, materialId: document.id }, 1)).toMatchObject(
-      { ok: true, value: { status: 'cancelled', name: '长回复.md' } },
-    );
-    // 两边标识不通用：材料 id 当产物 id、产物 id 当材料 id 都是当场拒绝。
     expect(
-      await f.controller.saveMaterial({ ...target, materialId: 'artifact' }, 1),
-    ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+      await f.controller.saveMaterial({ ...target, materialId: document.id }, 1),
+    ).toMatchObject({ ok: true, value: { status: 'cancelled', name: '长回复.md' } });
+    // 两边标识不通用：材料 id 当产物 id、产物 id 当材料 id 都是当场拒绝。
+    expect(await f.controller.saveMaterial({ ...target, materialId: 'artifact' }, 1)).toMatchObject(
+      { ok: false, error: { code: 'invalid-input' } },
+    );
     expect(
       await f.controller.saveArtifact({ ...target, artifactId: material.id }, 1),
     ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });

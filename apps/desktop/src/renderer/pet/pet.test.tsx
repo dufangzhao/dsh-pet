@@ -589,7 +589,11 @@ describe('气泡、提示与菜单', () => {
         state="replying"
         text="验收清单在这里。"
         lifetimeMs={null}
-        composer={<ul data-testid="pet-reply-materials"><li>验收清单.md</li></ul>}
+        composer={
+          <ul data-testid="pet-reply-materials">
+            <li>验收清单.md</li>
+          </ul>
+        }
       />,
     );
     expect(html.indexOf('data-testid="pet-reply-materials"')).toBeGreaterThan(

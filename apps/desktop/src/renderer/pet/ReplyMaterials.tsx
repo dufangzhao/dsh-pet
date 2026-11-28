@@ -8,7 +8,12 @@
  * 挂载身份由父组件用「回复 id + 连接代次」的 key 决定：换回复或换连接就整块重挂，
  * 旧实例卸载后 await 回来的结果不再写任何反馈。
  */
-import { errorMessage, type CompanionMaterialRef, type Result, type DesktopArtifactSave } from '@pet/contracts';
+import {
+  errorMessage,
+  type CompanionMaterialRef,
+  type Result,
+  type DesktopArtifactSave,
+} from '@pet/contracts';
 import { useEffect, useRef, useState } from 'react';
 
 import { sizeLabel } from '../shared/companion-state.js';
@@ -85,7 +90,11 @@ export function ReplyMaterials({
       {items.map((item) => {
         const row = rows[item.id] ?? IDLE;
         return (
-          <li className="pet-bubble__material" key={item.id} data-testid={`pet-material-${item.id}`}>
+          <li
+            className="pet-bubble__material"
+            key={item.id}
+            data-testid={`pet-material-${item.id}`}
+          >
             <button
               type="button"
               className="pet-bubble__material-save"

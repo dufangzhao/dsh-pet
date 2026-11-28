@@ -47,7 +47,7 @@ vi.mock('react', () => {
     left.length === right.length &&
     left.every((item, index) => Object.is(item, right[index]));
   return {
-    useState: <T,>(initial: T): readonly [T, (next: unknown) => void] => {
+    useState: <T>(initial: T): readonly [T, (next: unknown) => void] => {
       const entry = slot();
       if (!('state' in entry)) entry.state = initial;
       const setter = (next: unknown): void => {
@@ -57,7 +57,7 @@ vi.mock('react', () => {
       };
       return [entry.state as T, setter] as const;
     },
-    useRef: <T,>(initial: T): { current: T } => {
+    useRef: <T>(initial: T): { current: T } => {
       const entry = slot();
       entry.ref ??= { current: initial };
       return entry.ref as { current: T };
