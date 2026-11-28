@@ -13,4 +13,4 @@
 - 复核现行文档、QA、集成和规格的 895 个相对路径均能解析。历史文档另有 57 个既有缺失引用，涵盖旧工作区、外部参考源码、当时的生成目录和已移除文件。迁移未新增失效路径。
 - 八项浏览器预览探针中七项通过，包括精简设置和网站风格入口。失败项在对照工作树同样等不到 `#voice-model-select`。两项主预览报告已在 `.cache/qa/` 实际生成。
 - Windows 串行 QA 执行 `node --test --test-concurrency=1 --test-reporter=spec qa/probes/*.test.mjs`，当前 182 通过、1 失败、5 跳过，对照 175 通过、8 失败、5 跳过。当前失败为[执行镜像配置用例](../../../../../qa/probes/companion-service-lifecycle.test.mjs#L123)，Windows 上云执行插件启用断言失败，在迁移前对照工作树中复现。首用入口确认指向现有便携包并核对既有双击记录，本轮未重复启动桌宠实例。
-- 首用和 Magpie 已验收的任务随阶段收尾归档。剩余复验集中在 [Windows Agent MVP](../../../11-28-windows-pet-agent-mvp/progress.md)。
+- 首用和 Magpie 已验收的任务随阶段收尾归档。最终复验和后续接手入口见 [Windows Agent MVP](../11-28-windows-pet-agent-mvp/progress.md)。

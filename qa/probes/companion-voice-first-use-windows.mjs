@@ -39,7 +39,8 @@ assert.ok(process.argv[2] && !process.argv[2].startsWith('--'), 'Provide the pac
 const executablePath = await realpath(process.argv[2]);
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
-const evidenceRoot = path.join(repo, '.trellis/tasks/11-28-windows-pet-agent-mvp/evidence');
+const evidenceRoot = path.join(repo, '.cache', 'companion-voice-first-use');
+await mkdir(evidenceRoot, { recursive: true });
 const evidence = await mkdtemp(path.join(evidenceRoot, `qa-a5-voice-${arm}-`));
 const profile = await realpath(await mkdtemp(path.join(os.tmpdir(), `pet-a5-voice-${arm}-`)));
 const xdg = await realpath(await mkdtemp(path.join(os.tmpdir(), 'pet-a5-xdg-')));

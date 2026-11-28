@@ -2,7 +2,7 @@
 
 桌宠是应用主入口。目标体验是从「设置 → 插件」启用 Agent、QQ 和气泡等能力。Agent 插件默认在本机部署，退出整个桌宠应用时一同停止。选择远端挂载后，桌宠退出只断开连接，服务器可继续工作。[项目导览 · 架构、进度与路线](docs/project-overview.html) · [架构决策与验收条件](.trellis/spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md)
 
-Windows 便携版可在气泡中完成 Agent 首次连接。本地 Agent 随桌宠启停，远端地址和管理令牌在气泡中填写。Magpie 模型验收版在本地 Agent 连通后进入模型选择、保存和测试，通过后继续 QQ 引导。桌宠和设置台共用同一份模型配置。[Magpie 插件安装](integrations/magpie-pet-agent/README.md) · [共享桌面 Agent](docs/36-shared-desktop-agent.md) · [QQ 首次接入进度](.trellis/tasks/11-18-qq-client-onboarding/prd.md)
+Windows 便携版在气泡内完成 Agent 部署、Magpie 文本模型选择和语音配置。启用语音后可确认转写再派单，也可直接用文字派单。任务附件可从气泡另存，桌宠可以朗读回复。桌宠和设置台共用同一份配置。[Magpie 插件安装](integrations/magpie-pet-agent/README.md) · [共享桌面 Agent](docs/36-shared-desktop-agent.md) · [QQ 首次接入进度](.trellis/tasks/11-18-qq-client-onboarding/prd.md)
 
 项目采用统一插件规范，用户可按需组合角色、语音、模型和其他能力。DSH 可作为集成选项。既有桌面 Demo 和独立服务各有使用说明与验证记录。[插件式桌宠指南](docs/34-plugin-pet-guide.md) · [文字 Agent 服务](docs/35-text-agent-foundation.md) · [服务验收](.trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md)
 
@@ -16,14 +16,14 @@ QQ 官方机器人与 OneBot 双入口的配置、身份名单、可选语音和
 
 | 用途 | 打开方式 | 启动内容与资料 |
 | --- | --- | --- |
-| **正式使用** | 双击便携包内的 [Start Pet.cmd](<dist/portable/windows-first-use-20261127/Start Pet.cmd>) | 使用日常资料，沿用已保存的部署选择。 |
+| **正式使用** | 双击本机便携包目录 `dist/portable/windows-agent-mvp-20261128-13/` 内的 `Start Pet.cmd` | 使用日常资料，沿用已保存的部署选择。 |
 | **首次体验验收** | 双击 [Start Pet First Use.cmd](<qa/Start Pet First Use.cmd>) | 启动脚本指定的便携包，每次创建独立空白资料，从部署选择气泡开始。 |
 | **源码开发** | 在仓库根目录运行 `pnpm dev` | 重新构建并启动桌面应用，沿用仓库内的 `.cache/pet-prototype-profile` 开发资料。 |
 | **打开已有开发构建** | 双击根目录的 [启动桌宠.cmd](启动桌宠.cmd) | 用项目内的 Electron 打开已有构建和设置台，沿用开发资料。 |
 | **Electron 界面预览** | 双击 [Start-Website-Style.cmd](Start-Website-Style.cmd) | 打开当前开发构建的设置界面，使用独立的 `website-source-preview` 预览资料。需要先安装依赖并完成桌面构建。 |
 | **浏览器样板预览** | 双击 [Preview-Minimal-Settings.cmd](Preview-Minimal-Settings.cmd) 或 [Preview-Website-Styles.cmd](Preview-Website-Styles.cmd) | 分别在浏览器打开精简设置和网站风格的静态样板。 |
 
-日常便携包为 `0.1.0-local-agent.20261127.2`（Windows x64）。首用验收入口、实测和后续事项见 [Windows Agent MVP 交接](.trellis/tasks/11-28-windows-pet-agent-mvp/progress.md)。
+日常和首用验收入口均使用 `0.1.0-agent-mvp.20261128.13`（Windows x64）。[Windows Agent MVP 验收与交接](.trellis/tasks/archive/2026-11/11-28-windows-pet-agent-mvp/progress.md)
 
 [Start-Design-Lab.cmd](Start-Design-Lab.cmd) 是历史评审脚本。当前桌面入口未接入五套方案画廊，相关样板见[风格评审记录](.trellis/tasks/archive/2026-10/10-30-start-style-families/evidence/qa/start-style-families-review.md)。
 
