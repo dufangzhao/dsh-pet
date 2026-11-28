@@ -1,6 +1,6 @@
 # Windows Agent service (operator-managed deployment)
 
-This guide covers the Windows x64 command-line launcher. The operator starts and stops this detached process explicitly. The product’s default pet-managed local mode has its own shutdown and acceptance criteria. See [Desktop entry and Agent lifecycle](adr/0017-pet-entry-and-agent-lifecycle.md).
+This guide covers the Windows x64 command-line launcher. The operator starts and stops this detached process explicitly. The product’s default pet-managed local mode has its own shutdown and acceptance criteria. See [Desktop entry and Agent lifecycle](../.trellis/spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md).
 
 ## What blocked Windows before
 

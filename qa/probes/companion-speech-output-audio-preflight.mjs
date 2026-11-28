@@ -20,7 +20,7 @@ try {
 finally {
   if (audio) { try { report.cleanup = await audio.close(); } catch (error) { report.cleanupFailure = error.message; exit = 1; } }
   report.actualExit = exit;
-  const directory = path.join(root, 'qa/fixtures/companion-speech-output/evidence'); await mkdir(directory, { recursive: true });
+  const directory = path.join(root, '.cache/qa/companion-speech-output'); await mkdir(directory, { recursive: true });
   const name = path.join(directory, `${report.id}-null-preflight.json`); await writeFile(name, JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ ...report, report: path.relative(root, name) }, null, 2)); process.exitCode = exit;
 }

@@ -12,7 +12,7 @@ import { visualCase } from '../fixtures/companion-desktop/visuals.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const electron = path.join(root, '.companion-data/tooling/desktop/electron-45/electron');
-const evidence = path.join(root, 'qa/fixtures/companion-desktop/evidence');
+const evidence = path.join(root, '.cache/qa/companion-desktop');
 const files = ['apps/desktop/dist/main/index.mjs', 'apps/desktop/dist/preload/index.cjs',
   'apps/desktop/dist/runtime/worker.cjs'];
 async function tree(directory) {

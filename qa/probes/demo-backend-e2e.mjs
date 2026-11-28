@@ -60,7 +60,7 @@ const report = await new Promise((resolve, reject) => {
   });
 });
 await fs.writeFile(
-  path.join(root, 'qa/demo-backend-results.json'),
+  path.join(root, '.cache/demo-backend-results.json'),
   JSON.stringify(report, null, 2) + String.fromCharCode(10),
 );
 console.log(JSON.stringify(report));

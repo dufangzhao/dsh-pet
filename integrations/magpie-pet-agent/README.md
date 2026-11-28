@@ -14,6 +14,6 @@ Turn off the Pet Agent switch and confirm **Disconnect and restore**. Magpie res
 
 Magpie manages `~/.config/dsh-pet/magpie-agent.json`. Run Magpie and the Pet service with the same user home so both resolve the same file. The v1 handoff contains `version`, the HTTP loopback `/v1` `baseUrl`, the public loopback `clientId` `magpie-dsh-pet`, and `models` with `id` and `label`. Model and group IDs are kept verbatim. A connected catalog can be empty. Provider credentials stay with Magpie.
 
-Plugin version `0.1.0` was tested on Windows with Magpie `0.1.4947`. See the [Windows verification and captured handoff](../../.trellis/tasks/11-27-magpie-pet-agent-plugin/progress.md).
+Plugin version `0.1.0` was tested on Windows with Magpie `0.1.4947`. See the [Windows verification and captured handoff](../../.trellis/tasks/archive/2026-11/11-27-magpie-pet-agent-plugin/progress.md).
 
 Run the plugin checks from the repository root with `node --test integrations/magpie-pet-agent/dsh-pet.agent.test.js`.

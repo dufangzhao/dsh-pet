@@ -158,23 +158,23 @@
       </div>
       <dl class="ledger">
         <div><dt>人设与记忆</dt><dd>服务保存人设和可编辑的事实，已按身份限制可见范围。跨私聊与公共群聊共享哪些记忆，仍需逐场景验收。 <a href="37-persona-and-memory.md">人设与记忆</a></dd></div>
-        <div><dt>共享语音</dt><dd>已有结束录音后转写并发送、桌宠朗读正式回复两条路径。公开样本的真实识别和一次真实短句合成已有记录，Windows 物理麦克风与扬声器联测待做。 <a href="../qa/fixtures/companion-voice-input/acceptance.md">识别记录</a> · <a href="../qa/fixtures/companion-speech-output/acceptance.md">合成记录</a></dd></div>
+        <div><dt>共享语音</dt><dd>已有结束录音后转写并发送、桌宠朗读正式回复两条路径。公开样本的真实识别和一次真实短句合成已有记录，Windows 物理麦克风与扬声器联测待做。 <a href="../.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/acceptance.md">识别记录</a> · <a href="../.trellis/tasks/archive/2026-11/11-11-shared-speech-output/evidence/companion-speech-output/acceptance.md">合成记录</a></dd></div>
         <div><dt>QQ 双协议</dt><dd>官方机器人和 OneBot 已有受控收发、重连和去重记录。Windows 便携版已在气泡保存账号和管理地址，重启桌宠与宿主后读回了相同配置。协议端部署、真实登录及好友收件仍待验收。 <a href="../.trellis/tasks/11-18-qq-client-onboarding/prd.md">首次接入</a> · <a href="../.trellis/tasks/11-13-local-plugin-host-qq-bridge/progress.md">桥接记录</a></dd></div>
-        <div><dt>Trellis 总体进度</dt><dd>统一架构父任务列出的 8 个子任务中，7 个已归档。本地宿主与 QQ 桥仍在进行，原 preview.9 ZIP 的复验等待原件。设置页迁移另列为预览任务，等待视觉确认。Windows 全量测试还留有平台差异。 <a href="../.trellis/tasks/11-06-unified-companion-architecture/task.json">父任务</a> · <a href="41-windows-development-handoff.md">Windows 交接</a></dd></div>
+        <div><dt>Trellis 总体进度</dt><dd>统一架构父任务列出的 8 个子任务中，7 个已归档。本地宿主与 QQ 桥仍在进行，原 preview.9 ZIP 的复验等待原件。设置页迁移另列为预览任务，等待视觉确认。Windows 全量测试还留有平台差异。 <a href="../.trellis/tasks/11-06-unified-companion-architecture/task.json">父任务</a> · <a href="41-windows-development.md">Windows 交接</a></dd></div>
       </dl>
     </section>
     <section id="roadmap" aria-labelledby="roadmap-title">
       <p class="kicker">从当前版本继续</p><h2 id="roadmap-title">先验证真实使用，再扩展能力</h2>
       <ol class="road">
-        <li class="current"><span class="step">桌宠与 Agent</span><div><h3>分别验收本地退出和远端断开</h3><p>从桌宠启用 Agent，退出后确认自管本机实例停止，重开后读回历史。另挂载服务器实例，退出桌宠后由第二个入口继续对话。 <a href="adr/0017-pet-entry-and-agent-lifecycle.md">目标架构与验收</a></p></div></li>
+        <li class="current"><span class="step">桌宠与 Agent</span><div><h3>分别验收本地退出和远端断开</h3><p>从桌宠启用 Agent，退出后确认自管本机实例停止，重开后读回历史。另挂载服务器实例，退出桌宠后由第二个入口继续对话。 <a href="../.trellis/spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md">目标架构与验收</a></p></div></li>
         <li><span class="step">近期 · Windows / QQ</span><div><h3>从插件栏走到一次真实私聊</h3><p>选择连接服务，打开该实例的管理页完成登录，回到桌宠核对账号与桥接。再由一位同意参与的好友发起私聊，对照协议回执和收件窗口里的回复。 <a href="40-qq-platform-entry.md">私聊验收步骤</a></p></div></li>
         <li><span class="step">随后 · 真机语音</span><div><h3>量出说话、应答与打断的时间</h3><p>在指定的麦克风、扬声器和模型路由上先跑一次完整对话。后续实时语音单独立项，记录首个有效输出与打断至静音的 p50 / p95，再定延迟目标。</p></div></li>
         <li><span class="step">后续 · 父任务目标</span><div><h3>验证记忆边界、媒体作业和引擎替换</h3><p>用私聊与群聊用例检查记忆披露。让一个图片或视频作业在聊天期间完成并返回正确对象。最后接入第二个真实 Agent 引擎，复用相同验收场景。</p></div></li>
       </ol>
     </section>
     <section id="sources" aria-labelledby="sources-title"><p class="kicker">仓库内的原始依据</p><h2 id="sources-title">回到决策和实测记录</h2><ul class="refs">
-      <li><a href="adr/0017-pet-entry-and-agent-lifecycle.md">当前方向 · 桌宠主入口与两种 Agent 生命周期</a></li><li><a href="../CONTEXT.md">项目术语 · 应用核心、服务与插件</a></li>
-      <li><a href="adr/0015-independent-continuous-agent-runtime.md">ADR-0015 · Agent、会话与工作归属</a></li><li><a href="adr/0016-cloud-service-and-pluggable-features.md">ADR-0016 · 服务部署与功能插件</a></li>
+      <li><a href="../.trellis/spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md">当前方向 · 桌宠主入口与两种 Agent 生命周期</a></li><li><a href="../CONTEXT.md">项目术语 · 应用核心、服务与插件</a></li>
+      <li><a href="../.trellis/spec/shared/adr/0015-independent-continuous-agent-runtime.md">ADR-0015 · Agent、会话与工作归属</a></li><li><a href="../.trellis/spec/shared/adr/0016-cloud-service-and-pluggable-features.md">ADR-0016 · 服务部署与功能插件</a></li>
       <li><a href="../.trellis/tasks/11-06-unified-companion-architecture/implement.md">Trellis · 分阶段目标与验收条件</a></li><li><a href="../.trellis/tasks/archive/2026-11/11-16-windows-service-deployment/evidence/windows-service-acceptance.md">Windows · 打包、共享对话与文件验收</a></li>
       <li><a href="42-windows-agent-service.md">Windows · 本地服务启停与可用能力</a></li><li><a href="../.trellis/tasks/11-01-minimal-settings-migration/prd.md">设置页 · 独立预览范围</a></li>
     </ul></section>

@@ -7,7 +7,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const base = path.join(root, 'qa/website-style-previews');
-const output = path.join(base, 'screenshots');
+const output = path.join(root, '.cache/qa/website-style-previews/screenshots');
 await fs.mkdir(output, { recursive: true });
 const manifest = JSON.parse(await fs.readFile(path.join(base, 'source-manifest.json'), 'utf8'));
 const hashes = [];

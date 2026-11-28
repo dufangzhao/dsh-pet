@@ -1,17 +1,16 @@
 @echo off
-rem QA-only first-use entry. Double-click to launch the DELIVERED portable build with a brand
-rem new, empty profile every time. It does not touch the official package, the daily profile or
-rem any production source.
+rem QA-only first-use entry. Double-click to launch the Windows MVP candidate
+rem with a fresh, empty profile under TEMP each time.
 rem
-rem Target: dist/portable/windows-magpie-first-use-20261128/Pet.exe
-rem   version 0.1.0-magpie.20261128.1 (win32-x64), the currently delivered build.
+rem Target: dist/portable/windows-agent-mvp-20261128-10/Pet.exe
+rem   version 0.1.0-agent-mvp.20261128.10 (win32-x64).
 rem Complete first-use setup in the pet bubble, starting with both Agent deployment choices.
 rem
 rem ASCII only on purpose: UTF-8 batch prompts get truncated after Electron exits.
 setlocal
 title AI Pet - QA first use (empty profile)
 
-set "PET_EXE=%~dp0..\dist\portable\windows-magpie-first-use-20261128\Pet.exe"
+set "PET_EXE=%~dp0..\dist\portable\windows-agent-mvp-20261128-10\Pet.exe"
 if not exist "%PET_EXE%" goto missing-build
 
 rem Same environment handling as the delivered Start Pet.cmd.
@@ -28,15 +27,15 @@ mkdir "%PET_PROFILE%" 2>nul
 if errorlevel 1 if %PET_ATTEMPT% lss 5 goto new-profile
 if errorlevel 1 goto no-profile
 
-echo QA first use - delivered build 0.1.0-magpie.20261128.1
+echo QA first use - MVP candidate 0.1.0-agent-mvp.20261128.10
 echo Empty profile: %PET_PROFILE%
 echo Expect the pet bubble to ask local or remote first, with no local Agent started yet.
 echo.
-start "" /d "%~dp0..\dist\portable\windows-magpie-first-use-20261128" "%PET_EXE%" --user-data-dir="%PET_PROFILE%"
+start "" /d "%~dp0..\dist\portable\windows-agent-mvp-20261128-10" "%PET_EXE%" --user-data-dir="%PET_PROFILE%"
 exit /b 0
 
 :missing-build
-echo Delivered build not found:
+echo MVP candidate not found:
 echo   %PET_EXE%
 echo Nothing was started. Check the portable folder name, then run this entry again.
 pause

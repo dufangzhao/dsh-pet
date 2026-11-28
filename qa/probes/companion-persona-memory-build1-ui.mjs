@@ -55,7 +55,7 @@ try {
     await expect.poll(() => consolePage.evaluate(() => window.innerWidth)).toBe(actual[0]);
     return actual;
   }
-  const evidence = path.join(root, 'qa/fixtures/companion-persona-memory/evidence');
+  const evidence = path.join(root, '.cache/qa/companion-persona-memory');
   await mkdir(evidence, { recursive: true });
   const runId = randomUUID().slice(0, 8);
   async function screenshot(page, label, options = {}) {

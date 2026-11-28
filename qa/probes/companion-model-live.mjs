@@ -213,7 +213,7 @@ async function run() {
       report.optionalCancellation = { attempted: true, taskId: second.id, status: cancelled.status,
         unrelatedBefore: untouchedBefore.status, unrelatedAfter: untouchedAfter.status };
     } else report.optionalCancellation = { attempted: false, reason: 'insufficient-settled-native-budget-for-optional-task-and-result-rounds',
-      callsUsed: nativeCalls, pendingNative, existingEvidence: 'qa/companion-acceptance.md + companion-service Docker integration gates' };
+      callsUsed: nativeCalls, pendingNative, existingEvidence: '.trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md + companion-service Docker integration gates' };
     const done = await waitFor((state) => {
       const task = state.tasks.find((item) => item.id === primaryId);
       if (task && ['failed', 'cancelled', 'interrupted', 'unknown'].includes(task.status)) throw new Error('primary-task-not-completed');

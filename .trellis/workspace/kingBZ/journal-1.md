@@ -450,7 +450,7 @@ Preview-only iteration: master sound reveals categories; talk reveals voice/pitc
 
 ### Summary
 
-Preview-only continuation: one import-outfit button now imports a single embedded-image preview package, binding base figure/palettes/clothing; selecting a figure switches all package-owned options, no cross-pack leftovers. Snore duration shown only with soundSnore and soundEnabled, preserving the chosen value. Canonical docs/frontend-api-contract.md covers eight-page existing fixed bridge requests/results, local-only UI and unimplemented settings with CAS/ownership/saved-applied/error/cancel semantics. Outfit proposals keep profile one owner and current JSON format explicitly local demo. Nineteen source links valid. Full16scenes, focused outfit import/switch/failure/cancel and persona/snore tests pass; lint clean, backend/app implementation unchanged. Goal remains paused for whole-UI review, no native integration. Local work saved, no push.
+Preview-only continuation: one import-outfit button now imports a single embedded-image preview package, binding base figure/palettes/clothing; selecting a figure switches all package-owned options, no cross-pack leftovers. Snore duration shown only with soundSnore and soundEnabled, preserving the chosen value. Canonical .trellis/tasks/archive/2026-10/10-31-minimal-settings-preview/research/frontend-api-contract.md covers eight-page existing fixed bridge requests/results, local-only UI and unimplemented settings with CAS/ownership/saved-applied/error/cancel semantics. Outfit proposals keep profile one owner and current JSON format explicitly local demo. Nineteen source links valid. Full16scenes, focused outfit import/switch/failure/cancel and persona/snore tests pass; lint clean, backend/app implementation unchanged. Goal remains paused for whole-UI review, no native integration. Local work saved, no push.
 
 ### Main Changes
 
@@ -654,7 +654,7 @@ Completed 11-04-plugin-list-cleanup with deepseek-pool frontend, full quality ga
 
 - Completed task 11-04-plugin-list-cleanup; preserved and finished the previous session's lifecycle projection and owner-specific settings navigation.
 - Frontend implementation used the verified `magpie/group/deepseek-pool` route with `max` effort. Removed verbose copy/config button, unified enable state, added accessible icon uninstall and card navigation; retained protected recovery, pending/error and theme behavior.
-- [Acceptance report and screenshots](../../../qa/plugin-list-cleanup/README.md); [archived task](../../tasks/archive/2026-11/11-04-plugin-list-cleanup/prd.md).
+- [Acceptance report and screenshots](../../tasks/archive/2026-11/11-04-plugin-list-cleanup/evidence/plugin-list-cleanup/README.md); [archived task](../../tasks/archive/2026-11/11-04-plugin-list-cleanup/prd.md).
 - No plugin consolidation, saved-configuration deletion or push.
 
 
@@ -668,7 +668,7 @@ Completed 11-04-plugin-list-cleanup with deepseek-pool frontend, full quality ga
 
 - Final `pnpm check` passed. Renderer console: 372 tests, including 17 plugin-card regressions.
 - Serial isolated Electron acceptance passed for actual enable/disable/uninstall, card/keyboard navigation, light/dark/custom palette persistence, 880x600 layout and reduced motion.
-- Full scope and screenshots: [acceptance report](../../../qa/plugin-list-cleanup/README.md).
+- Full scope and screenshots: [acceptance report](../../tasks/archive/2026-11/11-04-plugin-list-cleanup/evidence/plugin-list-cleanup/README.md).
 
 ### Status
 
@@ -745,7 +745,7 @@ Implemented and verified the standalone text Agent, durable state, scoped model 
 ### Evidence and handoff
 
 - [Service guide](../../../docs/35-text-agent-foundation.md)
-- [Acceptance report](../../../qa/companion-acceptance.md)
+- [Acceptance report](../../tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md)
 - [Archived implementation task](../../tasks/archive/2026-11/11-07-text-agent-foundation/prd.md)
 - [Executable service spec](../../spec/backend/companion-service.md)
 - User approved three local work commits and child archive/journal in one final confirmation. No push, paid model calls, real platform login/posting, cloud purchase or public deployment occurred. All preview jobs were stopped; test containers were cleaned by exact identity.
@@ -765,7 +765,7 @@ The architecture parent remains planning. Voice/duplex, Live2D, full management/
 
 ### Testing
 
-- Final `pnpm check` exited0. Actual HTTP/Core/SQLite/Docker and22 browser checks passed; detailed evidence and limits are maintained in the [acceptance report](../../../qa/companion-acceptance.md).
+- Final `pnpm check` exited0. Actual HTTP/Core/SQLite/Docker and22 browser checks passed; detailed evidence and limits are maintained in the [acceptance report](../../tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md).
 
 ### Status
 
@@ -792,14 +792,14 @@ Completed model configuration and real Magpie-backed preference/chat/file work; 
 
 - Shipped the ordinary replaceable builtin Magpie model-connection plugin, native source-owned transport, exact configuration/key CAS, safe same-Agent replacement and explicit connection checks; GPT implemented backend/integration and DeepSeek implemented the model-settings client. Saving never triggers inference; synthetic and network checks stay distinct.
 - Repaired actual Magpie 0.1.3225 Responses compatibility using the managed Cortico 0.2.7 patch. The default native provider retains framing floor0; only the Magpie provider opts into65536 UTF-16 code units and bypasses the three observed nonstandard metadata sidebands. Standard resources, native errors/partials, output limits, authority and actual drain remain strict. Frozen ignore-scripts installation passed with policy enabled.
-- Local work commits are 6778eec (feature), 0be35b1 (browser/QA), and 6c49a21 (live compatibility repair). No push/amend. [Archived task](../../tasks/archive/2026-11/11-08-companion-model-text-loop/prd.md), [stage QA](../../../qa/companion-model-acceptance.md) and [service guide](../../../docs/35-text-agent-foundation.md) retain requirements and actual evidence. Archive bookkeeping471b205 and link repairae0a2ba followed all product commits.
+- Local work commits are 6778eec (feature), 0be35b1 (browser/QA), and 6c49a21 (live compatibility repair). No push/amend. [Archived task](../../tasks/archive/2026-11/11-08-companion-model-text-loop/prd.md), [stage QA](../../tasks/archive/2026-11/11-08-companion-model-text-loop/evidence/qa/companion-model-acceptance.md) and [service guide](../../../docs/35-text-agent-foundation.md) retain requirements and actual evidence. Archive bookkeeping471b205 and link repairae0a2ba followed all product commits.
 
 #### Verified evidence and limits
 
 - Parent independently collected final patched full `pnpm check`, job `bash-a75026919f104b32`, exit0: workspace types/tests, root QA, lint/format, companion service and desktop builds. Latest focused evidence: runtime26, service32 (transport11/controller19/CLI2), Magpie24, Cortico8, state16, Core4, existing real-Docker service/recovery/lifecycle18 and direct unbound-transport regression1. No tests or builds were rerun for archival.
 - Final frontend155 package tests and25 fixture DOM checks passed. Actual product API plus controlled HTTP/SSE peer browser25 checks passed with10 reviewed screenshots; those protocol/browser results remain distinct from real-provider inference.
 - Short diagnosis used its separately authorized2/2 additional bounded requests; repaired explicit connection check retained256-output-token diagnostic semantics. Useful A2 then had a fresh8-native-generation/180-second allowance; these are separate budgets, not permission for later inference.
-- [Safe real Magpie report](../../../qa/companion-live-magpie-result.json): actual host Magpie0.1.3225 / codex/gpt-6.1-sol, public local-client identity,39.038s. Seven HTTP200/completed generations plus one result-notification generation aborted on intentional cleanup; no ninth request. Real remember/start_work receipts, canonical answer-style preference, actual Docker exit0 and authenticated52/34-byte Markdown/CSV downloads totaling25 passed. Input B was answered while work ran, about5.5s before completion. Optional second live cancellation task was not attempted within budget; existing real Docker cancellation evidence is separate. Local abort does not establish remote billing/compute cancellation.
+- [Safe real Magpie report](../../tasks/archive/2026-11/11-08-companion-model-text-loop/evidence/qa/companion-live-magpie-result.json): actual host Magpie0.1.3225 / codex/gpt-6.1-sol, public local-client identity,39.038s. Seven HTTP200/completed generations plus one result-notification generation aborted on intentional cleanup; no ninth request. Real remember/start_work receipts, canonical answer-style preference, actual Docker exit0 and authenticated52/34-byte Markdown/CSV downloads totaling25 passed. Input B was answered while work ran, about5.5s before completion. Optional second live cancellation task was not attempted within budget; existing real Docker cancellation evidence is separate. Local abort does not establish remote billing/compute cancellation.
 
 #### Preservation and continuation
 
@@ -819,7 +819,7 @@ Completed model configuration and real Magpie-backed preference/chat/file work; 
 ### Testing
 
 - Final patched `pnpm check` exited 0; parent collected job `bash-a75026919f104b32`. Focused package, native/HTTP/source and existing Docker/recovery gates passed; frontend 155, fixture DOM 25 and actual-API browser 25 checks passed.
-- Real Magpie A2 passed in 39.038s within its separate 8-generation/180s budget; the optional second live cancellation task was not run. Exact receipts, downloads, outcomes and cleanup are retained in the [safe report](../../../qa/companion-live-magpie-result.json).
+- Real Magpie A2 passed in 39.038s within its separate 8-generation/180s budget; the optional second live cancellation task was not run. Exact receipts, downloads, outcomes and cleanup are retained in the [safe report](../../tasks/archive/2026-11/11-08-companion-model-text-loop/evidence/qa/companion-live-magpie-result.json).
 - Archival-only checks passed: local Markdown destinations, unchanged non-link text, JSONL 6+6 entries, completed child metadata/parent planning relation and `git diff --check`. No source tests, builds, services or model calls were rerun during bookkeeping.
 
 ### Status
@@ -860,7 +860,7 @@ Completed the selected Linux shared-text stage with one source-owned Main connec
 
 #### Evidence, preservation and continuation
 
-- [Stage acceptance](../../../qa/companion-desktop-acceptance.md), [archived D1–D7 matrix](../../tasks/archive/2026-11/11-08-shared-desktop-agent-entry/research/native-coverage.md), [archived PRD](../../tasks/archive/2026-11/11-08-shared-desktop-agent-entry/prd.md), and [operator guide](../../../docs/36-shared-desktop-agent.md) retain selected Linux scope, exact safe evidence and limitations. Archive metadata records final work8321cfa; parent architecture remains planning with all three child relationships retained.
+- [Stage acceptance](../../tasks/archive/2026-11/11-08-shared-desktop-agent-entry/evidence/qa/companion-desktop-acceptance.md), [archived D1–D7 matrix](../../tasks/archive/2026-11/11-08-shared-desktop-agent-entry/research/native-coverage.md), [archived PRD](../../tasks/archive/2026-11/11-08-shared-desktop-agent-entry/prd.md), and [operator guide](../../../docs/36-shared-desktop-agent.md) retain selected Linux scope, exact safe evidence and limitations. Archive metadata records final work8321cfa; parent architecture remains planning with all three child relationships retained.
 - All17 owned QA jobs/instances were closed and exact owned resources cleaned; unrelated pre-existing Xvfb/container were left untouched. Original4120 remains stopped and original profile/token/data plus retained29c4ade runtime remain intact. This bookkeeping started no service/model/build/test and changed no product files.
 - HOME-risk images, raw diagnostics, private tools, .companion-data and temporary profiles were not read or committed. Next is separately scoped controlled persona/memory research under the approved ordered roadmap. Its parent research remains untracked and excluded; no new child is created by this closure.
 
@@ -875,7 +875,7 @@ Completed the selected Linux shared-text stage with one source-owned Main connec
 ### Testing
 
 - BUILD0 full `pnpm check` passed (desktop 931/service 34/text-client 162); BUILD1 targeted build and actual visual/geometry/keyboard checks passed. Final independent Core 4 plus real Docker/service 18 passed with 0 skips; final lint/format/diff/context 8+8 passed. Parent collected the job results named above.
-- Real production Electron evidence combines separate Linux subsets, with exact build identities and Windows/OS-sandbox limitations in the [stage summary](../../../qa/companion-desktop-acceptance.md). No one-shot full run or new model call is claimed.
+- Real production Electron evidence combines separate Linux subsets, with exact build identities and Windows/OS-sandbox limitations in the [stage summary](../../tasks/archive/2026-11/11-08-shared-desktop-agent-entry/evidence/qa/companion-desktop-acceptance.md). No one-shot full run or new model call is claimed.
 - Archival validation passed: 187 local Markdown destinations, 41 exact safe evidence references, JSONL 8+8, zero stale tracked Markdown backlinks, completed child metadata, preserved parent planning/children and `git diff --check`. No source tests/builds/services were rerun during bookkeeping.
 
 ### Status
@@ -910,7 +910,7 @@ Completed persona CAS and revisioned active-memory management with explicit synt
 - Root checks completed in segments: initial7dd7a603539f45e2 passed types/package tests (desktop933/service49/text204), then stopped on an old QA wrapper dropping profile. After exact argument forwarding,4cb53391190140aa passed rootQA139 with4 explicit-image skips, then lint found3 unused comments. Comment-only cleanup followed by57e8a432a0344f09 passed lint/format/production build. The original pnpm check is not relabeled exit0.
 - Parent collected final service51/51, independent Core4 plus actual Docker/service18 with0skips in41d48e00976b4103, final UI lint/format/text-client+desktop target build ca391612b4af4cca, and final lint/format/diff/context10+10 in34805613283f475d, all passed. Component DOM20, production-CSS geometry5 and actual App/client controlled-HTTP7 remain supporting browser evidence, distinct from service/native E2E.
 - Actual probes cover built-entry migration, seven controlled Core natural cases, real Docker work-result memory refusal, same-worker continuity, restart/Harness persistence, production web/Electron forms and real HTTP committed-response loss/same-ID replay across correction/forget/recreate/restart. Old-target cancellation in forms did not deliver the old response to an open renderer; it is separate from the lost-receipt replay test. All used synthetic data/controlled peers without new live-model calls.
-- [Single QA entry](../../../qa/fixtures/companion-persona-memory/acceptance.md), [archived final progress](../../tasks/archive/2026-11/11-08-controlled-persona-memory/progress.md), [archived PRD](../../tasks/archive/2026-11/11-08-controlled-persona-memory/prd.md) and [operator guide](../../../docs/37-persona-and-memory.md) own exact scenarios, hashes and limits. The final QA whitelist has45 files;14 failed/intermediate diagnostics were excluded and parent moved them into ignored private storage with unchanged SHA. This journal does not duplicate their logs.
+- [Single QA entry](../../tasks/archive/2026-11/11-08-controlled-persona-memory/evidence/companion-persona-memory/acceptance.md), [archived final progress](../../tasks/archive/2026-11/11-08-controlled-persona-memory/progress.md), [archived PRD](../../tasks/archive/2026-11/11-08-controlled-persona-memory/prd.md) and [operator guide](../../../docs/37-persona-and-memory.md) own exact scenarios, hashes and limits. The final QA whitelist has45 files;14 failed/intermediate diagnostics were excluded and parent moved them into ignored private storage with unchanged SHA. This journal does not duplicate their logs.
 
 #### Commits, preservation and continuation
 
@@ -929,7 +929,7 @@ Completed persona CAS and revisioned active-memory management with explicit synt
 ### Testing
 
 - Parent-collected segmented types/package/rootQA/lint/format/build gates passed at their recorded steps; the original `pnpm check` did not exit0. Final service51, independent Core4/Docker18 without skips, final UI target build and final lint/format/diff/context10+10 passed.
-- Actual migration/Core/work/restart/HTTP replay and final web/Linux Electron UI evidence passed with retained build identities and the semantic/platform limits in the [single QA entry](../../../qa/fixtures/companion-persona-memory/acceptance.md). No live-model validation was added.
+- Actual migration/Core/work/restart/HTTP replay and final web/Linux Electron UI evidence passed with retained build identities and the semantic/platform limits in the [single QA entry](../../tasks/archive/2026-11/11-08-controlled-persona-memory/evidence/companion-persona-memory/acceptance.md). No live-model validation was added.
 - Bookkeeping-only validation passed:181 local Markdown targets,45 exact QA references, JSONL10+10, zero stale tracked old-task backlinks, completed metadata and unchanged parentplanning/children. No product tests/builds/services were rerun during archival.
 
 ### Status
@@ -1017,7 +1017,7 @@ Completed M4 shared web/desktop voice input through ordinary Magpie sources, exa
 
 ### Summary
 
-Completed official QQ WebSocket and OneBot reverse-Universal plugins for the same Agent, scoped State v3 and input-owned Core contexts, participant authority, full text/image/voice/file transfers, independent participation judgment, durable single-attempt delivery, Web management and readonly desktop opener. Verified all workspace type/package/QA/lint/format/build stages; service315 and desktop1059, opt-in Docker service18 with no skips, real Web/material DOM, independent review canaries and production Electron149 frozen inputs. Preserved known receipts independently from cleanup, exact legacy fingerprints and source/grant lifetimes; fixed stale secret/CAS/connection and scene-filter bugs. No real QQ/paid-model trial, no original4120 data changes and no push. See [acceptance](../../../qa/companion-qq-acceptance.md) and [archived task](../../tasks/archive/2026-11/11-12-qq-platform-entry/prd.md).
+Completed official QQ WebSocket and OneBot reverse-Universal plugins for the same Agent, scoped State v3 and input-owned Core contexts, participant authority, full text/image/voice/file transfers, independent participation judgment, durable single-attempt delivery, Web management and readonly desktop opener. Verified all workspace type/package/QA/lint/format/build stages; service315 and desktop1059, opt-in Docker service18 with no skips, real Web/material DOM, independent review canaries and production Electron149 frozen inputs. Preserved known receipts independently from cleanup, exact legacy fingerprints and source/grant lifetimes; fixed stale secret/CAS/connection and scene-filter bugs. No real QQ/paid-model trial, no original4120 data changes and no push. See [acceptance](../../tasks/archive/2026-11/11-12-qq-platform-entry/evidence/qa/companion-qq-acceptance.md) and [archived task](../../tasks/archive/2026-11/11-12-qq-platform-entry/prd.md).
 
 ### Main Changes
 
@@ -1061,7 +1061,7 @@ Completed four authorized work commits, source and package audits, and Windows P
 - Reorganized settings into functional modules and ASR/TTS pages; QQ client labels identify SnowLuma / NapCat and the official bot entry without claiming client detection.
 - Fixed the actual Windows PowerShell line95 comment defect; recorded the failing-old/passing-new regression and preserved every native directory check in [Windows evidence](../../tasks/11-13-local-plugin-host-qq-bridge/evidence/windows-startup-fix.md).
 - Built and independently verified preview9; ZIP SHA256 is 2c63caa225de7f043045536d30ddeaa6e8a2b66e3df01b16a65fba3faa9cae50.
-- Prepared [Windows development handoff](../../../docs/41-windows-development-handoff.md). User-authorized commits/push/merge are complete. Keep the task open for actual Windows preview9 startup/reattach/stop confirmation.
+- Prepared [Windows development handoff](../../../docs/41-windows-development.md). User-authorized commits/push/merge are complete. Keep the task open for actual Windows preview9 startup/reattach/stop confirmation.
 
 
 ### Git Commits

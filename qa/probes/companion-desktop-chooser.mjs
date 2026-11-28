@@ -114,7 +114,7 @@ try {
     report.windows.push({ id, title: titleResult, pid: pidResult, properties });
   }
   report.consoleNotices = await page.locator('.pk-toast__text').allTextContents();
-  const evidence = path.join(root, 'qa/fixtures/companion-desktop/evidence');
+  const evidence = path.join(root, '.cache/qa/companion-desktop');
   await mkdir(evidence, { recursive: true });
   const capture = async (label) => {
     const output = path.join(evidence, `${runId}-chooser-${label}.png`);

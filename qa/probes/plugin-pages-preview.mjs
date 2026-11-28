@@ -5,7 +5,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const out = path.join(root, 'qa/minimal-settings-preview/screenshots');
+const out = path.join(root, '.cache/qa/minimal-settings-preview/screenshots');
+await fs.mkdir(out, { recursive: true });
 const report = {
   scope: 'local plugin-owned settings navigation, no runtime integration',
   checks: [],

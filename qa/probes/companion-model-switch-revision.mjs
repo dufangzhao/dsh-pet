@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const shots = path.join(root, 'qa/screenshots/companion-model');
+const shots = path.join(root, '.cache/qa/screenshots/companion-model');
 const connection = JSON.parse(await readFile(process.env.COMPANION_CONNECTION, 'utf8'));
 const { url: serviceUrl, token } = connection;
 const redact = (value) => String(value).split(token).join('[redacted]');

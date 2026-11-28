@@ -22,12 +22,12 @@ There is no installed Cortico source tree at the expected plugin dependency loca
 
 The baseline decisions are compatible with incremental change:
 
-- [ADR-0004:7–18](../../../../docs/adr/0004-capability-centered-host.md#L7-L18) treats the agent as a replaceable capability and explicitly leaves routing, media, cancellation, and permissions to the product.
-- [ADR-0010:7–21](../../../../docs/adr/0010-unified-plugin-model.md#L7-L21) establishes one plugin model, explicit provider selection, and no automatic DSH-plugin compatibility.
-- [ADR-0014:9–15](../../../../docs/adr/0014-cortico-agent-runtime.md#L9-L15) makes Cortico the current single loop/session/event owner, while the host owns config, credentials, permissions, installation, and lifecycle.
-- [ADR-0002:7–19](../../../../docs/adr/0002-standalone-with-optional-dsh.md#L7-L19) records the earlier independent-product decision. R9 explicitly reopens it.
-- [ADR-0012:11–24](../../../../docs/adr/0012-dsh-style-trust-and-permissions.md#L11-L24) treats installed plugins as trusted local programs. Process separation is not a hostile-code sandbox.
-- [ADR-0013:10–19](../../../../docs/adr/0013-voice-chat-first-loop.md#L10-L19) selects voice chat first. Its desired “streaming reply” is not evidence that the current integrated path streams incrementally.
+- [ADR-0004:7–18](../../../spec/shared/adr/0004-capability-centered-host.md#L7-L18) treats the agent as a replaceable capability and explicitly leaves routing, media, cancellation, and permissions to the product.
+- [ADR-0010:7–21](../../../spec/shared/adr/0010-unified-plugin-model.md#L7-L21) establishes one plugin model, explicit provider selection, and no automatic DSH-plugin compatibility.
+- [ADR-0014:9–15](../../../spec/shared/adr/0014-cortico-agent-runtime.md#L9-L15) makes Cortico the current single loop/session/event owner, while the host owns config, credentials, permissions, installation, and lifecycle.
+- [ADR-0002:7–19](../../../spec/shared/adr/0002-standalone-with-optional-dsh.md#L7-L19) records the earlier independent-product decision. R9 explicitly reopens it.
+- [ADR-0012:11–24](../../../spec/shared/adr/0012-dsh-style-trust-and-permissions.md#L11-L24) treats installed plugins as trusted local programs. Process separation is not a hostile-code sandbox.
+- [ADR-0013:10–19](../../../spec/shared/adr/0013-voice-chat-first-loop.md#L10-L19) selects voice chat first. Its desired “streaming reply” is not evidence that the current integrated path streams incrementally.
 
 These decisions may be revised deliberately. Until an actual cutover is implemented, existing state and authority must remain readable and truthful.
 

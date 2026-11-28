@@ -14,6 +14,7 @@ Use this spec for `packages/companion-runtime`, `apps/companion-service`, and th
 - `withSourceAuthority(host, sourcePluginId, permissions, operation, options?)` creates a tracked source-owner task, acquires leases, preserves private return/error objects, and awaits actual settlement.
 - State capability `companion.state@1` / provider `sqlite`: the exact method/input/output catalog is [types.ts](../../../plugins/state-sqlite/src/types.ts). [QQ contracts](qq-platform-entry.md) cover scoped reads, input-owned contexts/work, materials, native sources and State4 execution facts; serialized metadata never substitutes for private host authority.
 - Execution capability `execution.javascript@1` / provider `docker`: `execute(task,input)` and `reconcile(task,{after?,limit?})`.
+- Desktop-owned Windows x64 services select `execution.document@1` / provider `document`. Cortico exposes `start_work({inputId,title,document:{path,content}})` for the owner. The runtime calls `execute(task,{executionId,document})` and `reconcile(task,{after?})`. Existing task receipts, authenticated artifact downloads and desktop save dialogs consume the same public fields.
 - Harness capability `companion.harness@1`: `accept`, `status`, `stopForeground`. The Cortico factory binds product ports; its generic unbound default is deliberately unavailable.
 
 ## 3. Contracts
@@ -42,7 +43,9 @@ Docker 29 may omit `Config.Volumes` when an image declares no volumes. Read it w
 
 The execution provider persists protected `.records/<jobId>.json` outside container mounts: full owner token, execution/job/task IDs, exact container identity and mounts, request hash, outputs/config and terminal receipt. Reconcile pages use lexical job UUID cursors, default4/max8 records and 48KiB payload budget. Inspect every outstanding record before new admission. Cleanup requires exact full IDs, labels and mounts; never delete by name prefix.
 
-A recovered `unknown` task may receive a verified exit code/logs/artifact **without becoming completed**. The state provider must accept same-status enrichment and remain idempotent. Completion requires real exitCode0; repeated reconciliation must not change event cursor or duplicate files/effects.
+A recovered `unknown` task may receive verified exit status, logs or an artifact while retaining its uncertainty. The state provider must accept same-status enrichment and remain idempotent. Completion requires real exitCode0. Repeated reconciliation keeps the cursor stable and produces one file and one receipt per effect.
+
+`createCompanionService({ desktopOwned: true, ... })` uses model mode and reports `not-ready` until a model binding is available. On Windows x64 it accepts document work from an approved owner input. `document.path` is a single Windows basename of up to 80 UTF-16 units with a `.md` or `.txt` extension. `document.content` is nonempty UTF-8 up to 24 KiB. The provider writes to a fresh, service-owned execution directory and atomically renames the staged bytes. The task exposes the resulting artifact ID after the supervised provider returns. On restart, a published regular file can enrich its interrupted outcome with verified artifact metadata. Reconciliation reads existing bytes and preserves the task ID. `GET /api/artifacts/:id` and the desktop save dialog use the existing artifact contract.
 
 QQ remote attempts use the separate [terminal fact-enrichment contract](qq-platform-entry.md#frozen-delivery-quota-and-audio). A later authenticated receipt may refine the same bound attempt; it never authorizes another claim, peer selection or voice execution. Original process identity is captured once with task binding, never first-filled from a later report. Verified OS/resource recovery uses the cleanup-only transaction, which preserves current effect facts instead of writing back a stale read.
 
@@ -65,6 +68,8 @@ An activating Harness can receive a read-only owner bootstrap only through the h
 | Wrong command ID in a receipt | Keep the local intent uncertain; do not confirm another submission |
 | Provider/source deny, revoke, changed fingerprint | Explicit revoke aborts live leases; source fingerprints reject/fence at observed admission/event/return boundaries, without a filesystem watcher |
 | Missing image/backend | `unavailable`; no pull and no host execution fallback |
+| Windows desktop document supplied as code, a direct task, or a third-party chat action | Rejected at runtime admission |
+| Windows document with a reserved or invalid name, empty content, or more than 24 KiB of UTF-8 | `invalid-input`; rejected before staging any bytes |
 | Invalid path/symlink/hardlink or artifact containment failure | Reject; no read/export outside assigned namespace |
 | Unconfirmed cleanup | `unknown` / `pending_restart`; not clean cancellation |
 | Service crash without terminal evidence | Recover uncertainty and verified evidence; never rerun old code |
@@ -78,11 +83,13 @@ Inputs and provider results respect the existing 64KiB JSON boundary. State defa
 - **Base:** unauthenticated client is rejected; authorized text input reaches real Core and an explicitly labeled scripted response is stored.
 - **Good:** A starts real code, B is handled at the next inference step, only the requested task stops, and reconnect retrieves the same artifact.
 - **Good:** SIGKILL leaves a running container; fresh service verifies/stops it and enriches the same unknown task with its partial file, without repeating an append.
+- **Good:** an owner requests a Markdown file. Cortico submits the final text and name, the supervised provider publishes the file, and the desktop artifact action passes its ID to the existing save dialog.
 - **Bad:** a read-only-looking snapshot uses a provider without method permissions, or a duplicate lifecycle receipt is treated as proof that a failed operation finished.
 
 ## 6. Required tests
 
-- [Service recovery probes](../../../qa/probes/companion-service-recovery.test.mjs): commit/running-stop fences; failed persistence; same-ID retry; rejecting disposer; actual running/exited SIGKILL recovery; no cursor churn; real HTTP/Core next-step ordering with live Docker.
+- [Service recovery probes](../../../qa/probes/companion-service-recovery.test.mjs): commit/running-stop fences, failed persistence, same-ID retry, rejecting disposer, actual running/exited SIGKILL recovery, cursor stability and real HTTP/Core next-step ordering with live Docker.
+- [Windows document probe](../../../qa/probes/companion-service-windows-document.test.mjs) starts the desktop Agent role with a fresh profile, checks model setup gating and script rejection, and disconnects its IPC to verify clean shutdown. It also checks reserved filenames, recovery of exact artifact bytes after a failed State4 outcome update, and cursor stability on repeated reconciliation.
 - [Service protocol probes](../../../qa/probes/companion-service.test.mjs): authentication, SSE, restart/facts, alternate Harness, view withdrawal and authenticated artifact download.
 - [Source authority tests](../../../packages/companion-runtime/src/source-authority.test.ts) and [model transport tests](../../../apps/companion-service/src/model-client.test.ts): missing grants, revoke/fingerprint changes, actual socket cancellation/native partials/private options, no credential persistence.
 - [State recovery test](../../../plugins/state-sqlite/src/recovery.test.ts): unknown-to-unknown enrichment and duplicate idempotence. State package tests also cover transaction rollback and real cross-process writer exclusion.
@@ -92,6 +99,8 @@ Inputs and provider results respect the existing 64KiB JSON boundary. State defa
 - Run the complete root quality gate; Linux portability fixes must retain Windows/security assertions, not skip them.
 
 ## 7. Wrong vs correct
+
+Windows document work uses `start_work({ inputId, title, document: { path: '验收.md', content } })`. The acceptance receipt identifies the job. The published artifact comes from the task outcome or the later recovery read of its committed file. Treating acceptance as a completed download or turning `content` into an executable script violates this contract.
 
 ```ts
 // Wrong: externally visible task exists, but no cancellation owner has been retained.

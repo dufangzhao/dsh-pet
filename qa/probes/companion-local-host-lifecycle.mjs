@@ -18,7 +18,7 @@ const { attachLocalManagement } = await import('../../packages/local-host/src/ma
 assert.deepEqual(process.argv.slice(2), ['--run-g0']);
 const root = fileURLToPath(new URL('../..', import.meta.url)), id = randomUUID();
 const electron = path.join(root, '.companion-data/tooling/desktop/electron-45/electron');
-const evidence = path.join(root, 'qa/fixtures/local-host/evidence', id);
+const evidence = path.join(root, '.cache/qa/local-host', id);
 const report = { scope: 'G0-controlled-Electron-GUI-daemon-lifecycle-real-QQ-factories', id, status: 'running', checks: [], cleanup: {}, limits: ['Linux Electron45 with explicit --no-sandbox; no Windows/OS-sandbox proof.', 'Controlled GUI fixture uses production role/client/daemon code; final production GUI and portable package are later gates.', 'Actual OneBot native listener/controlled peer, no real QQ/Agent/paid model; official factory activated but no official network.'] };
 let owned, display, gui, peer, client, daemon, failed = false, hostStopped = false;
 let stage = 'preflight';

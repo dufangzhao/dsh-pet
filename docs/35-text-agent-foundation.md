@@ -111,6 +111,6 @@ PET_CLOUD_EXEC_IMAGE=<已准备镜像> pnpm test:companion
 PET_CLOUD_EXEC_IMAGE=<已准备镜像> PET_CLOUD_EXEC_DOCKER_TEST=1 pnpm --filter @pet/cloud-exec test
 ```
 
-[验收记录](../qa/companion-acceptance.md)区分包级测试、实际 HTTP/SQLite/Docker、浏览器操作与未执行的外部验证。测试使用临时独立数据、控制的模型协议服务和实际容器，不调用付费模型。
+[验收记录](../.trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md)区分包级测试、实际 HTTP/SQLite/Docker、浏览器操作与未执行的外部验证。测试使用临时独立数据、控制的模型协议服务和实际容器，不调用付费模型。
 
 共享功能的当前入口分别见[语音输入](38-shared-voice-input.md)、[语音输出](39-shared-speech-output.md)和[QQ 接入](40-qq-platform-entry.md)。全双工、Live2D、哔哩哔哩、语义记忆和第二个真实 Harness 仍按后续任务推进。既有桌面数据没有自动迁入；本地受控验收不等于真实账号上线或付费云部署。

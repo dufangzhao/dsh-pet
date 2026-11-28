@@ -38,12 +38,12 @@ Exact file list — 19 paths:
 
 ```text
 CONTEXT.md
-docs/05-architecture-overview.md
-docs/adr/0002-standalone-with-optional-dsh.md
-docs/adr/0010-unified-plugin-model.md
-docs/adr/0014-cortico-agent-runtime.md
-docs/adr/0015-independent-continuous-agent-runtime.md
-docs/adr/0016-cloud-service-and-pluggable-features.md
+.trellis/tasks/archive/2026-11/11-28-legacy-project-records/research/docs/05-architecture-overview.md
+.trellis/spec/shared/adr/0002-standalone-with-optional-dsh.md
+.trellis/spec/shared/adr/0010-unified-plugin-model.md
+.trellis/spec/shared/adr/0014-cortico-agent-runtime.md
+.trellis/spec/shared/adr/0015-independent-continuous-agent-runtime.md
+.trellis/spec/shared/adr/0016-cloud-service-and-pluggable-features.md
 .trellis/tasks/11-06-unified-companion-architecture/check.jsonl
 .trellis/tasks/11-06-unified-companion-architecture/design.md
 .trellis/tasks/11-06-unified-companion-architecture/implement.jsonl
@@ -161,8 +161,8 @@ plugins/state-sqlite/tsconfig.json
 plugins/text-client/build.mjs
 plugins/text-client/package.json
 plugins/text-client/plugin.json
-plugins/text-client/research/text-client.md
-plugins/text-client/research/verification.md
+.trellis/tasks/archive/2026-11/11-08-companion-model-text-loop/research/text-client/text-client.md
+.trellis/tasks/archive/2026-11/11-08-companion-model-text-loop/research/text-client/verification.md
 plugins/text-client/src/assets.d.ts
 plugins/text-client/src/client/app.tsx
 plugins/text-client/src/client/chat.tsx
@@ -191,7 +191,7 @@ plugins/text-client/tests/sse.test.mjs
 plugins/text-client/tests/state.test.mjs
 plugins/text-client/tsconfig.json
 pnpm-lock.yaml
-qa/companion-acceptance.md
+.trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md
 qa/fixtures/companion-service/browser-preview.mjs
 qa/fixtures/companion-service/controlled-client.mjs
 qa/fixtures/companion-service/helpers.mjs
@@ -257,8 +257,8 @@ Archive may require maintaining moved task-document links, relative paths within
 .trellis/tasks/11-06-unified-companion-architecture/implement.md
 .trellis/tasks/11-06-unified-companion-architecture/research/index.md
 .trellis/tasks/11-06-unified-companion-architecture/task.json
-docs/adr/0016-cloud-service-and-pluggable-features.md
-qa/companion-acceptance.md
+.trellis/spec/shared/adr/0016-cloud-service-and-pluggable-features.md
+.trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md
 ```
 
 Inspect the actual move/script result before accepting the archive commit. Include required link repairs in that archive commit where the workflow permits, or a clearly named following `chore(task): fix archived text foundation links` commit; never amend a prior commit or leave broken links silently. Existing journals must remain reserved for the session commit. Historical commands and the old-path staging manifests in this plan document the pre-archive state; distinguish those from live links when maintaining the archived copy.

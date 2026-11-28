@@ -1,6 +1,6 @@
 # M5 controlled speech-output fixtures
 
-These helpers provide independent synthetic loopback HTTP/SSE fixtures. Importing them starts no listener or product/device/model action. They declare the reviewed MiMo wire expectation; Companion and desktop contracts remain in product source. Current integration results are maintained once in [acceptance](acceptance.md).
+These helpers provide independent synthetic loopback HTTP/SSE fixtures. Importing them starts no listener or product/device/model action. They declare the reviewed MiMo wire expectation; Companion and desktop contracts remain in product source. Current integration results are maintained once in [acceptance](../../../.trellis/tasks/archive/2026-11/11-11-shared-speech-output/evidence/companion-speech-output/acceptance.md).
 
 ## Concrete fixture API
 
@@ -116,6 +116,6 @@ These fixtures are not production/source/media/playback acceptance. Read the act
 
 ## Subsequent native/tool preparation
 
-The [native preparation record](./native-preparation.md) documents the later explicitly authorized private null-only Pulse setup/preflight, guarded unexecuted production runner, exact environment facts and outstanding observation limits. The fixture additionally accepts optional `responseModes: ['length', 'stop']` for an explicit per-request response sequence; exhaustion fails rather than falling back. The expanded independent fixture suite passes **26/26, actual exit 0**; current fingerprints and the no-playback service-preflight evidence are in that record. Earlier 25-test results/hashes above remain their original preparation baseline.
+The [native preparation record](../../../.trellis/tasks/archive/2026-11/11-11-shared-speech-output/evidence/companion-speech-output/native-preparation.md) documents the later explicitly authorized private null-only Pulse setup/preflight, guarded unexecuted production runner, exact environment facts and outstanding observation limits. The fixture additionally accepts optional `responseModes: ['length', 'stop']` for an explicit per-request response sequence; exhaustion fails rather than falling back. The expanded independent fixture suite passes **26/26, actual exit 0**; current fingerprints and the no-playback service-preflight evidence are in that record. Earlier 25-test results/hashes above remain their original preparation baseline.
 
 No production/native/browser/physical-speaker test or external audio POST is authorized by this preparation. Existing private tooling remains untouched. A later bounded real TTS check requires separate explicit model/target/auth/text/call-budget authorization; M4 real ASR authorization does not cover it. Raw PCM bytes and fixture status do not establish real recognition/synthesis quality, physical hearing, remote billing cancellation, full duplex or a latency distribution.

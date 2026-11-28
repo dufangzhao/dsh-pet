@@ -23,7 +23,7 @@ const chrome = process.env.PET_SPEECH_BROWSER_EXE ?? path.join(root, '.companion
 assert.ok(path.resolve(chrome).startsWith(path.join(root, '.companion-data/tooling/browser') + path.sep));
 const wav = path.join(root, 'qa/fixtures/companion-voice-input/synthetic-tone-16k.wav');
 const id = randomUUID().slice(0, 8), token = randomUUID() + randomUUID();
-const evidence = path.join(root, 'qa/fixtures/companion-speech-output/evidence');
+const evidence = path.join(root, '.cache/qa/companion-speech-output');
 const report = { id, status: 'running', scope: 'production-standalone-Web-ready-TTS-zero-initiation-text-ASR-review-send',
   checks: [], screenshots: [], observations: {}, cleanup: {},
   limits: ['Synthetic fake input device and owned controlled ASR/TTS peers; no external model or physical speaker.',

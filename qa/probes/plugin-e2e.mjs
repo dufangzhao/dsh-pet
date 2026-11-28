@@ -10,7 +10,7 @@ import { checkContrast } from './contrast.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const out = path.join(root, '.cache/m2-plugin-' + stamp),
-  shots = path.join(root, 'qa/screenshots/m2-plugin');
+  shots = path.join(root, '.cache/qa/screenshots/m2-plugin');
 const bridgeOnly = process.argv.includes('--bridge-only'),
   sandboxOverride = process.argv.includes('--no-sandbox');
 const require = createRequire(import.meta.url);
@@ -474,7 +474,7 @@ try {
   await fs.writeFile(
     path.join(
       root,
-      bridgeOnly ? 'qa/M2-plugin-bridge-results.json' : 'qa/M2-plugin-management-results.json',
+      bridgeOnly ? '.cache/M2-plugin-bridge-results.json' : '.cache/M2-plugin-management-results.json',
     ),
     JSON.stringify(report, null, 2) + String.fromCharCode(10),
   );

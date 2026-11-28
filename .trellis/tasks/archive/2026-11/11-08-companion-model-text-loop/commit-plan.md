@@ -16,7 +16,7 @@
 
 1. 已满足：parent已采集最终 `pnpm check` job `bash-9821f701ec754ac8`，完整exit0。前端155 package tests、25 fixture DOM及最终真实服务浏览器25项已分别记录，不倒填早期数字。
 2. 最终真实应用浏览器证据源：`.trellis/tasks/11-08-companion-model-text-loop/research/real-api-acceptance.md`（A–L合计25项、10张图、构建指纹、产物sha256）；`qa/screenshots/companion-model/report.json` 本身只含A–K的21项和9图，L的4项及第10图由上述记录与 `qa/probes/companion-model-switch-revision.mjs` 补充，不能宣称该JSON单独覆盖25项。
-3. 后端来源审阅见 `research/backend-review.md`；其“未独立跑测试/直接transport证据缺口”是历史审阅边界。后续 `qa/probes/companion-model-transport.test.mjs` 的1项通过记录在 `qa/companion-model-acceptance.md` 与任务 progress 中，不改写历史报告为独立运行证据。
+3. 后端来源审阅见 `research/backend-review.md`；其“未独立跑测试/直接transport证据缺口”是历史审阅边界。后续 `qa/probes/companion-model-transport.test.mjs` 的1项通过记录在 `.trellis/tasks/archive/2026-11/11-08-companion-model-text-loop/evidence/qa/companion-model-acceptance.md` 与任务 progress 中，不改写历史报告为独立运行证据。
 4. 已满足：parent已同步PRD/实施步骤/QA状态，在progress顶部增加权威handoff；所有预览实例已停止并收集。历史检查点保留，A2保持pending-live，其余工程AC按证据勾选。真实API结果统一引用research/real-api-acceptance.md，不用早期包内记录替代。
 5. 已满足：parent删除state.ts的过时直接采纳注释，未改运行逻辑；正确插件工作目录重建后，JS/CSS摘要与已验收产物完全相同（job bash-dfad7ba45a9a4652 exit0）。不为注释清理重复大门禁。
 6. 已有受控HTTP/SSE peer、真实服务/SQLite/Core/Docker/浏览器与下载字节证据不等于真实模型智能。真实Magpie/上游URL、模型、独立鉴权及明确的有界调用授权尚缺，A2真实provider实用任务验收保持 **pending-live**。真实公网/反代部署、浏览器重启后旧表单、长负载SSE、真实付费计费/远端取消亦未由本轮浏览器证明；已有unit/HTTP重启测试与这些实测范围分开记录。
@@ -89,7 +89,7 @@ M plugins/state-sqlite/src/validation.ts
 前端实现、fixture与包内回归（16）：
 
 ```text
-M plugins/text-client/research/text-client.md
+M .trellis/tasks/archive/2026-11/11-08-companion-model-text-loop/research/text-client/text-client.md
 M plugins/text-client/src/client/app.tsx
 M plugins/text-client/src/client/chat.tsx
 M plugins/text-client/src/client/client.ts
@@ -149,10 +149,10 @@ A .trellis/tasks/11-08-companion-model-text-loop/task.json
 
 ```text
 A .trellis/tasks/11-08-companion-model-text-loop/research/real-api-acceptance.md
-M plugins/text-client/research/verification.md
+M .trellis/tasks/archive/2026-11/11-08-companion-model-text-loop/research/text-client/verification.md
 A plugins/text-client/tests/browser/model-dialog.browser.mjs
-M qa/companion-acceptance.md
-A qa/companion-model-acceptance.md
+M .trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md
+A .trellis/tasks/archive/2026-11/11-08-companion-model-text-loop/evidence/qa/companion-model-acceptance.md
 A qa/fixtures/companion-service/model-preview.mjs
 A qa/probes/companion-model-browser-acceptance.mjs
 A qa/probes/companion-model-switch-revision.mjs

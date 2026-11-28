@@ -22,7 +22,7 @@ const require = createRequire(new URL('../../apps/desktop/package.json', import.
 const WebSocket = createRequire(new URL('../../packages/local-host/package.json', import.meta.url))('ws');
 const id = randomUUID();
 const profileFlag = `--demo-acceptance=windows-${id}`;
-const evidence = path.join(root, 'qa/fixtures/local-host/evidence', `windows-${id}`);
+const evidence = path.join(root, '.cache/qa/local-host', `windows-${id}`);
 await mkdir(evidence, { recursive: true });
 const key = `controlled-windows-${id}`;
 const report = {

@@ -13,7 +13,7 @@ await fs.mkdir(path.join(root, '.cache'), { recursive: true });
 const directory = await fs.mkdtemp(path.join(root, '.cache/start-model-'));
 const entry = path.join(directory, 'main.cjs');
 const stderrPath = path.join(directory, 'stderr.log');
-const resultPath = path.join(root, 'qa/start-model-results.json');
+const resultPath = path.join(root, '.cache/start-model-results.json');
 const redact = text => text.replace(/QA_START_(?:KEY|STALE)_[A-Za-z0-9_-]+/g, '[redacted QA credential]');
 let result = { status: 'failed', directory: path.relative(root, directory) };
 try {

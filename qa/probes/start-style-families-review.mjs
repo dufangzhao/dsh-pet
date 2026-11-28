@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 const root=process.cwd(),require=createRequire(import.meta.url);
 const profileId='styles-review-'+Date.now();
-const output=path.join(root,'qa/screenshots/style-families',profileId);
+const output=path.join(root,'.cache/qa/screenshots/style-families',profileId);
 const env={};for(const key of ['SystemRoot','WINDIR','TEMP','TMP','PATH','USERPROFILE','APPDATA','LOCALAPPDATA'])if(process.env[key])env[key]=process.env[key];
 const report={status:'running',profileId,mode:'real-window-style-review',available:[],pending:[],screenshots:[],errors:[],shutdown:null};
 let app,page;

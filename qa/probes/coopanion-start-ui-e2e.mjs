@@ -16,7 +16,7 @@ const originalControls = process.argv.includes('--original-controls') || collaps
 const designLab = process.argv.includes('--design-lab') || originalControls;
 const profileId = (collapsedCheck ? 'collapsed-' : designLab ? 'start-lab-' : 'coop-start-') + Date.now() + '-' + randomUUID().slice(0, 8);
 const profilePath = path.join(root, '.cache', 'pet-demo-acceptance-' + profileId);
-const output = path.join(root, originalControls ? 'qa/screenshots/original-controls' : designLab ? 'qa/screenshots/start-design-lab' : 'qa/screenshots/coopanion-start', profileId);
+const output = path.join(root, originalControls ? '.cache/qa/screenshots/original-controls' : designLab ? '.cache/qa/screenshots/start-design-lab' : '.cache/qa/screenshots/coopanion-start', profileId);
 const TOTAL_MS = collapsedCheck ? 90000 : 240000;
 const fixtureKey = 'QA_UI_MODEL_KEY_' + randomUUID();
 const fixturePrompt = 'UI acceptance offline message ' + randomUUID();
@@ -751,7 +751,7 @@ async function runCollapsedCheck() {
   await fs.mkdir(output,{recursive:true});
   await step('collapsed-footer-visibility-and-keyboard',async()=>{
     report.mode='collapsed-css-delta'; report.source=await inspectSource();
-    const basePath='qa/screenshots/original-controls/start-lab-1793296307496-9b1e65c4/acceptance-report.json';
+    const basePath = 'qa/fixtures/start-design-baselines/original-controls-report.json';
     const base=JSON.parse(await fs.readFile(path.join(root,basePath),'utf8'));
     assert.equal(base.status,'passed');
     const changed=Object.keys(report.source.fingerprints).filter(key=>base.source.fingerprints[key]?.sha256!==report.source.fingerprints[key].sha256);

@@ -22,12 +22,11 @@ const research = '.trellis/tasks/archive/2026-10/10-30-site-sourced-controls/res
 const boardMilestone = process.argv.includes('--board-milestone');
 const fullNormal = process.argv.includes('--frozen') && !boardMilestone;
 const visualFollowup = process.argv.includes('--visual-frozen');
-const functionalBaselinePath =
-  'qa/screenshots/site-sourced-controls/site-1793368428622-2b2027bd/native-report.json';
+const functionalBaselinePath = 'qa/fixtures/start-design-baselines/site-sourced-controls-report.json';
 let sourceSchemeId = '';
 const profileId = 'site-' + Date.now() + '-' + randomUUID().slice(0, 8);
 const profilePath = path.join(root, '.cache', 'pet-demo-acceptance-' + profileId);
-const output = path.join(root, 'qa/screenshots/site-sourced-controls', profileId);
+const output = path.join(root, '.cache/qa/screenshots/site-sourced-controls', profileId);
 const reportPath = path.join(output, 'native-report.json');
 const fixtureKey = 'QA_SITE_KEY_' + randomUUID();
 const fixturePrompt = 'QA_SITE_PRIVATE_' + randomUUID();

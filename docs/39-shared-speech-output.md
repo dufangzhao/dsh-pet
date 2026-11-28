@@ -1,6 +1,6 @@
 # 共享语音输出（TTS）
 
-TTS 是可选的桌面内置插件。启用后，它通过配置的 Magpie 模型网关，将同一个 Agent 新提交的正式助手回复交给桌宠播放。设置台负责配置和控制，网页自身不播放。本阶段已完成受控生产验收及一次明确授权的真实 TTS 验证，具体范围统一见 [M5 验收记录](../qa/fixtures/companion-speech-output/acceptance.md)。
+TTS 是可选的桌面内置插件。启用后，它通过配置的 Magpie 模型网关，将同一个 Agent 新提交的正式助手回复交给桌宠播放。设置台负责配置和控制，网页自身不播放。本阶段已完成受控生产验收及一次明确授权的真实 TTS 验证，具体范围统一见 [M5 验收记录](../.trellis/tasks/archive/2026-11/11-11-shared-speech-output/evidence/companion-speech-output/acceptance.md)。
 
 ## 配置与启用
 

@@ -16,7 +16,7 @@
 
 ## 最终QA证据及范围
 
-唯一最终map是 `research/native-coverage.md`，用户入口为 `qa/companion-desktop-acceptance.md`。已逐项核对其exact safe清单41项（38个QA文件+3份task research）存在且全部纳入第二批；不copy整个截图目录。38个QA文件组成：1个验收入口、15个probes/fixtures、12张safe图、10份JSON。其中1图+1JSON是BUILD0历史sidebar缺陷，其余通过报告保留各自subset/build身份，不宣称一次 `--full`执行。
+唯一最终map是 `research/native-coverage.md`，用户入口为 `.trellis/tasks/archive/2026-11/11-08-shared-desktop-agent-entry/evidence/qa/companion-desktop-acceptance.md`。已逐项核对其exact safe清单41项（38个QA文件+3份task research）存在且全部纳入第二批；不copy整个截图目录。38个QA文件组成：1个验收入口、15个probes/fixtures、12张safe图、10份JSON。其中1图+1JSON是BUILD0历史sidebar缺陷，其余通过报告保留各自subset/build身份，不宣称一次 `--full`执行。
 
 - BUILD1 visual `038fb5fe` / job `bash-d16c673107ea4eb1` exit0：880×600 rail67/67无横溢出、36×36刷新按钮、center hit、aria/title和2次键盘/点击事件；1200×800 rail225/225、完整横向label/隐藏icon。模型footer/无密钥输入/Escape还焦、pet computed CSS和bitmap alpha再次通过。旧0c3ca455 exit0仅记录测量、status=layout-defect-observed，不能作pass；修正前后各自图/JSON均保留。
 - 新wire `wire-e689cb86` / job `bash-f717acc5236d44df` exit0：观察真实浏览器自己请求的snapshot并比对agent/message/input IDs及两desktop projections，没有伪造页面/响应。它补齐D1浏览器wire证据，不宣称浏览器task/artifact IDs另行采样。
@@ -146,7 +146,7 @@ A .trellis/tasks/11-08-shared-desktop-agent-entry/research/native-acceptance-pla
 A .trellis/tasks/11-08-shared-desktop-agent-entry/research/native-coverage.md
 A .trellis/tasks/11-08-shared-desktop-agent-entry/task.json
 A docs/36-shared-desktop-agent.md
-A qa/companion-desktop-acceptance.md
+A .trellis/tasks/archive/2026-11/11-08-shared-desktop-agent-entry/evidence/qa/companion-desktop-acceptance.md
 A qa/fixtures/companion-desktop/connection-dom.mjs
 A qa/fixtures/companion-desktop/display.mjs
 A qa/fixtures/companion-desktop/evidence/038fb5fe-minimum-sidebar.png

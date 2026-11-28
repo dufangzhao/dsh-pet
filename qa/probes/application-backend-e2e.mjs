@@ -25,6 +25,6 @@ const result = await new Promise((resolve, reject) => {
   child.once('exit', code => { clearTimeout(timer); resolve({ status: 'failed', ...report, exitCode: code, shutdown: { exitConfirmed: true, forced } }); });
 });
 result.stderr = (await fs.readFile(stderrPath, 'utf8')).slice(-6000);
-await fs.writeFile(path.join(root, 'qa/application-backend-results.json'), JSON.stringify(result, null, 2) + String.fromCharCode(10));
+await fs.writeFile(path.join(root, '.cache/application-backend-results.json'), JSON.stringify(result, null, 2) + String.fromCharCode(10));
 console.log(JSON.stringify(result));
 if (result.status !== 'passed' || result.exitCode !== 0) process.exitCode = 1;

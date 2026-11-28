@@ -40,7 +40,7 @@ const WebSocket = createRequire(new URL('../../packages/local-host/package.json'
 assert.deepEqual(process.argv.slice(2), ['--run-g0']);
 const repository = fileURLToPath(new URL('../..', import.meta.url)),
   id = randomUUID();
-const evidence = path.join(repository, 'qa/fixtures/local-host/evidence', `package-${id}`);
+const evidence = path.join(repository, '.cache/qa/local-host', `package-${id}`);
 const report = {
   id,
   scope: 'G0-offline-external-layout-runtime-factory-identity-singletons',
@@ -119,6 +119,19 @@ try {
   );
   report.temporaryInstall = install;
   assert.equal(install.code, 0, 'Temporary complete workspace install must actually succeed');
+  stage = 'source-desktop-resolution';
+  report.sourceDesktopResolution = await run(
+    process.execPath,
+    [
+      '--experimental-import-meta-resolve',
+      'qa/fixtures/local-host/production-resolution.mjs',
+      '--source',
+      workspace,
+    ],
+    workspace,
+    packageEnvironment,
+  );
+  assert.equal(report.sourceDesktopResolution.code, 0, report.sourceDesktopResolution.output);
   stage = 'offline-deploy';
   const deploy = await run(
     'pnpm',

@@ -25,7 +25,7 @@
 
 | 处理 | 范围 |
 | --- | --- |
-| 回收旧测试构建 | 删除上一节八套构建、旧首用候选 `windows-first-run-20261127` 和 Preview22 的 ACL 对照副本。清理前确认 ACL 对照副本与存续正式包的 3,759 个文件 SHA-256 一致。[ACL 复现记录](../../../11-22-windows-portable-startup-preview22/evidence/windows-preview22-root-cause.md) |
+| 回收旧测试构建 | 删除上一节八套构建、旧首用候选 `windows-first-run-20261127` 和 Preview22 的 ACL 对照副本。清理前确认 ACL 对照副本与存续正式包的 3,759 个文件 SHA-256 一致。[ACL 复现记录](../11-22-windows-portable-startup-preview22/evidence/windows-preview22-root-cause.md) |
 | 回收重复运行时 | 清理暂存的 Electron 44.11.5、45.4.1，以及 QQ 验收下载的 Node 26.13.0 ZIP 与解压副本。清理前后复核已安装的 Node SHA-256 均为 `14319838b3f355e0398c13569a90270bce4fc68f25189f58c59b03dadae0e6d5`。 |
 | 回收隔离测试文件 | 清理八组已留证的首用 QA 资料、十三个 `owned-agent-role-*` 模拟目录、对应废弃启动器和日志。复跑脚本、截图与任务记录仍可访问。 |
 | 回收 Git 工作树 | 确认旧 QQ 打包工作树没有更改、未跟踪或忽略文件，`05099be5126e3d98da82eef0f566d237bd8d209d` 已在 `main` 历史中。用 `git worktree remove` 回收。其余五个辅助工作树的 Git 状态逐一对比一致。 |

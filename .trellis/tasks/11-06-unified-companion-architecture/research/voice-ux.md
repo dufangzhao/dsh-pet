@@ -2,7 +2,7 @@
 
 Read-only research, 2026-11-09. No product edits, builds, installs, service starts, model calls, microphone access or device probing were performed. This report locates **what already exists** and what a first verifiable slice needs. It invents no DTO, provider API or backend contract; GPT owns that research separately.
 
-Parent intent is [R3 full-duplex with presence](../prd.md#L13), bounded by [R19 text-first](../prd.md#L29) and [R20 ordering](../prd.md#L31). [R13](../../../../docs/adr/0016-cloud-service-and-pluggable-features.md#L19) requires voice to stay an independently removable plugin.
+Parent intent is [R3 full-duplex with presence](../prd.md#L13), bounded by [R19 text-first](../prd.md#L29) and [R20 ordering](../prd.md#L31). [R13](../../../spec/shared/adr/0016-cloud-service-and-pluggable-features.md#L19) requires voice to stay an independently removable plugin.
 
 ## What actually exists
 

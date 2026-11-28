@@ -11,7 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const desktopRequire = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { build } = await import(pathToFileURL(desktopRequire.resolve('vite')).href);
 const out = path.join(root, '.cache/m2-ui-kit');
-const shots = path.join(root, 'qa/screenshots/m2');
+const shots = path.join(root, '.cache/qa/screenshots/m2');
 await fs.mkdir(out, { recursive: true });
 await fs.mkdir(shots, { recursive: true });
 await fs.mkdir(path.join(out, 'profile'), { recursive: true });
@@ -121,6 +121,6 @@ try {
 finally { if (app) await app.close(); if (browser) await browser.close(); }
 report.artifacts = {};
 for (const file of ['packages/ui-kit/src/index.ts','packages/ui-kit/src/dialog.tsx','packages/ui-kit/src/theme.css','pnpm-lock.yaml']) report.artifacts[file] = createHash('sha256').update(await fs.readFile(path.join(root, file))).digest('hex');
-await fs.writeFile(path.join(root, chromiumOnly ? 'qa/M2-ui-kit-chromium-results.json' : 'qa/M2-ui-kit-results.json'), JSON.stringify(report, null, 2) + String.fromCharCode(10));
+await fs.writeFile(path.join(root, chromiumOnly ? '.cache/M2-ui-kit-chromium-results.json' : '.cache/M2-ui-kit-results.json'), JSON.stringify(report, null, 2) + String.fromCharCode(10));
 console.log(JSON.stringify(report));
 if (report.status !== 'passed') process.exitCode = 1;

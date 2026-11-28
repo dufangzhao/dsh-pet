@@ -24,7 +24,7 @@
 
 ## 开始页
 
-普通开始页「日常三节」继续使用已接受的 PB 原创控件。独立评审入口新增 Precision、Hearth、Folio、Prism 四套风格，并明确保留 Workbench 作第五个候选；各有整窗、导航、实际控件与状态样板，未替用户选择生产方案。方案取舍与当前验收状态统一见[五种风格评审](../qa/start-style-families-review.md)。
+普通开始页「日常三节」继续使用已接受的 PB 原创控件。独立评审入口新增 Precision、Hearth、Folio、Prism 四套风格，并明确保留 Workbench 作第五个候选；各有整窗、导航、实际控件与状态样板，未替用户选择生产方案。方案取舍与当前验收状态统一见[五种风格评审](../.trellis/tasks/archive/2026-10/10-30-start-style-families/evidence/qa/start-style-families-review.md)。
 
 连接模型提供15个服务分组，可按厂商名、标识或模型名搜索，也可在井格目录与一行一家之间切换。通义千问、Kimi、智谱和MiniMax的国内/国际平台各自保存 Key。选中厂商只改变草稿；“测试连接”检查当前实际在用的连接。“保存并开始”保存后测试，通过才启用；回执分别显示是否保存、这次探测和当前在用者。保存成功但网络授权被拒时，配置和 Key 仍保留，界面不会报告连接成功。测试期间配置发生变化会提示重新确认。ChatGPT使用系统浏览器登录，授权及刷新令牌仍由同一个加密凭据代理管理；登录失效后提示重新登录。
 
@@ -36,13 +36,13 @@
 
 ## 当前风格基础与来源
 
-当前开始页与公共外壳已采用 Uiverse 作者 andrew-demchenk0 的现成控件，配合 Morphicons 支持的 Tabler 图标。具体原件、保留特征、适配范围和最新验收状态统一见[网站控件基础评审](../qa/site-sourced-controls-review.md)。[Start-Website-Style.cmd](../Start-Website-Style.cmd)采用独立预览资料并打开正常界面，不进入此前的五套原创风格画廊。
+当前开始页与公共外壳已采用 Uiverse 作者 andrew-demchenk0 的现成控件，配合 Morphicons 支持的 Tabler 图标。具体原件、保留特征、适配范围和最新验收状态统一见[网站控件基础评审](../.trellis/tasks/archive/2026-10/10-30-site-sourced-controls/evidence/qa/site-sourced-controls-review.md)。[Start-Website-Style.cmd](../Start-Website-Style.cmd)采用独立预览资料并打开正常界面，不进入此前的五套原创风格画廊。
 
 ## 历史风格探索
 
 双击[Start-Design-Lab.cmd](../Start-Design-Lab.cmd)打开独立 Electron 评审入口。「风格方案」切换 Precision、Hearth、Folio、Prism、Workbench；「Start 视图 / 控件与状态」分别查看业务整窗与可操作样板。样板仅演示本地状态，不代表配置已保存或服务已连接。评审使用独立资料目录，默认 Precision 只是查看起点；「排法对照」保留旧五种摆放，普通启动仍用原资料和日常三节。
 
-五种风格复用同一份业务状态与既有 Core、capture、历史、配置和凭据所有者；模型/Key 内存草稿在家族之上。四套新风格的默认色是各自的评审呈现种子，仅切换方案不会自动保存偏好。明确调色仍走同一主题事务，离开家族撤销未保存试色。菜单、预览夜灯和未发送的预览输入是家族本地状态。五套界面的22组原生复验已通过，完整证据见[五种风格评审](../qa/start-style-families-review.md)。
+五种风格复用同一份业务状态与既有 Core、capture、历史、配置和凭据所有者；模型/Key 内存草稿在家族之上。四套新风格的默认色是各自的评审呈现种子，仅切换方案不会自动保存偏好。明确调色仍走同一主题事务，离开家族撤销未保存试色。菜单、预览夜灯和未发送的预览输入是家族本地状态。五套界面的22组原生复验已通过，完整证据见[五种风格评审](../.trellis/tasks/archive/2026-10/10-30-start-style-families/evidence/qa/start-style-families-review.md)。
 
 后续栏目或桌宠气泡可调用[replicate-then-redesign](../.agents/skills/replicate-then-redesign/SKILL.md)：先区分风格、排法和已选方向的细化。多风格探索要求各自控件语言、完整 frame 与状态板，复用行为与所有者；选定方向后再统一产品 kit。仅更换布局或颜色不能算多种风格。
 
@@ -58,7 +58,7 @@
 | 设置外壳与开始页展示                           | Uiverse现成控件代码＋有限语义/尺寸/主题适配；布局、状态反馈与既有角色是本地补充，来源以当前评审为准 |
 | 界面主题                                       | 浏览器端同一UI记录与试色事务，不是另一项远程后台服务                                                |
 
-这不等于完整复制Coopanion后端。当前“管理模型扩展”进入既有插件管理；参考的任意端点高级编辑器没有在本步搬入。真实账号登录和付费服务在线可用性尚未实测；已通过的证据范围统一见[QA状态](../qa/plugin-application-status.md)。
+这不等于完整复制Coopanion后端。当前“管理模型扩展”进入既有插件管理；参考的任意端点高级编辑器没有在本步搬入。真实账号登录和付费服务在线可用性尚未实测；已通过的证据范围统一见[QA状态](../.trellis/tasks/archive/2026-11/11-02-plugin-pet-mvp/evidence/qa/plugin-application-status.md)。
 
 ## 普通插件与模型接口
 
@@ -76,7 +76,7 @@ Cortico World 的 configure_pet 工具通过 app.profile@1 修改允许的偏好
 
 页面使用既有 panel 贡献，其 entry 是公开 Cortico WebUiPageManifest JSON，包含 id/kind/label/availability/panels/configGroups 等数据。复杂自有浏览器扩展仍需单独的受控集成，不能从 manifest 任意注入脚本。外部页面的普通配置使用本插件 schema；按钮来自同 owner 已声明 command，经受监督任务执行。外部贡献不能冒用应用内置视图。声明的页面文件与 runtime/ui/worker 入口一起参与来源指纹，编辑后旧指纹失效。
 
-插件作者的基础契约见[统一插件模型](adr/0010-unified-plugin-model.md)、[受控UI贡献](adr/0001-controlled-ui-contributions.md)和[SDK](../packages/plugin-sdk/src/index.ts)。本轮 Cortico 接入的正式决策见[ADR0014](adr/0014-cortico-agent-runtime.md)。
+插件作者的基础契约见[统一插件模型](../.trellis/spec/shared/adr/0010-unified-plugin-model.md)、[受控UI贡献](../.trellis/spec/shared/adr/0001-controlled-ui-contributions.md)和[SDK](../packages/plugin-sdk/src/index.ts)。本轮 Cortico 接入的正式决策见[ADR0014](../.trellis/spec/shared/adr/0014-cortico-agent-runtime.md)。
 
 ## 验证与限制
 
@@ -90,6 +90,6 @@ Cortico World 的 configure_pet 工具通过 app.profile@1 修改允许的偏好
 - node qa/probes/start-model-e2e.mjs：真实宿主中的模型连接、权限、版本冲突与恢复。
 - node qa/probes/application-ui-acceptance.mjs：此前基础版本的完整气泡流程与公开 WAV 录音探针，当前界面以开始页探针为准。
 
-已接受的原创 Start 基础原生、工作区检查与折叠侧栏复验见[原创控件评审](../qa/original-controls-review.md)；当前五种风格已通过22组原生复验与完整工作区检查，见[本轮评审](../qa/start-style-families-review.md)。测试只使用隔离本机资料与公开音频，不需要用户 Key 或付费调用。GUI 探针中的 no-sandbox 仅为已记录的本机测试例外，不构成 OS 沙箱保证；录音授权不使用自动同意标志。最终结果读取相应机器报告，不能把脚本存在或组件测试当成原生通过。
+已接受的原创 Start 基础原生、工作区检查与折叠侧栏复验见[原创控件评审](../.trellis/tasks/archive/2026-10/10-29-original-start-controls/evidence/qa/original-controls-review.md)；当前五种风格已通过22组原生复验与完整工作区检查，见[本轮评审](../.trellis/tasks/archive/2026-10/10-30-start-style-families/evidence/qa/start-style-families-review.md)。测试只使用隔离本机资料与公开音频，不需要用户 Key 或付费调用。GUI 探针中的 no-sandbox 仅为已记录的本机测试例外，不构成 OS 沙箱保证；录音授权不使用自动同意标志。最终结果读取相应机器报告，不能把脚本存在或组件测试当成原生通过。
 
 更新通知已提供实际状态与下载/安装动作适配器，可验证选择、进度、重试和稍后。目前没有本项目发布源或安装包，生产界面不伪造可下载版本；真实在线更新需发行条件就绪。

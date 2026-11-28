@@ -35,6 +35,6 @@ if (result.exitCode !== 0 || result.processExit.forced || result.processExit.sig
   result.status = 'failed';
   result.failure ??= 'Native Host or runner process did not shut down cleanly';
 }
-await fs.writeFile(path.join(root, 'qa/application-model-results.json'), JSON.stringify(result, null, 2) + '\n');
+await fs.writeFile(path.join(root, '.cache/application-model-results.json'), JSON.stringify(result, null, 2) + '\n');
 console.log(JSON.stringify(result));
 if (result.status !== 'passed') process.exitCode = 1;

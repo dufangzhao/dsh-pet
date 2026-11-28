@@ -48,7 +48,7 @@ artifact checks.
 
 ## Handoff
 
-- The Windows development handoff lives at `docs/41-windows-development-handoff.md`.
+- The Windows development handoff lives at `docs/41-windows-development.md`.
 - The task is archived at `.trellis/tasks/archive/2026-11/11-16-windows-service-deployment/`.
 - Real QQ delivery, the pinned Linux codec image and physical audio remain outside this
   task; continue them in `11-13-local-plugin-host-qq-bridge` when an authorized peer,

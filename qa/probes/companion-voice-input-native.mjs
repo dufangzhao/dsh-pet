@@ -19,7 +19,7 @@ const targetedOnly = process.argv.includes('--targeted-only');
 assert.ok(!(webOnly && targetedOnly));
 assert.deepEqual(process.argv.slice(2), targetedOnly ? ['--run-frozen', '--targeted-only'] : webOnly ? ['--run-frozen', '--web-only'] : ['--run-frozen']);
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const evidence = path.join(root, 'qa/fixtures/companion-voice-input/evidence');
+const evidence = path.join(root, '.cache/qa/companion-voice-input');
 const id = randomUUID().slice(0, 8);
 const reportPath = path.join(evidence, `${id}-native.json`);
 const electron = path.join(root, '.companion-data/tooling/desktop/electron-45/electron');
@@ -88,7 +88,7 @@ function isolatedEnv(base, home) { return { ...base, HOME: home, XDG_CONFIG_HOME
 const dstate = async () => value(await desktop.evaluate(() => window.petVoice.getState()));
 const cstate = async () => value(await desktop.evaluate(() => window.petCompanion.getState()));
 const observe = async page => page.evaluate(readCaptureObservations);
-async function shot(page, label) { const name = `${id}-${label}.png`; await page.screenshot({ path: path.join(evidence, name) }); report.screenshots.push(`qa/fixtures/companion-voice-input/evidence/${name}`); }
+async function shot(page, label) { const name = `${id}-${label}.png`; await page.screenshot({ path: path.join(evidence, name) }); report.screenshots.push(`.cache/qa/companion-voice-input/${name}`); }
 async function newPeer(hold = false, result = 'final') { const peer = await startControlledMagpie({ expectedAuthorization: 'Bearer magpie-dsh-pet', hold, result }); peers.push(peer); return peer; }
 async function configure(peer) {
   const view = await api('/api/voice'); const provider = view.providers.find(item => item.providerRef === view.feature.providerRef); assert.ok(provider);
@@ -159,23 +159,18 @@ try {
   stage = 'main-permission-denied-without-lease';
   const denied = await desktop.evaluate(async () => { try { const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); stream.getTracks().forEach(track => track.stop()); return 'allowed'; } catch (error) { return error.name; } });
   assert.equal(denied, 'NotAllowedError'); report.observations.permissionWithoutLease = denied;
-  const security = value(await desktop.evaluate(() => window.petConsole.getSecurity()));
-  report.observations.captureSourceSecurity = security.plugins.filter(plugin => plugin.owner.pluginId === 'pet.audio-capture');
   report.checks.push('actual-Main-denies-getUserMedia-without-live-lease');
-  stage = 'desktop-trust-and-enable-real-source';
-  if (security.plugins.find(plugin => plugin.owner.pluginId === 'pet.audio-capture')?.state !== 'active') {
-    await desktop.getByTestId('nav-plugins').click(); await desktop.getByTestId('plugins-permissions').click();
-    await desktop.getByTestId('trust-pet.audio-capture').click(); await desktop.getByTestId('trust-confirm').click();
-    await expect.poll(async () => value(await desktop.evaluate(() => window.petConsole.getSecurity())).plugins.find(plugin => plugin.owner.pluginId === 'pet.audio-capture')?.trusted).toBe(true);
-    await desktop.getByTestId('nav-plugins').click(); await desktop.getByTestId('plugin-toggle-pet.audio-capture').click();
-    await expect.poll(async () => value(await desktop.evaluate(() => window.petConsole.getSnapshot())).plugins.find(plugin => plugin.owner.pluginId === 'pet.audio-capture')?.state).toBe('active');
-    await desktop.getByTestId('nav-start').click();
-    report.checks.push('real-product-source-trust-confirmation-and-enable-controls');
-  }
+  stage = 'desktop-builtin-capture-admission';
+  const security = value(await desktop.evaluate(() => window.petConsole.getSecurity()));
+  const captureSources = security.plugins.filter(plugin => plugin.owner.pluginId === 'pet.audio-capture');
+  report.observations.captureSourceSecurity = captureSources;
+  expect(captureSources).toMatchObject([
+    { origin: 'builtin', state: 'active', desiredActive: true, trusted: true },
+  ]);
+  report.checks.push('actual-builtin-capture-trusted-and-active-at-startup');
   stage = 'desktop-connect'; await connectedDesktop();
   assert.equal((await cstate()).snapshot.agent.id, initial.agent.id);
   const source = value(await desktop.evaluate(() => window.petConsole.getSnapshot()));
-  assert.equal(source.plugins.find(item => item.owner.pluginId === 'pet.audio-capture')?.state, 'active');
   assert.ok(!source.plugins.some(item => ['pet.voice-chat', 'pet.agent-cortico', 'pet.asr-local'].includes(item.owner.pluginId) && item.state === 'active'));
   assert.equal(await desktop.evaluate(() => Object.isFrozen(window.petVoice)), true);
   if (targetedOnly) {

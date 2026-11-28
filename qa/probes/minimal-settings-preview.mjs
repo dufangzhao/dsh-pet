@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const base = path.join(root, 'qa/minimal-settings-preview'),
-  out = path.join(base, 'screenshots');
+  out = path.join(root, '.cache/qa/minimal-settings-preview/screenshots');
 await fs.mkdir(out, { recursive: true });
 const report = {
   scope: 'selected minimal settings visual preview; no business services',

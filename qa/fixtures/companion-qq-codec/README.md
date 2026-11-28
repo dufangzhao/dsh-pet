@@ -6,9 +6,9 @@ Executed 2026-11-13 on Linux amd64, Docker Engine/CLI 27.0.3, cgroup v2. Synthet
 
 - [Final image/runtime lock](../../../plugins/qq-media-codec/codec-image.lock.json): image `sha256:efbbfdfd603a862fb15929e43cf9afd38241c7ca89343907460bcc7cdab6bc1f`, embedded manifest `69745cbac7496217f6d79f015d396f7ad066e0473c2fcea5e5b0e60c8aa58bdb`.
 - [Source/build provenance](provenance.json): fixed public download hashes, FFmpeg release signing fingerprint, compiler and configure flags. `$QA_ROOT` denotes the isolated build root.
-- [Final actual codec/sandbox receipts](acceptance.json): 18 cases, 17 codec jobs, six owned compressed-fixture jobs and one sandbox audit.
-- [Final lifecycle receipts](lifecycle.json): seven focused lifecycle/tail/consumer cases.
-- [Separate confirmed OOM observation](memory-oom-observation.json): prior byte-formatted runner artifact with the same Node/FFmpeg/WASM and resource settings, retaining actual `OOMKilled=true` rather than inferring it from an exit code.
+- [Final actual codec/sandbox receipts](../../../.trellis/tasks/11-13-local-plugin-host-qq-bridge/evidence/companion-qq-codec/acceptance.json): 18 cases, 17 codec jobs, six owned compressed-fixture jobs and one sandbox audit.
+- [Final lifecycle receipts](../../../.trellis/tasks/11-13-local-plugin-host-qq-bridge/evidence/companion-qq-codec/lifecycle.json): seven focused lifecycle/tail/consumer cases.
+- [Separate confirmed OOM observation](../../../.trellis/tasks/11-13-local-plugin-host-qq-bridge/evidence/companion-qq-codec/memory-oom-observation.json): prior byte-formatted runner artifact with the same Node/FFmpeg/WASM and resource settings, retaining actual `OOMKilled=true` rather than inferring it from an exit code.
 
 ## Observed results
 

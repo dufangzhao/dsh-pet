@@ -9,6 +9,7 @@ const executablePath = path.join(path.dirname(require.resolve('electron/package.
 const env = {};
 for (const name of ['SystemRoot','WINDIR','TEMP','TMP','PATH','USERPROFILE','APPDATA','LOCALAPPDATA']) if (process.env[name]) env[name] = process.env[name];
 const report = { status: 'running', checks: [], errors: [], sandboxOverride: true };
+await fs.mkdir(path.join(root, '.cache'), { recursive: true });
 let app;
 try {
   app = await _electron.launch({ executablePath, args: ['--no-sandbox', path.join(root, 'apps/desktop'), '--demo-acceptance=app-' + Date.now(), '--show-settings'], env, timeout: 30000 });
@@ -29,11 +30,11 @@ try {
   if (!sent.ok) throw new Error('Pet text denied: ' + sent.error.code);
   await expect.poll(async () => { const state = await get(); return state.ok && state.value.history.some(i => i.kind === 'pet'); }, { timeout: 15000 }).toBe(true);
   report.checks.push('pet-text-enters-same-Core-history-without-Key');
-  await page.screenshot({ path: path.join(root, 'qa/application-console-smoke.png') });
-  await pet.screenshot({ path: path.join(root, 'qa/application-pet-smoke.png') });
+  await page.screenshot({ path: path.join(root, '.cache/application-console-smoke.png') });
+  await pet.screenshot({ path: path.join(root, '.cache/application-pet-smoke.png') });
   report.status = report.errors.length ? 'failed' : 'passed';
 } catch (error) { report.status = 'failed'; report.failure = String(error?.stack ?? error); report.windows = app?.windows().map(p => p.url()); }
 finally { if (app) await app.close(); }
-await fs.writeFile(path.join(root, 'qa/application-ui-smoke-results.json'), JSON.stringify(report, null, 2) + String.fromCharCode(10));
+await fs.writeFile(path.join(root, '.cache/application-ui-smoke-results.json'), JSON.stringify(report, null, 2) + String.fromCharCode(10));
 console.log(JSON.stringify(report));
 if (report.status !== 'passed') process.exitCode = 1;

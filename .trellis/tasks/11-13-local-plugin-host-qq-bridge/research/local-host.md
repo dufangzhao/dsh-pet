@@ -21,7 +21,7 @@ There is also an actual host-interface mismatch. [createQqAuthority](../../../..
 
 ## Independent-host decision and composition candidates
 
-Accepted [ADR-0016](../../../../docs/adr/0016-cloud-service-and-pluggable-features.md#L9) already chooses cloud-eligible work surviving client disconnection and views being removable without deleting tasks. The user further selected on 2026-11-14 that QQ **must continue after explicitly exiting the desktop application**; [L11/A9](../prd.md#L21) therefore require an independently running local host and a separate stop action. Reuse the existing kernel, PluginManager and one-plugin model; this is not a second plugin standard.
+Accepted [ADR-0016](../../../spec/shared/adr/0016-cloud-service-and-pluggable-features.md#L9) already chooses cloud-eligible work surviving client disconnection and views being removable without deleting tasks. The user further selected on 2026-11-14 that QQ **must continue after explicitly exiting the desktop application**; [L11/A9](../prd.md#L21) therefore require an independently running local host and a separate stop action. Reuse the existing kernel, PluginManager and one-plugin model; this is not a second plugin standard.
 
 | Candidate | What it reuses / changes | Consequence |
 | --- | --- | --- |

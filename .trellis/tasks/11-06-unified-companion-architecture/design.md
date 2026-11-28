@@ -1,6 +1,6 @@
 # Independent continuous Agent: design in progress
 
-Status: **Independent ownership and the Session-free user model are accepted in [ADR-0015](../../../docs/adr/0015-independent-continuous-agent-runtime.md); cloud-capable service deployment and pluggable features are accepted in [ADR-0016](../../../docs/adr/0016-cloud-service-and-pluggable-features.md). Detailed contracts and release scope remain in planning.** Requirements are owned by [the PRD](prd.md); source findings live under [research](research/ecosystem-and-duplex.md).
+Status: **Independent ownership and the Session-free user model are accepted in [ADR-0015](../../spec/shared/adr/0015-independent-continuous-agent-runtime.md); cloud-capable service deployment and pluggable features are accepted in [ADR-0016](../../spec/shared/adr/0016-cloud-service-and-pluggable-features.md). Detailed contracts and release scope remain in planning.** Requirements are owned by [the PRD](prd.md); source findings live under [research](research/ecosystem-and-duplex.md).
 
 ## Selected product shape and ownership
 
@@ -10,7 +10,7 @@ The project runtime owns companion identity, accepted memories, logical work and
 
 The rejected primary-host alternative and its evidence remain in [the research handoff](research/index.md). DSH hosting was technically viable; it was not selected because product-owned lifecycle and broad harness substitution are the priority. Do not continue treating A/B hosting as an open question or implement two production host authorities.
 
-The desktop pet is the application entry. Its application core composes plugins and remains available for plugin management when the Agent is offline. The built-in Agent service plugin owns the default local instance from startup through application exit. In remote mode it owns the desktop connection, while the server owns the service lifetime. The service runtime can boot without Electron and owns the selected Agent’s state in either deployment. [ADR-0017](../../../docs/adr/0017-pet-entry-and-agent-lifecycle.md) records the lifecycle and the QQ-to-bubble interaction contract. The cloud design below covers the remote deployment.
+The desktop pet is the application entry. Its application core composes plugins and remains available for plugin management when the Agent is offline. The built-in Agent service plugin owns the default local instance from startup through application exit. In remote mode it owns the desktop connection, while the server owns the service lifetime. The service runtime can boot without Electron and owns the selected Agent’s state in either deployment. [ADR-0017](../../spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md) records the lifecycle and the QQ-to-bubble interaction contract. The cloud design below covers the remote deployment.
 
 ## Minimal kernel and plugin composition
 

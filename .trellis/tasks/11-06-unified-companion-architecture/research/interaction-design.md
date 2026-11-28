@@ -135,7 +135,7 @@ Two distinctions kept strictly apart, because conflating them turns "realtime" c
   ([`app-views.ts`](../../../../apps/desktop/src/renderer/console/app-views.ts#L41-L57)), one shared
   profile with revision-checked saves.
 - **Agent host** — owns the turn, event store, memory and tools. Today Cortico Core inside a normal plugin
-  ([ADR-0014](../../../../docs/adr/0014-cortico-agent-runtime.md)).
+  ([ADR-0014](../../../spec/shared/adr/0014-cortico-agent-runtime.md)).
 
 The topology question is not "where does the pet live" but **who owns runtime, config authority and
 lifecycle** — and consequently what the user installs and what "close" means.
@@ -651,12 +651,12 @@ that discussion.
   [`application.ts`](../../../../packages/contracts/src/application.ts),
   [`speech-output.ts`](../../../../packages/contracts/src/speech-output.ts),
   [`local-asr.ts`](../../../../packages/contracts/src/local-asr.ts) — constraining contracts.
-- [`docs/adr/0002-standalone-with-optional-dsh.md`](../../../../docs/adr/0002-standalone-with-optional-dsh.md)
-  (annotated as reopenable), [`docs/adr/0014-cortico-agent-runtime.md`](../../../../docs/adr/0014-cortico-agent-runtime.md),
-  [`docs/plugin-pet-mvp.md`](../../../../docs/plugin-pet-mvp.md),
-  [`docs/pet-bubble-design.md`](../../../../docs/pet-bubble-design.md),
-  [`docs/live-transcript-menu.md`](../../../../docs/live-transcript-menu.md),
-  [`docs/02-coopanion-ui-review.md`](../../../../docs/02-coopanion-ui-review.md).
+- [`.trellis/spec/shared/adr/0002-standalone-with-optional-dsh.md`](../../../spec/shared/adr/0002-standalone-with-optional-dsh.md)
+  (annotated as reopenable), [`.trellis/spec/shared/adr/0014-cortico-agent-runtime.md`](../../../spec/shared/adr/0014-cortico-agent-runtime.md),
+  [`.trellis/tasks/archive/2026-11/11-02-plugin-pet-mvp/research/plugin-pet-mvp.md`](../../archive/2026-11/11-02-plugin-pet-mvp/research/plugin-pet-mvp.md),
+  [`.trellis/tasks/archive/2026-11/11-03-pet-bubble-default-allow/research/pet-bubble-design.md`](../../archive/2026-11/11-03-pet-bubble-default-allow/research/pet-bubble-design.md),
+  [`.trellis/tasks/archive/2026-11/11-03-live-transcript-pet-menu/research/live-transcript-menu.md`](../../archive/2026-11/11-03-live-transcript-pet-menu/research/live-transcript-menu.md),
+  [`.trellis/tasks/archive/2026-11/11-28-legacy-project-records/research/docs/02-coopanion-ui-review.md`](../../archive/2026-11/11-28-legacy-project-records/research/docs/02-coopanion-ui-review.md).
 
 ### DSH (installed CLI `0.2.2-rc.1` in this environment)
 

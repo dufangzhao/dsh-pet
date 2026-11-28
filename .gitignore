@@ -22,6 +22,7 @@ coverage/
 
 # 日志与临时文件
 *.log
+!/.trellis/tasks/archive/**/evidence/**/workspace-check.log
 logs/
 tmp/
 .cache/
@@ -56,6 +57,24 @@ Thumbs.db
 # 可视化报告验收截图
 *.sheet*.png
 
-# Local diagnostic screenshots; accepted native evidence is under qa/screenshots/application
-qa/application-*-smoke.png
-qa/screenshots/application/failure-*.png
+# QA run outputs. Keep selected evidence in the corresponding Trellis task.
+/qa/screenshots/
+/qa/minimal-settings-preview/screenshots/
+/qa/website-style-previews/screenshots/
+/qa/minimal-settings-native/
+/qa/start-model-settings/
+/qa/plugin-pet-mvp/
+/qa/live-transcript-menu/
+/qa/pet-bubble-replica/
+/qa/plugin-list-cleanup/
+/qa/fixtures/*/evidence/*
+!/qa/fixtures/companion-voice-input/evidence/native-observers.mjs
+!/qa/fixtures/companion-voice-input/evidence/targeted-cases.mjs
+/qa/M[0-3]-*.json
+!/qa/M0-asr-fixtures.json
+/qa/V-*.json
+/qa/V-*-before.txt
+/qa/*-results.json
+/qa/*-result.json
+/qa/*-review-open.json
+/qa/application-*-smoke.png

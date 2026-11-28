@@ -6,7 +6,7 @@ Read-only research, 2026-11-08. Product/dist remain frozen; this report creates 
 
 Let the authenticated private owner view/edit the service name and persona, and view/add/correct/forget explicitly supplied facts from web and desktop. Keep one Agent id, canonical history, existing workers and their artifacts. Use the existing ConfigService, SQLite state plugin and Harness lifecycle; no memory database, vector platform, automatic extraction, file crawl or new framework.
 
-Terminology follows [CONTEXT](../../../../CONTEXT.md#L115) and [ADR-0015](../../../../docs/adr/0015-independent-continuous-agent-runtime.md#L15) / [ADR-0016](../../../../docs/adr/0016-cloud-service-and-pluggable-features.md#L19): persona is configuration; active facts are accepted memory; history is retained evidence; Cortico context is a disposable projection. A model tool is a delivery mechanism, not an independent authority to infer/store preferences.
+Terminology follows [CONTEXT](../../../../CONTEXT.md#L115) and [ADR-0015](../../../spec/shared/adr/0015-independent-continuous-agent-runtime.md#L15) / [ADR-0016](../../../spec/shared/adr/0016-cloud-service-and-pluggable-features.md#L19): persona is configuration; active facts are accepted memory; history is retained evidence; Cortico context is a disposable projection. A model tool is a delivery mechanism, not an independent authority to infer/store preferences.
 
 Default “forget” means remove a fact from active memory/application, not erase all transcripts, private logs or backups. Show that distinction at the action; preserve history as required. Do not claim semantic amnesia merely because a model omits an old value in one answer.
 

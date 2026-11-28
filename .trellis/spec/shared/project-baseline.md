@@ -13,7 +13,7 @@ Current additive application contracts are in [plugin-application-contracts.md](
 
 ## Reuse before extending
 
-- Keep one plugin model: `docs/adr/0001-controlled-ui-contributions.md`, `0010-unified-plugin-model.md`, and the current contract/runtime/SDK documents. Builtin distribution does not imply blanket permission.
+- Keep one plugin model. See [controlled UI contributions](adr/0001-controlled-ui-contributions.md), the [unified plugin model](adr/0010-unified-plugin-model.md), and the current contract, runtime, and SDK documents. Builtin distribution does not imply blanket permission.
 - Config storage identity is exactly pluginId + instanceId. Runtime authority also includes generation. Project `OwnerRef` explicitly when crossing into storage (`apps/desktop/src/main/console-config-request.ts:34`). Saves use expectedRevision; do not create shadow local persistence or silently overwrite conflicts.
 - `PluginManager` owns lifecycle and contribution cleanup. `TaskSupervisor` owns intents, cancellation and capability work. Reuse these rather than adding a second manager or untracked background job.
 - The existing working recording owner is `use-demo.ts`. Device setup, tail flush, ordered binary acknowledgments, AbortSignal cleanup and error preservation live under `renderer/console/demo/`. Keep capture ownership above page navigation. Snapshot request ordering is not recording identity.
@@ -25,6 +25,13 @@ Current additive application contracts are in [plugin-application-contracts.md](
 - Use `Result<T>` / fixed `KernelError` from contracts at boundaries, as in the existing console handlers. Preserve actual returned state even when an operation reports failure. No new HTTP error hierarchy or swallowed persistence errors.
 - Existing shell navigation uses React state because the trusted bridge checks the exact loaded URL. Do not introduce URL/hash navigation without changing that contract deliberately.
 - Use original local assets and system fonts. Coopanion is a design/reference source; its code, brand and character assets are not copied.
+
+## Documentation and evidence
+
+- Store task requirements in `prd.md`, task-specific research in `research/`, and work status, handoff notes, and open checks in `progress.md` inside the task directory. Link supporting files from the task record and archive completed tasks with the Trellis workflow.
+- Save selected screenshots, reports, and reproduction notes under the current task's `evidence/`. Use `.cache/` or the existing ignored output location for raw runs, then keep the evidence needed to verify the outcome.
+- Put durable development rules in `.trellis/spec/`, architecture decisions in [the ADR directory](adr/), and session journals in `.trellis/workspace/`. Link to the source record when a guide needs to reference it.
+- Use [docs/](../../../docs/README.md) for current operating, deployment, and developer guides. Use `qa/` for runnable checks, fixtures, launchers, and their operating instructions.
 
 ## Verification
 

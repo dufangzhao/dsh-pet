@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const out = path.join(root, '.cache/m2-security-' + stamp),
-  shots = path.join(root, 'qa/screenshots/m2-security');
+  shots = path.join(root, '.cache/qa/screenshots/m2-security');
 const require = createRequire(import.meta.url),
   executablePath = path.join(
     path.dirname(require.resolve('electron/package.json')),
@@ -270,7 +270,7 @@ try {
 } finally {
   if (app) await app.close().catch(() => {});
   await fs.writeFile(
-    path.join(root, 'qa/M2-security-results.json'),
+    path.join(root, '.cache/M2-security-results.json'),
     JSON.stringify(report, null, 2) + String.fromCharCode(10),
   );
   console.log(JSON.stringify(report));

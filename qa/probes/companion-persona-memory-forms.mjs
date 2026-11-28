@@ -106,7 +106,7 @@ try {
   };
   const agentId = (await api(first, '/api/profile')).agentId;
   const runId = randomUUID().slice(0, 8);
-  const evidence = path.join(root, 'qa/fixtures/companion-persona-memory/evidence');
+  const evidence = path.join(root, '.cache/qa/companion-persona-memory');
   await mkdir(evidence, { recursive: true });
   const shot = async (page, label) => {
     const file = path.join(evidence, `${runId}-${label}.png`);

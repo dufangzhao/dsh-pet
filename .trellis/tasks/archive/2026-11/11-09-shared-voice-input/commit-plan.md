@@ -2,7 +2,7 @@
 
 Status: user confirmed the complete plan. Work commits executed in order: `b58c9958a6a2f029490a2dbfc52cd58565738a91` and `c1583c179283624a06d5f091dfc480a3b3da968a`. No push. This document retains the reviewed pre-archive file grouping.
 
-The selected scope is verified; see [acceptance](../../../../../qa/fixtures/companion-voice-input/acceptance.md) and [operator guide](../../../../../docs/38-shared-voice-input.md). Code/spec comes first, acceptance/operator/task records second; task archive and session journal commits follow via Trellis. No remote push.
+The selected scope is verified; see [acceptance](evidence/companion-voice-input/acceptance.md) and [operator guide](../../../../../docs/38-shared-voice-input.md). Code/spec comes first, acceptance/operator/task records second; task archive and session journal commits follow via Trellis. No remote push.
 
 ## 1. feat(companion): add shared Magpie voice input
 
@@ -149,7 +149,7 @@ pnpm-lock.yaml
 .trellis/tasks/11-09-shared-voice-input/research/voice-input-ux.md
 .trellis/tasks/11-09-shared-voice-input/task.json
 docs/38-shared-voice-input.md
-qa/fixtures/companion-voice-input/acceptance.md
+.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/acceptance.md
 qa/fixtures/companion-voice-input/controlled-magpie.mjs
 qa/fixtures/companion-voice-input/evidence/468f3b01-Web-catalog-selected.png
 qa/fixtures/companion-voice-input/evidence/468f3b01-before.json
@@ -180,10 +180,10 @@ qa/fixtures/companion-voice-input/evidence/62621ec4-native.json
 qa/fixtures/companion-voice-input/evidence/62621ec4-web-consent-denied.png
 qa/fixtures/companion-voice-input/evidence/62621ec4-web-finished.png
 qa/fixtures/companion-voice-input/evidence/62621ec4-web-recording.png
-qa/fixtures/companion-voice-input/evidence/checkpoint-5f655739.md
-qa/fixtures/companion-voice-input/evidence/final-62621ec4.md
-qa/fixtures/companion-voice-input/evidence/final-targeted-4b165c6c.md
-qa/fixtures/companion-voice-input/evidence/final-web-468f3b01.md
+.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/checkpoint-5f655739.md
+.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/final-62621ec4.md
+.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/final-targeted-4b165c6c.md
+.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/final-web-468f3b01.md
 qa/fixtures/companion-voice-input/evidence/native-observers.mjs
 qa/fixtures/companion-voice-input/evidence/q6-live-20261110.json
 qa/fixtures/companion-voice-input/evidence/targeted-cases.mjs

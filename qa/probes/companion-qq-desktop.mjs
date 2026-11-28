@@ -15,7 +15,7 @@ assert.deepEqual(process.argv.slice(2), ['--run-frozen'], 'Wait for Parent build
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const electron = path.join(root, '.companion-data/tooling/desktop/electron-45/electron');
 const runId = randomUUID();
-const evidence = path.join(root, 'qa/fixtures/companion-qq-desktop/evidence', runId);
+const evidence = path.join(root, '.cache/qa/companion-qq-desktop', runId);
 const report = { scope: 'production-Electron-M6-readonly-status-fixed-Web-facade', runId, status: 'running', checks: [], cleanup: {},
   limits: ['shell.openExternal is spied only in this owned Electron process; OS browser launch is not verified.',
     '--no-sandbox is required by this Linux test environment; webPreferences are recorded, not OS sandbox effectiveness.',

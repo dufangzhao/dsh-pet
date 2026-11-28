@@ -1,6 +1,6 @@
 # Shared Development Guidelines
 
-> Read [Project baseline](./project-baseline.md) first. It records the actual desktop-pet stack and takes precedence over mismatched generic template examples below.
+> Read [Project baseline](./project-baseline.md) first for the desktop-pet stack and its documentation conventions. Architecture decisions are in [ADR](./adr/).
 
 ---
 

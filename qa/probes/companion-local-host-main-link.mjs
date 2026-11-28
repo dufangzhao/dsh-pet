@@ -93,7 +93,7 @@ try {
   report.afterPins = pins();
   try { assert.deepEqual(report.afterPins, beforePins, 'Runtime source changed during the real Main→service test'); report.sourcePinsStable = true; }
   catch { report.sourcePinsStable = false; report.status = 'failed'; process.exitCode = 1; }
-  const evidence = path.join(repository, 'qa/fixtures/local-host/evidence', `main-link-${randomUUID()}`);
+  const evidence = path.join(repository, '.cache/qa/local-host', `main-link-${randomUUID()}`);
   await mkdir(evidence, { recursive: true });
   await writeFile(path.join(evidence, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify({ status: report.status, report: path.join(evidence, 'report.json'), checks: report.checks, failure: report.failure }));

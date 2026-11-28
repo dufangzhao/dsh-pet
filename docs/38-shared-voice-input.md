@@ -1,6 +1,6 @@
 # 共享语音输入
 
-这一增量让网页和桌面设置台把明确结束的一段录音，经 Magpie 转写后送入同一个持续 Agent。它复用普通消息的回执、去重和换代规则；打字草稿独立保留。当前验收进度统一见 [M4 验收记录](../qa/fixtures/companion-voice-input/acceptance.md)。
+这一增量让网页和桌面设置台把明确结束的一段录音，经 Magpie 转写后送入同一个持续 Agent。它复用普通消息的回执、去重和换代规则；打字草稿独立保留。当前验收进度统一见 [M4 验收记录](../.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/acceptance.md)。
 
 ## 准备
 

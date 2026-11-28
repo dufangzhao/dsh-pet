@@ -10,7 +10,7 @@
  *
  * 环境变量：
  *   COMPANION_CONNECTION  必填，连接文件路径
- *   COMPANION_SHOTS       截图目录（默认 qa/screenshots/companion-model）
+ *   COMPANION_SHOTS       截图目录（默认 .cache/qa/screenshots/companion-model）
  *   COMPANION_BROWSER     Chromium 可执行文件
  */
 import assert from 'node:assert/strict';
@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const shots = process.env.COMPANION_SHOTS ?? path.join(root, 'qa/screenshots/companion-model');
+const shots = process.env.COMPANION_SHOTS ?? path.join(root, '.cache/qa/screenshots/companion-model');
 
 const connectionFile = process.env.COMPANION_CONNECTION;
 if (!connectionFile) {
@@ -848,8 +848,10 @@ try {
   await context.close();
   await browser.close();
   report.finishedAt = new Date().toISOString();
+  const reportDirectory = path.join(root, '.cache/qa/screenshots/companion-model');
+  await mkdir(reportDirectory, { recursive: true });
   await writeFile(
-    path.join(root, 'qa/screenshots/companion-model/report.json'),
+    path.join(reportDirectory, 'report.json'),
     `${JSON.stringify(report, null, 2)}\n`,
   );
 }

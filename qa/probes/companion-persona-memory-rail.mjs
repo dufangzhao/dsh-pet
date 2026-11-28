@@ -46,7 +46,7 @@ try {
       ...(input ? { body: JSON.stringify(input) } : {}), signal: AbortSignal.timeout(10000) });
     const body = await response.json(); assert.equal(body.ok, true); return body.value;
   };
-  const evidence = path.join(root, 'qa/fixtures/companion-persona-memory/evidence');
+  const evidence = path.join(root, '.cache/qa/companion-persona-memory');
   await mkdir(evidence, { recursive: true });
   const runId = randomUUID().slice(0, 8);
   for (const [label, name] of [['normal', 'M3 QA normal'], ['max', `Persona-${'x'.repeat(72)}`]]) {

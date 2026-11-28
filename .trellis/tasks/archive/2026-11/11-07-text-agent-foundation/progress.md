@@ -14,7 +14,7 @@ The user approved implementation on2026-11-07. Branch: `feat/text-agent-foundati
 
 ## Final evidence
 
-Authoritative overview: `qa/companion-acceptance.md`; operation: `docs/35-text-agent-foundation.md`; concrete code contracts: `.trellis/spec/backend/companion-service.md`.
+Authoritative overview: `.trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md`; operation: `docs/35-text-agent-foundation.md`; concrete code contracts: `.trellis/spec/backend/companion-service.md`.
 
 - **Final `pnpm check` exit0**, including all workspace typechecks/tests, root QA, ESLint, format, service build and desktop build. Job `bash-c0db5a50a83a4c50` collected. Existing Vite large-chunk warning is not a failure.
 - Service protocol/recovery14/14 real HTTP/Core/SQLite/Docker scenarios plus lifecycle4/4; no failures. Covers inputB+receipt before onIdle with real independent Docker work, admission/stop races, persistence fault/retry, pending_restart exclusion, running/exited SIGKILL recovery, no append replay or cursor churn, stored configuration/disables and state-authority restoration.

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'),
   require = createRequire(import.meta.url),
   profile = 'start-model-' + Date.now();
-const out = path.join(root, 'qa/start-model-settings');
+const out = path.join(root, '.cache/qa/start-model-settings');
 await fs.mkdir(out, { recursive: true });
 const report = {
   scope:

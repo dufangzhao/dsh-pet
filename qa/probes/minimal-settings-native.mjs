@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(import.meta.url);
-const out = path.join(root, 'qa/minimal-settings-native');
+const out = path.join(root, '.cache/qa/minimal-settings-native');
 await fs.mkdir(out, { recursive: true });
 const report = {
   scope:

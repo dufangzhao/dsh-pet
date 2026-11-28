@@ -8,9 +8,9 @@ The user runs QQ adapters/SnowLuma and the desktop on their own PC, connects the
 
 ## Background and evidence
 
-[M6 acceptance](../../../qa/companion-qq-acceptance.md) established service-side protocol/media/State/delivery integration and a readonly desktop entry. It did not deliver the distributed local-plugin host now requested. [Source investigations](research/index.md) identify the reusable kernel, private-port/worker blockers and concrete authority/material/effect seams. [The design](design.md) owns proposed technical contracts, and [the ordered plan](implement.md) owns their proof and implementation sequence.
+[M6 acceptance](../archive/2026-11/11-12-qq-platform-entry/evidence/qa/companion-qq-acceptance.md) established service-side protocol/media/State/delivery integration and a readonly desktop entry. It did not deliver the distributed local-plugin host now requested. [Source investigations](research/index.md) identify the reusable kernel, private-port/worker blockers and concrete authority/material/effect seams. [The design](design.md) owns proposed technical contracts, and [the ordered plan](implement.md) owns their proof and implementation sequence.
 
-The project is [Windows-first](../../../docs/adr/0005-windows-first.md); existing controlled Linux Electron evidence is not Windows-device evidence. The codec is currently Linux-amd64 Docker. Original4120 data stays untouched; the separate development preview can be stopped at a verified safe boundary when its loaded code would be invalidated. No existing SnowLuma/AstrBot account change is authorized in this implementation phase.
+The project is [Windows-first](../../spec/shared/adr/0005-windows-first.md); existing controlled Linux Electron evidence is not Windows-device evidence. The codec is currently Linux-amd64 Docker. Original4120 data stays untouched; the separate development preview can be stopped at a verified safe boundary when its loaded code would be invalidated. No existing SnowLuma/AstrBot account change is authorized in this implementation phase.
 
 ## Requirements
 

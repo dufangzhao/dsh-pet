@@ -51,7 +51,7 @@ const result = await new Promise((resolve, reject) => {
   });
 });
 await fs.writeFile(
-  path.join(root, 'qa/cortico-runtime-results.json'),
+  path.join(root, '.cache/cortico-runtime-results.json'),
   JSON.stringify(result, null, 2) + '\n',
 );
 console.log(JSON.stringify(result));

@@ -21,7 +21,7 @@ assert.equal(process.platform, 'linux');
 const packageRequire = createRequire(path.join(layout, 'resources/app/package.json'));
 const WebSocket = packageRequire('ws');
 const id = randomUUID();
-const evidence = path.join(repository, 'qa/fixtures/local-host/evidence', `desktop-${id}`);
+const evidence = path.join(repository, '.cache/qa/local-host', `desktop-${id}`);
 await mkdir(evidence, { recursive: true });
 const privateRoot = await mkdtemp(path.join(tmpdir(), 'pet-native-desktop-'));
 const token = `g6-owner-quoted-"\\-${id}`;

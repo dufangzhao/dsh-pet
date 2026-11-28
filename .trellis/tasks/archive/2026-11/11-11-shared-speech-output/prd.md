@@ -8,7 +8,7 @@ Offer a real optional built-in TTS plugin. When enabled, it automatically reads 
 
 ## Evidence baseline
 
-[M4 acceptance](../../../../../qa/fixtures/companion-voice-input/acceptance.md) establishes shared web/desktop input and an authorized real ASR check; that authorization does not cover TTS. The existing desktop speech path provides reusable ownership/media primitives but has whole-buffer and immediate-idle limitations. [Source research](research/speech-output-entry.md), [UX research](research/speech-output-ux.md) and [current official MiMo evidence](research/mimo-tts-current.md) distinguish existing behavior, documented streaming capability and unexecuted local TTS/playback validation. Ordinary MiMo documents24kHz PCM16LE mono streaming; the old non-streaming example is not a provider limit.
+[M4 acceptance](../11-09-shared-voice-input/evidence/companion-voice-input/acceptance.md) establishes shared web/desktop input and an authorized real ASR check; that authorization does not cover TTS. The existing desktop speech path provides reusable ownership/media primitives but has whole-buffer and immediate-idle limitations. [Source research](research/speech-output-entry.md), [UX research](research/speech-output-ux.md) and [current official MiMo evidence](research/mimo-tts-current.md) distinguish existing behavior, documented streaming capability and unexecuted local TTS/playback validation. Ordinary MiMo documents24kHz PCM16LE mono streaming; the old non-streaming example is not a provider limit.
 
 ## Requirements and user decisions
 
@@ -42,4 +42,4 @@ Offer a real optional built-in TTS plugin. When enabled, it automatically reads 
 
 ## Verified handoff
 
-O7/O8/O9 remain the selected product scope. The approved implementation, independent review corrections, root/scoped gates,10-case controlled native run, standalone Web checks, Core/Docker/ASR continuity and one authorized live TTS check are complete within the [recorded acceptance boundaries](../../../../../qa/fixtures/companion-speech-output/acceptance.md). Live authorization is consumed. The14-entry context manifests and executable code-spec retain the source contracts; [implementation](implement.md) tracks final commit/archive bookkeeping. Do not reopen settled choices, repeat live requests or archive the ongoing parent roadmap.
+O7/O8/O9 remain the selected product scope. The approved implementation, independent review corrections, root/scoped gates,10-case controlled native run, standalone Web checks, Core/Docker/ASR continuity and one authorized live TTS check are complete within the [recorded acceptance boundaries](evidence/companion-speech-output/acceptance.md). Live authorization is consumed. The14-entry context manifests and executable code-spec retain the source contracts; [implementation](implement.md) tracks final commit/archive bookkeeping. Do not reopen settled choices, repeat live requests or archive the ongoing parent roadmap.

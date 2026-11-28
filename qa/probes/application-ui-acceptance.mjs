@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const require = createRequire(import.meta.url);
 const executablePath = path.join(path.dirname(require.resolve('electron/package.json')), 'dist/electron.exe');
 const audioFile = path.join(root, '.cache/asr-models/sensevoice-small-int8/test_wavs/zh.wav');
-const out = path.join(root, 'qa/screenshots/application');
+const out = path.join(root, '.cache/qa/screenshots/application');
 const profileId = 'ui-' + Date.now();
 const env = {};
 for (const key of ['SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'PATH', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'])
@@ -547,7 +547,7 @@ try {
   if (report.pageerrors.length || report.consoleErrors.length || report.remoteRequests.length) report.status = 'failed';
   await fs.mkdir(out, { recursive: true });
   await fs.writeFile(path.join(out, 'acceptance-report.json'), JSON.stringify(report, null, 2) + '\n');
-  console.log(JSON.stringify({ status: report.status, report: 'qa/screenshots/application/acceptance-report.json',
+  console.log(JSON.stringify({ status: report.status, report: '.cache/qa/screenshots/application/acceptance-report.json',
     checks: report.checks.map(({ name, status }) => ({ name, status })), uncertainties: report.uncertainties }));
   // Exit 2 is incomplete evidence, not a fabricated pass; exit 1 is an assertion/runtime/cleanup failure.
   process.exitCode = report.status === 'passed' ? 0 : report.status === 'incomplete' ? 2 : 1;

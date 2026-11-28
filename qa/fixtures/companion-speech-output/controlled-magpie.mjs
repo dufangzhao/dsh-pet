@@ -77,6 +77,9 @@ export async function startControlledSpeechMagpie({ expectedUserAgent, expectedA
   const sockets = new Set(), socketCloses = new Map(), work = new Set(), gates = new Map(), records = [], catalogRequests = [];
   const firstRequest = Promise.withResolvers(), firstAudio = Promise.withResolvers(), beforeTerminal = Promise.withResolvers(), firstAborted = Promise.withResolvers();
   let catalogCount = 0, requestCount = 0, rejectedCount = 0, abortedResponses = 0, closing = false, closePromise;
+  // Sticky releases: a probe may release before the request arrives; a later request must
+  // not stay parked on an already-resolved gate.
+  let releasedFirst = false, releasedTerminal = false;
   const safeSnapshot = () => ({ catalogCount, requestCount, rejectedCount, abortedResponses,
     openSockets: sockets.size, pendingHandlers: work.size, listening: server.listening,
     catalogRequests: catalogRequests.map(record => ({ ...record })), requests: records.map(record => ({ ...record })) });
@@ -90,7 +93,7 @@ export async function startControlledSpeechMagpie({ expectedUserAgent, expectedA
     records.push(record); firstRequest.resolve({ ...record });
     const firstGate = Promise.withResolvers(), terminalGate = Promise.withResolvers();
     gates.set(number, { first: firstGate, terminal: terminalGate });
-    if (!holdFirst) firstGate.resolve(); if (!holdTerminal) terminalGate.resolve();
+    if (!holdFirst || releasedFirst) firstGate.resolve(); if (!holdTerminal || releasedTerminal) terminalGate.resolve();
     let fragmentIndex = 0;
     async function raw(value) {
       const bytes = typeof value === 'string' ? Buffer.from(value) : value;
@@ -195,8 +198,8 @@ export async function startControlledSpeechMagpie({ expectedUserAgent, expectedA
     baseUrl: `http://127.0.0.1:${address.port}/v1`, nativePath: route, format: SYNTHETIC_PCM_FORMAT,
     firstRequest: firstRequest.promise, firstAudioWritten: firstAudio.promise, beforeTerminal: beforeTerminal.promise, firstResponseAborted: firstAborted.promise,
     get snapshot() { return safeSnapshot(); },
-    releaseFirst(requestNumber) { for (const [number, value] of gates) if (requestNumber === undefined || number === requestNumber) value.first.resolve(); },
-    releaseTerminal(requestNumber) { for (const [number, value] of gates) if (requestNumber === undefined || number === requestNumber) value.terminal.resolve(); },
+    releaseFirst(requestNumber) { releasedFirst = true; for (const [number, value] of gates) if (requestNumber === undefined || number === requestNumber) value.first.resolve(); },
+    releaseTerminal(requestNumber) { releasedTerminal = true; for (const [number, value] of gates) if (requestNumber === undefined || number === requestNumber) value.terminal.resolve(); },
     close() {
       closePromise ??= (async () => {
         closing = true;

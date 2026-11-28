@@ -44,4 +44,4 @@ The [design](design.md), [exact contract](implementation-contract.md) and [execu
 
 Existing EXCLUSIVE writer locking protects the explicit offline migration; normal startup does not silently upgrade v1. Active forgetting retains history/logs/backups. These are the selected narrow scope and disclosed limits, not unresolved product decisions. The user's ordered continuation and repeated explicit continuation cover this child. Parent reviewed artifacts before activation. GPT owns backend/shared contracts/state/Harness; DeepSeek owns web+desktop UI after actual-type handoff; parent coordinates QA/migration evidence and stage records.
 
-Final evidence: the [single QA report](../../../../../qa/fixtures/companion-persona-memory/acceptance.md) maps each scenario to these criteria and preserves actual layer/build limits. All owned instances are closed; original4120 and original data remain untouched.
+Final evidence: the [single QA report](evidence/companion-persona-memory/acceptance.md) maps each scenario to these criteria and preserves actual layer/build limits. All owned instances are closed; original4120 and original data remain untouched.

@@ -2,7 +2,7 @@
 
 ## 1. Scope / trigger
 
-Use this contract when changing automatic speech admission, Magpie TTS, task-owned PCM transport, desktop playback or speech settings. It extends the [service](companion-service.md), [desktop](desktop-companion.md) and [voice-input](shared-voice-input.md) contracts. Executed scope belongs only to [M5 acceptance](../../../qa/fixtures/companion-speech-output/acceptance.md); this document is not a claim of live-model or hardware verification.
+Use this contract when changing automatic speech admission, Magpie TTS, task-owned PCM transport, desktop playback or speech settings. It extends the [service](companion-service.md), [desktop](desktop-companion.md) and [voice-input](shared-voice-input.md) contracts. Executed scope belongs only to [M5 acceptance](../../tasks/archive/2026-11/11-11-shared-speech-output/evidence/companion-speech-output/acceptance.md); this document is not a claim of live-model or hardware verification.
 
 Three ordinary sources have distinct owners: local optional `pet.speech-output` controls automatic Pet playback; service `pet.shared-speech` owns preparation/configuration and utterance lifetime; `pet.tts-magpie` owns the gateway binding/codec. Reuse PluginManager, ConfigService, PermissionKernel, CredentialBroker, TaskSupervisor and TaskMediaPeer. Source declarations/constants are maintained in code, not a parallel provider registry.
 

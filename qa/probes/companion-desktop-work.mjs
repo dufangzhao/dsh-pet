@@ -12,7 +12,7 @@ import { startFaultProxy } from '../fixtures/companion-desktop/fault-proxy.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const electron = path.join(root, '.companion-data/tooling/desktop/electron-45/electron');
 const browser = path.join(root, '.companion-data/tooling/browser/chromium-156/chrome-headless-shell-linux64/chrome-headless-shell');
-const evidence = path.join(root, 'qa/fixtures/companion-desktop/evidence');
+const evidence = path.join(root, '.cache/qa/companion-desktop');
 const productFiles = ['apps/desktop/dist/main/index.mjs', 'apps/desktop/dist/preload/index.cjs',
   'apps/desktop/dist/runtime/worker.cjs', 'plugins/companion-client/dist/index.mjs',
   'plugins/companion-client/plugin.json', 'apps/desktop/src/main/builtin-admission.json',

@@ -20,7 +20,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const tooling = process.env.PET_SPEECH_PULSE_TOOLS;
 assert.ok(tooling, 'Verified private null-only Pulse tools required; no default-device execution');
 const runId = randomUUID().slice(0, 8), token = randomUUID() + randomUUID();
-const evidence = path.join(root, 'qa/fixtures/companion-speech-output/evidence');
+const evidence = path.join(root, '.cache/qa/companion-speech-output');
 const electron = path.join(root, '.companion-data/tooling/desktop/electron-45/electron');
 const report = { runId, scope: 'production-service-Main-preload-Pet-software-null-output', status: 'running', checks: [], screenshots: [], observations: {}, cleanup: {},
   limits: ['Synthetic peer/software null output only; no live TTS, physical hearing or quality claim.',
@@ -321,7 +321,7 @@ try {
 } catch (error) {
   report.status = 'failed'; report.failure = { stage, detail: error.message.replaceAll(token, '[redacted]').slice(0, 1600), frames: error.stack?.split('\n').filter(line => /^\s+at /.test(line)).slice(0, 4) };
   if (consolePage && !consolePage.isClosed()) {
-    try { report.observations.failureState = await state(); report.observations.failurePresentation = await consolePage.evaluate(() => window.petLocalPresentation.getSnapshot()); report.observations.failureSources = await consolePage.evaluate(() => window.petConsole.getSnapshot()); report.observations.failureConsole = await consolePage.evaluate(readSpeechObservations); if (pet && !pet.isClosed()) report.observations.failurePet = await pet.evaluate(readSpeechObservations); const speechCard = consolePage.locator('#shared-speech-settings'); if (await speechCard.count()) { const cardText = await speechCard.innerText({ timeout: 2000 }); report.observations.failureSpeechCard = { fieldErrorCandidates: await speechCard.locator('.field__error').allTextContents(), text: cardText.slice(0, 4000), truncated: cardText.length > 4000 }; await speechCard.screenshot({ path: path.join(evidence, `${runId}-failure-speech-card.png`) }); report.screenshots.push(`qa/fixtures/companion-speech-output/evidence/${runId}-failure-speech-card.png`); } await shot('failure'); } catch (diagnostic) { report.observationFailure = diagnostic.name; }
+    try { report.observations.failureState = await state(); report.observations.failurePresentation = await consolePage.evaluate(() => window.petLocalPresentation.getSnapshot()); report.observations.failureSources = await consolePage.evaluate(() => window.petConsole.getSnapshot()); report.observations.failureConsole = await consolePage.evaluate(readSpeechObservations); if (pet && !pet.isClosed()) report.observations.failurePet = await pet.evaluate(readSpeechObservations); const speechCard = consolePage.locator('#shared-speech-settings'); if (await speechCard.count()) { const cardText = await speechCard.innerText({ timeout: 2000 }); report.observations.failureSpeechCard = { fieldErrorCandidates: await speechCard.locator('.field__error').allTextContents(), text: cardText.slice(0, 4000), truncated: cardText.length > 4000 }; await speechCard.screenshot({ path: path.join(evidence, `${runId}-failure-speech-card.png`) }); report.screenshots.push(`.cache/qa/companion-speech-output/${runId}-failure-speech-card.png`); } await shot('failure'); } catch (diagnostic) { report.observationFailure = diagnostic.name; }
   }
 }
 finally {

@@ -1,6 +1,6 @@
 # Research handoff
 
-Research date: 2026-11-06; decision update: 2026-11-07. Task remains **planning**. [ADR-0015](../../../../docs/adr/0015-independent-continuous-agent-runtime.md) accepts the independent runtime and continuous Agent / internal Session model; [ADR-0016](../../../../docs/adr/0016-cloud-service-and-pluggable-features.md) adds cloud-capable service deployment and feature plugins. Requirements and remaining decisions are in [the PRD](../prd.md); technical proposals are in [the design](../design.md) and [the staged plan](../implement.md). No product code or dependency was changed.
+Research date: 2026-11-06; decision update: 2026-11-07. Task remains **planning**. [ADR-0015](../../../spec/shared/adr/0015-independent-continuous-agent-runtime.md) accepts the independent runtime and continuous Agent / internal Session model; [ADR-0016](../../../spec/shared/adr/0016-cloud-service-and-pluggable-features.md) adds cloud-capable service deployment and feature plugins. Requirements and remaining decisions are in [the PRD](../prd.md); technical proposals are in [the design](../design.md) and [the staged plan](../implement.md). No product code or dependency was changed.
 
 ## Read in this order
 

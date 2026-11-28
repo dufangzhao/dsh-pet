@@ -12,7 +12,7 @@
 - **SOURCE FREEZE 最终 checks（Root 实测）**：`pnpm -r typecheck` exit 0；`packages/local-host` 9 files / **39 passed + 1 Windows skip**；`apps/desktop` 121 files / **1144 pass**；`pnpm lint` 0 / `format:check` 0；UI 类型与 build 由 c9 验证 0。
 - **更早门禁证据（历史记录，见 evidence 文档）**：G3 5/5（[g3-bridge.md](evidence/g3-bridge.md)）、G5 55/55（[g5-delivery.md](evidence/g5-delivery.md)）、G6 preview6 首跑 6/6 三源 DOM 授权 + stop-flush、[quality-final.md](evidence/quality-final.md) Root 六 gate 全 0（3245 passed / test:qa 178 pass 4 skip）、[quality-docker-optin.md](evidence/quality-docker-optin.md) 14+4 Docker opt-in 真实全 pass（初次 18 skip 已补全）、[g6-stop-review.md](evidence/g6-stop-review.md) management stop-path 最窄修复。
 - **设置台 UI 重构**（[ui-redesign.md](evidence/ui-redesign.md)）：分组侧栏、独立页面、共享信任卡；desktop typecheck 0 / 121 files 1135 tests / build 0 / local-host browser 25/25 / qq browser 7/7 / 根 lint·format 0。历史 UI 第二轮 `pages/local-host.tsx` 为故意合并到 QQ 页后删除的未跟踪临时文件，已按 Root 确认从 §B3 移除、不补回。
-- **跨平台交接**：用户后续开发机为 Windows；新增 [41-windows-development-handoff.md](../../../docs/41-windows-development-handoff.md) 与 [README.md](../../../README.md) / [docs/README.md](../../../docs/README.md) 索引链接归 **B4**。
+- **跨平台交接**：用户后续开发机为 Windows；新增 [41-windows-development-handoff.md](../../../docs/41-windows-development.md) 与 [README.md](../../../README.md) / [docs/README.md](../../../docs/README.md) 索引链接归 **B4**。
 - 服务最终 Parent job `bash-220cc404c8874b47` / PID `3428075`：same Agent id/epoch、0 msg / 0 tasks，非原 child 旧 pid（[service-handoff.md](evidence/service-handoff.md) 保留迁移期中间记录）。
 - **报告角色区分**：canonical 任务 evidence/规划文档（B4 提交）vs 运行时生成的 raw report 与 UI 截图（§EXCLUDED 保留在 workspace、不默认纳入源码提交）；[progress.md](progress.md)、[g7-package.md](evidence/g7-package.md)、[task.json](task.json) 与 Windows/UI 相关 evidence 由 Root 自行更新，本子 agent 未改。本刷新只重算路径与 counts，**不重测、不改代码、不删生成物**。
 
@@ -42,7 +42,7 @@
 **文件数**：70（M 31 / A 39）。精确清单见附录 §B3。
 
 ### 批次 B4 — 文档层：canonical backend specs + Windows 交接 + 任务阶段证据/规划 + 本计划
-**中文意图**：一次性更新 canonical backend 契约说明（含新 `local-plugin-host.md`），纳入 **Windows 开发交接文档** `docs/41-windows-development-handoff.md` 与 `README.md` / `docs/README.md` 索引链接，并把本任务的规划/审查/research/evidence（含已批准的 5 个 artifact、[windows-startup-fix.md](evidence/windows-startup-fix.md)、[ui-redesign.md](evidence/ui-redesign.md)、[g7-package.md](evidence/g7-package.md) preview9 节等内容更新、与本 [commit-plan.md](commit-plan.md)）作为只读记录落地。**Parent 已确认的 5 个 review 项亦归入本批**（见下）。纯文档，不改任何编译输入；本子 agent 未改 task.json / progress.md / g7-package.md。
+**中文意图**：一次性更新 canonical backend 契约说明（含新 `local-plugin-host.md`），纳入 **Windows 开发交接文档** `docs/41-windows-development.md` 与 `README.md` / `docs/README.md` 索引链接，并把本任务的规划/审查/research/evidence（含已批准的 5 个 artifact、[windows-startup-fix.md](evidence/windows-startup-fix.md)、[ui-redesign.md](evidence/ui-redesign.md)、[g7-package.md](evidence/g7-package.md) preview9 节等内容更新、与本 [commit-plan.md](commit-plan.md)）作为只读记录落地。**Parent 已确认的 5 个 review 项亦归入本批**（见下）。纯文档，不改任何编译输入；本子 agent 未改 task.json / progress.md / g7-package.md。
 **拟 commit message**：`docs(task): record local-host specs, Windows handoff, stage evidence and work-commit batches`
 **依赖顺序**：第 4 批（最后）；文档引用 B1–B3 的源码路径，故随后落地；可独立审阅。
 **支撑证据**：[quality-static.md](evidence/quality-static.md)、[quality-model-budget.md](evidence/quality-model-budget.md)、[quality-final.md](evidence/quality-final.md)、[quality-docker-optin.md](evidence/quality-docker-optin.md)、[service-handoff.md](evidence/service-handoff.md)、[g6-stop-review.md](evidence/g6-stop-review.md)、[ui-redesign.md](evidence/ui-redesign.md)、[windows-startup-fix.md](evidence/windows-startup-fix.md)；[g7-package.md](evidence/g7-package.md) 的最终 preview9 ZIP 审计；[task.json](task.json) 审批 5 artifact 哈希不变。
@@ -349,7 +349,7 @@ A .trellis/tasks/11-13-local-plugin-host-qq-bridge/research/remote-authority-med
 A .trellis/tasks/11-13-local-plugin-host-qq-bridge/research/transport-reuse.md
 A .trellis/tasks/11-13-local-plugin-host-qq-bridge/review.md
 A .trellis/tasks/11-13-local-plugin-host-qq-bridge/task.json
-A docs/41-windows-development-handoff.md
+A docs/41-windows-development.md
 M .trellis/spec/backend/companion-service.md
 M .trellis/spec/backend/index.md
 M .trellis/spec/backend/qq-platform-entry.md

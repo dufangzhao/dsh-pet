@@ -8,7 +8,7 @@ Prove that one continuing Agent can serve a replaceable text client while superv
 
 ## Basis and evidence
 
-- The parent [requirements](../../../11-06-unified-companion-architecture/prd.md), especially R11–R19, own the long-term vision. [ADR-0015](../../../../../docs/adr/0015-independent-continuous-agent-runtime.md) selects independent ownership and internal Sessions; [ADR-0016](../../../../../docs/adr/0016-cloud-service-and-pluggable-features.md) selects service deployment, feature plugins and first-version cloud execution.
+- The parent [requirements](../../../11-06-unified-companion-architecture/prd.md), especially R11–R19, own the long-term vision. [ADR-0015](../../../../spec/shared/adr/0015-independent-continuous-agent-runtime.md) selects independent ownership and internal Sessions; [ADR-0016](../../../../spec/shared/adr/0016-cloud-service-and-pluggable-features.md) selects service deployment, feature plugins and first-version cloud execution.
 - Existing strengths and coupling are source-backed in [the runtime report](../../../11-06-unified-companion-architecture/research/current-runtime.md). Reuse the plugin/kernel/task/configuration mechanisms; do not infer that the current Electron composition already runs headlessly.
 - The actual stack and authority conventions are in [the project baseline](../../../../spec/shared/project-baseline.md). Existing generic database templates do not establish a current database implementation.
 

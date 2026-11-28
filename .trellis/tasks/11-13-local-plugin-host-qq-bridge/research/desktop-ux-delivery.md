@@ -99,7 +99,7 @@ An earlier draft of this note claimed `openWeb` was missing from preload. **That
 
 [companion-bridge.ts:31](../../../../apps/desktop/src/preload/companion-bridge.ts#L31) builds the bridge by iterating `Object.entries(DESKTOP_COMPANION_IPC)` and generating one method per entry. `openWeb` is in that map ([desktop-companion.ts:106](../../../../packages/contracts/src/desktop-companion.ts#L106)), so it is exposed automatically. Reading only `preload/index.ts` and concluding "not exposed" is exactly the mistake of not following the factory.
 
-The chain was verified end to end in production Electron, not just in source: [the M6 probe report](../../../../qa/fixtures/companion-qq-desktop/evidence/eec1249c-c314-4364-9586-db18fc78dc56/report.json) records `readonly-native-facade-subset-passed` with checks for the real service snapshot through production Main/preload, a fixed Web IPC facade with no URL/token argument, and stale/replaced targets refused. Its stated limit is that `shell.openExternal` is spied inside that owned process — OS browser launch is not verified.
+The chain was verified end to end in production Electron, not just in source: [the M6 probe report](../evidence/companion-qq-desktop/eec1249c-c314-4364-9586-db18fc78dc56/report.json) records `readonly-native-facade-subset-passed` with checks for the real service snapshot through production Main/preload, a fixed Web IPC facade with no URL/token argument, and stale/replaced targets refused. Its stated limit is that `shell.openExternal` is spied inside that owned process — OS browser launch is not verified.
 
 So the desktop card is **not** broken, and this note makes no claim that it needs fixing.
 

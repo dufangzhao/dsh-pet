@@ -11,7 +11,7 @@
  *
  * 环境变量：
  *   COMPANION_CONNECTION  必填：服务 connection.json 路径
- *   COMPANION_SHOTS       截图目录（默认 qa/screenshots/companion）
+ *   COMPANION_SHOTS       截图目录（默认 .cache/qa/screenshots/companion）
  *   COMPANION_BROWSER     Chromium/headless-shell 可执行文件（默认本机已验证路径）
  *
  * 中文字体：本机默认缺 CJK，需 FONTCONFIG_FILE 指向含 Noto CJK 的 fontconfig，
@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const shots = process.env.COMPANION_SHOTS ?? path.join(root, 'qa/screenshots/companion');
+const shots = process.env.COMPANION_SHOTS ?? path.join(root, '.cache/qa/screenshots/companion');
 
 /**
  * 连接文件必须显式给出：默认值只会指向某个早已失效的临时目录，
@@ -632,7 +632,7 @@ try {
   report.passed = true;
   await writeFile(path.join(shots, 'acceptance-report.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(`\n通过 ${report.checks.length} 项检查；截图 ${report.screenshots.length} 张。`);
-  console.log('报告：qa/screenshots/companion/acceptance-report.json');
+  console.log('报告：' + path.join(shots, 'acceptance-report.json'));
 } catch (error) {
   report.passed = false;
   report.diagnostics = diagnostics;

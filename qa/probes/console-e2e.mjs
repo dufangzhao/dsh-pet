@@ -10,7 +10,7 @@ import { checkContrast } from './contrast.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const out = path.join(root, '.cache/m2-console-ui');
-const shots = path.join(root, 'qa/screenshots/m2');
+const shots = path.join(root, '.cache/qa/screenshots/m2');
 await fs.mkdir(out, { recursive: true });
 await fs.mkdir(shots, { recursive: true });
 const require = createRequire(import.meta.url);
@@ -303,6 +303,6 @@ finally {
 report.artifacts = {};
 for (const relative of ['apps/desktop/dist/main/index.mjs','apps/desktop/dist/preload/index.cjs','apps/desktop/dist/renderer/console/index.html','pnpm-lock.yaml']) report.artifacts[relative] = createHash('sha256').update(await fs.readFile(path.join(root,relative))).digest('hex');
 for (const name of await fs.readdir(path.join(root,'apps/desktop/dist/renderer/console/assets'))) { const relative='apps/desktop/dist/renderer/console/assets/'+name; report.artifacts[relative] = createHash('sha256').update(await fs.readFile(path.join(root,relative))).digest('hex'); }
-await fs.writeFile(path.join(root,'qa/M2-console-ui-results.json'), JSON.stringify(report,null,2) + String.fromCharCode(10));
+await fs.writeFile(path.join(root,'.cache/M2-console-ui-results.json'), JSON.stringify(report,null,2) + String.fromCharCode(10));
 console.log(JSON.stringify(report));
 if (report.status !== 'passed') process.exitCode = 1;

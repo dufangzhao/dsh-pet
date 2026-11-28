@@ -27,7 +27,7 @@ Implementation was explicitly approved on2026-11-11 after the final summary, wit
 
 ## 3. Verification gates
 
-- [x] Affected source packages have scoped types/tests/lint results. Exact executed scope is recorded only in [acceptance](../../../../../qa/fixtures/companion-speech-output/acceptance.md), not inferred from checklist completion.
+- [x] Affected source packages have scoped types/tests/lint results. Exact executed scope is recorded only in [acceptance](evidence/companion-speech-output/acceptance.md), not inferred from checklist completion.
 - [x] Controlled service/native SSE/media/client round-trip, full canonical multi-segment delivery, cancellation, malformed/partial stream and source/CAS/revocation cases.
 - [x] Headless actual Core/Docker/held-ASR continuity probe. The successful rerun preserved the same thinking request, ASR capture and background task through one TTS completion and one cancellation, with exact artifact bytes and complete cleanup. Backend/dependency/runner hashes were frozen; desktop/renderer were explicitly outside that probe's scope.
 - [x] Full root `pnpm check` and diff gate passed. Later narrowly scoped Main fixes passed their regressions/types/lint and a fresh full build before the final frozen production run.

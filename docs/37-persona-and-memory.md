@@ -1,6 +1,6 @@
 # 人格与当前记忆
 
-网页和桌面管理同一个服务 Agent 的名字、人格和当前记忆。身份 ID、对话历史、已有任务与产物不因这些修改而更换。桌面连接方式沿用[共享入口指南](36-shared-desktop-agent.md)。本阶段的真实迁移、Core、工作连续性、HTTP 重试和双端验收已完成，结果由[阶段 QA 记录](../qa/fixtures/companion-persona-memory/acceptance.md)统一维护。
+网页和桌面管理同一个服务 Agent 的名字、人格和当前记忆。身份 ID、对话历史、已有任务与产物不因这些修改而更换。桌面连接方式沿用[共享入口指南](36-shared-desktop-agent.md)。本阶段的真实迁移、Core、工作连续性、HTTP 重试和双端验收已完成，结果由[阶段 QA 记录](../.trellis/tasks/archive/2026-11/11-08-controlled-persona-memory/evidence/companion-persona-memory/acceptance.md)统一维护。
 
 ## 使用
 

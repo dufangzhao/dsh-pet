@@ -101,7 +101,7 @@ try {
   }
   await consolePage.getByTestId('nav-conversation').click();
   await expect(consolePage.locator('[data-testid="chat-message"][data-role="user"]').filter({ hasText: text })).toHaveCount(1);
-  const evidence = path.join(root, 'qa/fixtures/companion-desktop/evidence');
+  const evidence = path.join(root, '.cache/qa/companion-desktop');
   await mkdir(evidence, { recursive: true });
   const screenshot = path.join(evidence, `wire-${randomUUID().slice(0, 8)}.png`);
   await page.screenshot({ path: screenshot });

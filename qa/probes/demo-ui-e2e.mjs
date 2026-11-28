@@ -100,7 +100,7 @@ const preset = async (pluginId, value) => {
   assert.equal(result.value.operationError, null);
 };
 const capture = async (owned, name, omitBackground = false) => {
-  const folder = path.join(root, 'qa/screenshots/demo');
+  const folder = path.join(root, '.cache/qa/screenshots/demo');
   await fs.mkdir(folder, { recursive: true });
   const file = path.join(folder, name + '.png');
   await owned.screenshot({ path: file, omitBackground });
@@ -290,7 +290,7 @@ try {
 } finally {
   if (app) await app.close().catch(() => {});
   await fs.writeFile(
-    path.join(root, 'qa/demo-ui-results.json'),
+    path.join(root, '.cache/demo-ui-results.json'),
     JSON.stringify(report, null, 2) + String.fromCharCode(10),
   );
   console.log(JSON.stringify(report));

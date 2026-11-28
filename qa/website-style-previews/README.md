@@ -12,7 +12,7 @@
 
 新增四组各取一个现成复合表单，它本身已经包含面板、输入和按钮，避免把无关组件凑成一套。原样视图保留源代码；整窗示意按其材料规则替换中文样例与尺寸。预览布局不是网站发布的完整设计系统，登录等原表单业务未移植。
 
-[五组实际预览对比图](screenshots/five-style-overview.png) · [原件四组对比](screenshots/source-four-overview.png) · [浏览器检查记录](screenshots/visual-report.json)
+[五组实际预览对比图](../../.trellis/tasks/archive/2026-10/10-31-website-style-previews/evidence/screenshots/five-style-overview.png) · [原件四组对比](../../.trellis/tasks/archive/2026-10/10-31-website-style-previews/evidence/screenshots/source-four-overview.png) · [浏览器检查记录](../../.trellis/tasks/archive/2026-10/10-31-website-style-previews/evidence/screenshots/visual-report.json)
 
 实际Chrome检查已通过五组切换、组合/控件/原件视图、宽窄画布、输入不重叠、当前组材质生效及9份原件SHA-256；留下20张预览截图，0页面异常、0远端资源请求。生产应用代码未修改。
 

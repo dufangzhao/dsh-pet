@@ -24,4 +24,4 @@ A second isolated child used the existing build through `node --import tsx dist/
 
 The desktop at `56a27b0` started the plugin host role and sent its [TCP management endpoint](../../../../../packages/local-host/src/management.ts) and management capability to the Companion HTTP client. The separately launched Companion above verified which HTTP endpoint and bearer the desktop needed.
 
-The [lifecycle ADR](../../../../../docs/adr/0017-pet-entry-and-agent-lifecycle.md) defines desktop ownership and shutdown. The [delivery record](progress.md) covers the final package and the Windows desktop checks.
+The [lifecycle ADR](../../../../spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md) defines desktop ownership and shutdown. The [delivery record](progress.md) covers the final package and the Windows desktop checks.

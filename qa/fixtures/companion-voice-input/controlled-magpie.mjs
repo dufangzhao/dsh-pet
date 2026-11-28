@@ -79,13 +79,26 @@ export function controlledCatalogResponse(kind) {
   }
 }
 
-/** Explicitly invoked only during authorized integration; binds an ephemeral loopback port. */
-export async function startControlledMagpie({ result = 'final', catalogResult = 'catalog', expectedWav, expectedAuthorization, syntheticEcho, hold = false } = {}) {
+/**
+ * Explicitly invoked only during authorized integration; binds an ephemeral loopback port.
+ *
+ * `hold` parks the response until `release()` so a caller can observe the in-progress UI.
+ * `neverAnswer` is the timeout arm: the upload is accepted and validated, the 200 head is
+ * written, and no body ever arrives — `release()` is deliberately ignored. The client can only
+ * leave this state on its own deadline, which is exactly what the timeout arm must prove.
+ * Teardown (`close()`) destroys the socket, so `snapshot.abortedResponses` counts 1 once the
+ * client has given up; a peer that answered would leave it at 0.
+ */
+export async function startControlledMagpie({ result = 'final', catalogResult = 'catalog', expectedWav, expectedAuthorization, syntheticEcho, hold = false, neverAnswer = false } = {}) {
   const reply = controlledResponse(result, syntheticEcho);
   const catalogReply = controlledCatalogResponse(catalogResult);
   const requests = [];
   const sockets = new Set();
   const held = new Set();
+  // `release()` may legitimately run before the POST arrives (the probe asserts the
+  // in-progress UI first). A sticky flag keeps that early release from parking a later
+  // request forever, which the client would only surface as a cancelled test ~45 s later.
+  let released = false;
   const firstAudio = Promise.withResolvers();
   void firstAudio.promise.catch(() => {});
   let audioCount = 0, catalogCount = 0, abortedResponses = 0;
@@ -120,7 +133,8 @@ export async function startControlledMagpie({ result = 'final', catalogResult = 
         requests.push(observation); firstAudio.resolve(observation);
         res.on('close', () => { if (!res.writableFinished) abortedResponses++; held.delete(res); });
         res.writeHead(reply.status, { 'content-type': 'application/json' });
-        if (hold) { res.flushHeaders(); held.add(res); }
+        if (neverAnswer) { res.flushHeaders(); held.add(res); }
+        else if (hold && !released) { res.flushHeaders(); held.add(res); }
         else res.end(reply.body);
       } catch (error) {
         firstAudio.reject(new Error(`Controlled peer request rejected: ${error.name}`));
@@ -135,7 +149,11 @@ export async function startControlledMagpie({ result = 'final', catalogResult = 
     baseUrl: `http://127.0.0.1:${address.port}/v1`,
     firstAudio: firstAudio.promise,
     get snapshot() { return { audioCount, catalogCount, abortedResponses, requests: [...requests] }; },
-    release() { for (const response of held) response.end(reply.body); held.clear(); },
+    release() {
+      // `neverAnswer` is the whole point of the timeout arm: nothing may answer, ever.
+      if (neverAnswer) return;
+      released = true; for (const response of held) response.end(reply.body); held.clear();
+    },
     async close() {
       for (const socket of sockets) socket.destroy();
       await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

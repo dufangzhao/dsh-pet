@@ -1,6 +1,6 @@
 # Shared voice input — implementation contract
 
-Status: retained planning/review record for M4 (started2026-11-09). Implementation and executable declarations now exist. The current maintained contract is [shared voice code-spec](../../../../spec/backend/shared-voice-input.md), which links directly to authoritative source signatures and validation boundaries. Do not update or copy the historical declaration sketches below as a second schema. [Design](design.md) explains the decisions; [plan](implement.md) retains its C1–C12 references. Executed scope is maintained in [acceptance](../../../../../qa/fixtures/companion-voice-input/acceptance.md).
+Status: retained planning/review record for M4 (started2026-11-09). Implementation and executable declarations now exist. The current maintained contract is [shared voice code-spec](../../../../spec/backend/shared-voice-input.md), which links directly to authoritative source signatures and validation boundaries. Do not update or copy the historical declaration sketches below as a second schema. [Design](design.md) explains the decisions; [plan](implement.md) retains its C1–C12 references. Executed scope is maintained in [acceptance](evidence/companion-voice-input/acceptance.md).
 
 ## C1. Terms and invariants
 

@@ -28,7 +28,7 @@
 
 ## 实际证据、最终白名单与限制
 
-唯一QA入口 `qa/fixtures/companion-persona-memory/acceptance.md` 已更新A1–A8及最终Exact QA staging whitelist。已机械解析并核对45个QA文件存在，第二批QA集合与其**完全相同**：22脚本（含4旧QA文件的限定修改）、1验收入口、9JSON、13safe PNG。13图已由QA逐张read_image审阅，本助手没有重看或打开排除的诊断；完整exactpaths见第二批。
+唯一QA入口 `.trellis/tasks/archive/2026-11/11-08-controlled-persona-memory/evidence/companion-persona-memory/acceptance.md` 已更新A1–A8及最终Exact QA staging whitelist。已机械解析并核对45个QA文件存在，第二批QA集合与其**完全相同**：22脚本（含4旧QA文件的限定修改）、1验收入口、9JSON、13safe PNG。13图已由QA逐张read_image审阅，本助手没有重看或打开排除的诊断；完整exactpaths见第二批。
 
 - BUILD0 migration/natural/work-result：合成v1显式built migrate/真实旧state源码排他writer/完整root备份/rollback/ABA和旧receipt；实际Core+controlled Responses七个自然请求正反例；真实Docker→Core work-result tool拒绝且memory不写。旧writer是cab4d79 state-source配当前dependencies，不称安装好的旧release。nonterminal迁移row不当活worker，occupied-backup拒绝不当copy中段故障覆盖。
 - forms8a88真实web/Electron/Main/preload，own-pending、provenance、captured forget在跨端correction后conflict、键盘/布局、disabled Harness saved-not-applied。Retarget时旧socket已经关闭，release后未向open socket交付，证明取消/无B污染；不声称旧response到renderer，也不拿它代替A4丢回执。
@@ -134,7 +134,7 @@ A .trellis/tasks/11-08-controlled-persona-memory/research/persona-memory-ux.md
 A .trellis/tasks/11-08-controlled-persona-memory/research/qa-preparation.md
 A .trellis/tasks/11-08-controlled-persona-memory/task.json
 A docs/37-persona-and-memory.md
-A qa/fixtures/companion-persona-memory/acceptance.md
+A .trellis/tasks/archive/2026-11/11-08-controlled-persona-memory/evidence/companion-persona-memory/acceptance.md
 A qa/fixtures/companion-persona-memory/evidence/78fc4075-desktop-minimum-keyboard.png
 A qa/fixtures/companion-persona-memory/evidence/78fc4075-saved-not-applied.png
 A qa/fixtures/companion-persona-memory/evidence/78fc4075-web-narrow-keyboard.png

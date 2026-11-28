@@ -55,7 +55,7 @@ async function hashes() {
   }));
   return Object.fromEntries(pairs);
 }
-const evidence = path.join(root, 'qa/fixtures/companion-persona-memory/evidence');
+const evidence = path.join(root, '.cache/qa/companion-persona-memory');
 await mkdir(evidence, { recursive: true, mode: 0o700 });
 const resultPath = path.join(evidence, `${selection}-${randomUUID()}.json`);
 const before = await hashes();

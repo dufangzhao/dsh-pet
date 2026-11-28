@@ -6,7 +6,7 @@ Read-only, 2026-11-09. Only this report is written; no child/task activation, pr
 
 **[R22](../prd.md#L33) supersedes the earlier provider alternatives: all models, including ASR/TTS, enter through Magpie.** Local device capture/playback remain local mechanisms; this approved path does not call local ASR/system-TTS models or third-party model endpoints directly. Legacy plugin inventory below is reuse evidence, not a competing model route.
 
-[R3/R8](../prd.md#L13) retain responsive full-duplex and useful multimodel roles; [R11–R20](../prd.md#L21), [ADR-0015](../../../../docs/adr/0015-independent-continuous-agent-runtime.md#L15) and [ADR-0016](../../../../docs/adr/0016-cloud-service-and-pluggable-features.md#L13) require one independent Agent, removable features, text-first progression and continuing independent work. Voice must enter that same service, not restore the old local Core.
+[R3/R8](../prd.md#L13) retain responsive full-duplex and useful multimodel roles; [R11–R20](../prd.md#L21), [ADR-0015](../../../spec/shared/adr/0015-independent-continuous-agent-runtime.md#L15) and [ADR-0016](../../../spec/shared/adr/0016-cloud-service-and-pluggable-features.md#L13) require one independent Agent, removable features, text-first progression and continuing independent work. Voice must enter that same service, not restore the old local Core.
 
 Recommend **shared explicit utterance input** first: record a bounded utterance from web/desktop, transcribe through an ordinary **Magpie-backed ASR provider**, submit the final text through the existing message command, and display the continuing Agent's normal reply.
 Reuse capture code; keep text/identity/persona/memory/work canonical.
