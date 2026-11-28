@@ -1,14 +1,14 @@
 /**
  * 桌宠窗口的 React 根组件。
  *
- * 三条数据来源，各自职责不重叠，也不互相冒充：
+ * 数据来源各自职责不重叠，也不互相冒充：
  * - window.pet（PetPrototypeBridge）：窗口本身的状态、穿透与拖拽。
- * - window.petApplication（ApplicationBridge）：同一份 profile（名字/形态/配色/大小/
- *   减少动画/允许拖动）与宿主给的可操作提示 ApplicationDialog。
- * - window.petDemo（DemoBridge）：录音与回复的真实阶段，直到 Core 桥接完成前都保留。
+ * - window.petCompanion：Agent 连接与对话快照；window.petVoice 与
+ *   window.petSharedSpeech 是同一套语音读写与播放通道。
+ * - window.petPresentation：桌宠明暗与配色的唯一来源。
  * 没读到快照时沿用窗口原型自己的状态，不伪造真实内容。
  *
- * 交互约束（对应 qa/M0-06-bridge.md）：
+ * 交互约束：
  * - 窗口默认鼠标穿透，只有指针落在角色实际绘制的形状、真实按钮或提示的真实矩形上
  *   才 setInteraction(true)。角色的外接矩形（更别说含气泡的容器）里有大量透明角，
  *   不能拿来当命中区。
@@ -355,8 +355,6 @@ export function gestureAfterDrag(
 export interface PetAppProps {
   /** 测试注入；正常运行时从 window.pet 读取。 */
   bridge?: unknown;
-  /** 测试注入；正常运行时从 window.petApplication 读取。 */
-  application?: unknown;
 }
 
 /** 提示的存在会改变矩形集合，尺寸/形态也一样。 */

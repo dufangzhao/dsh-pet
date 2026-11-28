@@ -15,8 +15,7 @@ import {
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
 import { exactKeys, KernelFault, record } from '@pet/host-kernel';
-import type { DemoRequestSource } from './demo-request.js';
-import { isTrustedPetSource } from './ipc-request.js';
+import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 import { isQQSetupSelection, type QQSetupController } from './qq-setup.js';
 
 type Action = Exclude<keyof QQSetupBridge, 'onChanged'>;
@@ -88,7 +87,7 @@ function officialCommand(body: JsonObject): QQSetupOfficialCommand | null {
 }
 
 export async function handleQQSetupRequest(
-  source: DemoRequestSource,
+  source: RequestSource,
   action: Action,
   args: readonly unknown[],
   controller: Pick<QQSetupController, Action> | null,

@@ -40,14 +40,7 @@ const MODULES: readonly PluginModule[] = [
     id: 'agent',
     title: '对话与智能体',
     note: '把你说的话交给助手，并把回复与任务带回来。',
-    plugins: [
-      'pet.agent-cortico',
-      'pet.harness-cortico',
-      'pet.chat',
-      'pet.llm-provider',
-      'pet.text-client',
-      'pet.companion-client',
-    ],
+    plugins: ['pet.harness-cortico', 'pet.text-client', 'pet.companion-client'],
   },
   {
     id: 'gateway',
@@ -59,14 +52,14 @@ const MODULES: readonly PluginModule[] = [
     id: 'asr',
     title: '语音输入 ASR',
     note: '把麦克风里的声音转成文字。',
-    plugins: ['pet.asr-magpie', 'pet.asr-cloud', 'pet.asr-local'],
-    internal: ['pet.shared-voice', 'pet.voice-chat', 'pet.audio-capture', 'pet.talk-key'],
+    plugins: ['pet.asr-magpie'],
+    internal: ['pet.shared-voice', 'pet.audio-capture'],
   },
   {
     id: 'tts',
     title: '语音输出 TTS',
     note: '把回复念出来。',
-    plugins: ['pet.tts-magpie', 'pet.speech-output', 'pet.system-tts', 'pet.builtin-speech'],
+    plugins: ['pet.tts-magpie', 'pet.speech-output'],
     internal: ['pet.shared-speech'],
   },
   {
@@ -101,7 +94,6 @@ const MODULES: readonly PluginModule[] = [
       'pet.page-conversation',
       'pet.page-persona',
       'pet.page-appearance',
-      'pet.page-voice',
     ],
   },
 ];

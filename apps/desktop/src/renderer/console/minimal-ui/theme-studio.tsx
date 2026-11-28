@@ -3,7 +3,7 @@
  *
  * 读写、草稿、十六进制校验与删除二次确认仍在 original-ui/theme-controller.ts 那一个控制器里，
  * 记录仍是 theme.ts 那一份：这里只换版式（白卡 + 50px 字段 + 黑底主按钮），
- * 不新开第二份状态、存储或"再点一次确认删除"。original-ui/theme-studio.tsx 留给版式实验室对照。
+ * 不新开第二份状态、存储或"再点一次确认删除"。
  */
 import { useEffect, useId, useMemo, useState, useSyncExternalStore, type JSX } from 'react';
 

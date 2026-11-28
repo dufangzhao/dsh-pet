@@ -1,6 +1,6 @@
 /*
- * 外观词汇取自 micaelgomestavares/dull-walrus-66（见 source/original.css）：
- * 白卡 20px 圆角、字段 1.5px #ecedec 边框 + 10px 圆角 + 50px 高、黑色 #151717 主按钮、#2d79f3 只给焦点与链接。
+ * 设置台的极简外观词汇：白卡 20px 圆角、字段 1.5px #ecedec 边框 + 10px 圆角 + 50px 高、
+ * 黑色 #151717 主按钮、#2d79f3 只给焦点与链接。
  * 这里补的是应用设置那一层的排布与开关/分段/下拉/列表/滑杆——同一套材料，不引第二套风格。
  */
 .stage.stage--wide {
@@ -207,9 +207,6 @@
   padding-top: 14px;
 }
 
-.card .pet-preview {
-  box-shadow: none;
-}
 html[data-console-style='minimal'] .pk-button {
   min-height: 42px;
   padding: 0 16px;

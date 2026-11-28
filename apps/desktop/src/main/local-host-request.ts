@@ -14,8 +14,7 @@ import {
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
 import { exactKeys, record } from '@pet/host-kernel';
-import type { DemoRequestSource } from './demo-request.js';
-import { isTrustedPetSource } from './ipc-request.js';
+import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 
 export type DesktopLocalHostAction = Exclude<keyof DesktopLocalHostBridge, 'version' | 'onChanged'>;
 export type DesktopLocalHostCommands = Pick<DesktopLocalHostBridge, DesktopLocalHostAction>;
@@ -28,7 +27,7 @@ const revision = (v: unknown): v is number =>
 
 /** All local process/key management stays behind the exact Console frame and fixed methods. */
 export async function handleDesktopLocalHostRequest(
-  source: DemoRequestSource,
+  source: RequestSource,
   action: DesktopLocalHostAction,
   args: readonly unknown[],
   controller: DesktopLocalHostCommands,

@@ -1,10 +1,10 @@
 /**
  * 极简设置台的控件层：按钮、卡片、字段、开关、原生下拉与状态。
  *
- * 形状只有一套，取自 qa/minimal-settings-preview 与它的 style.css：白色 20px 圆角卡片、
- * 50px 字段、黑底主按钮、白底细边次按钮、10px 圆角，没有投影、箭头或展开圆。样式住在
- * 同目录的 foundation.css；这里只接浏览器本来就有的语义（原生 label、checkbox、select、
- * role=status/alert）与等待态，不再加第二层状态。
+ * 形状只有一套：白色 20px 圆角卡片、50px 字段、黑底主按钮、白底细边次按钮、
+ * 10px 圆角，没有投影、箭头或展开圆。样式住在同目录的 foundation.css；
+ * 这里只接浏览器本来就有的语义（原生 label、checkbox、select、role=status/alert）
+ * 与等待态，不再加第二层状态。
  */
 import {
   createElement,

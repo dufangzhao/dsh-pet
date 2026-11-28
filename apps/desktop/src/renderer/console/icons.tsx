@@ -1,7 +1,7 @@
 /**
  * 设置台导航与工具行的图标：这一层的图形来自 vendored 的 Tabler outline 真字形
- * （site-ui/assets/，MIT © Paweł Kuna，逐枚 SHA-256 见 site-ui/source-manifest.json），
- * 由已装的 morphicons 2.0.2 渲染，线宽 2、弹簧用库里那个 preset 名。
+ * （site-ui/assets/，MIT © Paweł Kuna），由已装的 morphicons 2.0.2 渲染，
+ * 线宽 2、弹簧用库里那个 preset 名。
  *
  * 文件末尾留下的是这套产品自己的两件事：品牌标记（切角牌 + 肉垫）与桌宠本尊那一枚方头猫。
  * 它们不是网站资源，也不冒充网站资源——导航与状态那九格已经全部换成真字形，

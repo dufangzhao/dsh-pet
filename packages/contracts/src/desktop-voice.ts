@@ -1,4 +1,3 @@
-import type { CaptureErrorReason } from './demo.js';
 import type { DesktopCompanionTarget } from './desktop-companion.js';
 import type { KernelError, Result } from './errors.js';
 import type {
@@ -13,6 +12,8 @@ import type {
   VoiceView,
 } from './companion-voice.js';
 
+/** Renderer-reported capture failure; the host decides whether it becomes visible state. */
+export type CaptureErrorReason = 'denied' | 'missing' | 'format' | 'failed';
 export const DESKTOP_VOICE_MAX_STATE_BYTES = 24 * 1024;
 export interface DesktopVoiceState {
   readonly version: 1;

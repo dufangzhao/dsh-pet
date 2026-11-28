@@ -3,8 +3,7 @@ import { jsonPreflight } from '@pet/contracts/validation';
 import { exactKeys, record } from '@pet/host-kernel';
 import type { DesktopCompanionController } from './companion-client-controller.js';
 import type { DeploymentChoiceController } from './deployment-choice.js';
-import { isTrustedPetSource } from './ipc-request.js';
-import type { DemoRequestSource } from './demo-request.js';
+import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 
 export type DeploymentAction =
   'getDeploymentChoice' | 'setDeploymentChoice' | 'completeAgentSetup' | 'completeLocalVoiceSetup';
@@ -16,7 +15,7 @@ const id = (value: unknown): value is string =>
  * settings page shows the same value.
  */
 export async function handleDeploymentRequest(
-  source: DemoRequestSource,
+  source: RequestSource,
   action: DeploymentAction,
   args: readonly unknown[],
   controller: DeploymentChoiceController,

@@ -43,7 +43,7 @@ async function fixture(stopFor: () => Promise<void> = async () => {}) {
     format: 'esm',
     bundle: true,
     target: 'node24',
-    external: ['sherpa-onnx-node', 'cortico/*', 'tsx/*'],
+    external: ['cortico/*', 'tsx/*'],
   });
   const companion = path.join(builtin, 'companion-client');
   const manifest = JSON.parse(
@@ -74,7 +74,7 @@ async function fixture(stopFor: () => Promise<void> = async () => {}) {
     builtinDirectory: builtin,
     userDirectory: users,
     sharedCompanion: true,
-    adapters: mvpReadiness('/unused', true),
+    adapters: mvpReadiness(true),
     captureLifecycle: { sourcePluginId: VOICE_CAPTURE_PLUGIN_ID, stopFor },
   });
   cleanups.push(() => host.shutdown());

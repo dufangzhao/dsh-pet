@@ -10,9 +10,8 @@ import {
 import { record, sameOwner } from '@pet/host-kernel';
 import { admittedApplicationSource } from './application-admission.js';
 import { handleConsoleConfigRequest } from './console-config-request.js';
-import type { DemoRequestSource } from './demo-request.js';
 import type { DesktopHost } from './desktop-host.js';
-import { isTrustedPetSource } from './ipc-request.js';
+import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 
 import type { QQSetupController } from './qq-setup.js';
 
@@ -22,7 +21,7 @@ type SettingsEntry = PluginSettingsSection & { invitationCommand?: string };
 
 function settingsSections(
   host: SettingsHost,
-  role: DemoRequestSource['role'],
+  role: RequestSource['role'],
   contributions = host.manager.contributions(),
 ) {
   const sections: SettingsEntry[] = [];
@@ -57,7 +56,7 @@ function settingsSurfaceSignal(
   return signal && !signal.aborted ? signal : null;
 }
 
-function pluginSettingsSurface(host: SettingsHost, role: DemoRequestSource['role']) {
+function pluginSettingsSurface(host: SettingsHost, role: RequestSource['role']) {
   const contributions = host.manager.contributions();
   const signal = settingsSurfaceSignal(host, role === 'pet' ? 'bubble' : 'sidebar', contributions);
   return signal && { signal, sections: settingsSections(host, role, contributions) };
@@ -101,7 +100,7 @@ async function readInvitation(
 
 async function listSections(
   host: SettingsHost,
-  role: DemoRequestSource['role'],
+  role: RequestSource['role'],
   qq?: InvitationSource,
 ) {
   const surface = pluginSettingsSurface(host, role);
@@ -133,7 +132,7 @@ export function hasSidebarSettingsSection(host: SettingsHost, view: string): boo
   );
 }
 
-export function qqSetupAvailable(host: SettingsHost, role: DemoRequestSource['role']): boolean {
+export function qqSetupAvailable(host: SettingsHost, role: RequestSource['role']): boolean {
   // The console also hosts the independent plugin manager.
   const sections =
     role === 'console' ? settingsSections(host, role) : pluginSettingsSurface(host, role)?.sections;
@@ -141,7 +140,7 @@ export function qqSetupAvailable(host: SettingsHost, role: DemoRequestSource['ro
 }
 
 export async function handlePluginSettingsRequest(
-  source: DemoRequestSource,
+  source: RequestSource,
   action: 'listSections' | 'inspectConfig' | 'saveConfig',
   args: readonly unknown[],
   host: SettingsHost,

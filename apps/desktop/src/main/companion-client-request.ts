@@ -8,8 +8,7 @@ import {
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
 import { exactKeys, record } from '@pet/host-kernel';
-import { isTrustedPetSource } from './ipc-request.js';
-import type { DemoRequestSource } from './demo-request.js';
+import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 import type { DesktopCompanionController } from './companion-client-controller.js';
 import type { DeploymentAction } from './deployment-request.js';
 
@@ -28,7 +27,7 @@ const denied = (code: Parameters<typeof makeError>[0]): Result<never> => ({
 
 /** A closed method table, exact current file frames and role checks precede all native I/O. */
 export async function handleDesktopCompanionRequest(
-  source: DemoRequestSource,
+  source: RequestSource,
   action: DesktopCompanionAction,
   args: readonly unknown[],
   controller: DesktopCompanionController,

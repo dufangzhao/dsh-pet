@@ -1,23 +1,27 @@
-import type { JsonObject, JsonValue } from './json.js';
+import type { JsonObject } from './json.js';
 import {
   PET_PREFERENCE_DEFAULTS,
   PET_PREFERENCE_PROPERTIES,
   type PetPreferences,
 } from './pet-preferences.js';
-import type { SpeechOutputProviderSelection } from './speech-output.js';
-import type { OwnerRef } from './ids.js';
-import type { KernelError, Result } from './errors.js';
 
 export const APPLICATION_PLUGIN_IDS = {
   profile: 'pet.profile',
-  agent: 'pet.agent-cortico',
   start: 'pet.page-start',
   persona: 'pet.page-persona',
   appearance: 'pet.page-appearance',
   conversation: 'pet.page-conversation',
-  voice: 'pet.voice-chat',
 } as const;
 export const APPLICATION_PROFILE_MAX_PROMPT = 16384;
+/**
+ * Persisted speech selection of a `pet.profile` v2 document. Kept inline so the
+ * stored schema keeps validating every field existing profiles already carry.
+ */
+export interface SpeechOutputProviderSelection extends JsonObject {
+  pluginId: string;
+  instanceId: string;
+  providerId: string;
+}
 export interface ApplicationPreferences extends PetPreferences {
   speechEnabled: boolean;
   speechProvider: SpeechOutputProviderSelection | null;
@@ -41,6 +45,7 @@ export interface ApplicationPreferences extends PetPreferences {
 export const APPLICATION_DEFAULTS: Readonly<ApplicationPreferences> = Object.freeze({
   ...PET_PREFERENCE_DEFAULTS,
   speechEnabled: true,
+  // Retired provider selection kept as the stored v2 default; existing profiles keep validating.
   speechProvider: { pluginId: 'pet.system-tts', instanceId: 'default', providerId: 'system' },
   speechVoice: null,
   speechRate: 0,
@@ -140,128 +145,3 @@ export const APPLICATION_PROFILE_SCHEMA: JsonObject = {
     voiceEnabled: { type: 'boolean', title: '语音输入', default: true },
   },
 };
-export interface ApplicationProfile {
-  readonly owner: OwnerRef;
-  readonly revision: number;
-  readonly data: Readonly<ApplicationPreferences>;
-}
-export interface ApplicationPromptSegment {
-  readonly id: string;
-  readonly label: string;
-  readonly text: string;
-  readonly note?: string;
-}
-export type ApplicationPromptState = 'saved' | 'pending' | 'applied' | 'error';
-export type ApplicationInteractionKind = 'user' | 'pet' | 'interaction' | 'application';
-export interface ApplicationInteraction {
-  readonly id: string;
-  readonly cursor: number;
-  readonly at: number;
-  readonly kind: ApplicationInteractionKind;
-  readonly text: string;
-  readonly via?: 'bubble' | 'console' | 'voice';
-  readonly mode?: 'demo' | 'deepseek';
-  readonly reaction?: 'poke' | 'pat' | 'drag' | 'blush' | 'happy';
-}
-export interface ApplicationChoice {
-  readonly id: string;
-  readonly label: string;
-  readonly primary?: boolean;
-}
-export interface ApplicationDialog {
-  readonly id: string;
-  readonly step: string;
-  readonly title: string;
-  readonly text: string;
-  readonly choices: readonly ApplicationChoice[];
-  readonly input?: {
-    readonly kind: 'text' | 'secret';
-    readonly label: string;
-    readonly placeholder?: string;
-  };
-  readonly error?: string;
-  readonly busy: boolean;
-}
-export interface ApplicationPage {
-  readonly actions?: readonly {
-    readonly panelId: string;
-    readonly method: string;
-    readonly label: string;
-  }[];
-  readonly id: string;
-  readonly owner: OwnerRef;
-  readonly title: string;
-  readonly order: number;
-  /** Public Cortico manifest projection; callbacks and host services stay server-side. */
-  readonly manifest: JsonObject;
-}
-export interface ApplicationHistoryPage {
-  readonly items: readonly ApplicationInteraction[];
-  readonly cursor: number;
-  readonly before: number | null;
-  readonly more: boolean;
-}
-export interface ApplicationSnapshot {
-  readonly desktop?: { readonly available: boolean; readonly shown: boolean };
-  readonly historyBefore?: number | null;
-  readonly historyHasEarlier?: boolean;
-  readonly version: 1;
-  readonly profile: ApplicationProfile | null;
-  readonly pages: readonly ApplicationPage[];
-  readonly history: readonly ApplicationInteraction[];
-  readonly cursor: number;
-  readonly prompt: {
-    readonly state: ApplicationPromptState;
-    readonly appliedRevision: number | null;
-    readonly segments: readonly ApplicationPromptSegment[];
-  };
-  readonly dialog: ApplicationDialog | null;
-  readonly agent: {
-    readonly owner: OwnerRef | null;
-    readonly state: 'starting' | 'ready' | 'stopped' | 'error';
-    readonly label: string;
-  };
-  readonly error: KernelError | null;
-}
-export interface ApplicationBridge {
-  getHistory?(request: {
-    readonly before?: number;
-    readonly limit: number;
-  }): Promise<Result<ApplicationHistoryPage>>;
-  getSnapshot(): Promise<Result<ApplicationSnapshot>>;
-  setPaused(request: { readonly paused: boolean }): Promise<Result<ApplicationSnapshot>>;
-  onChanged(listener: () => void): () => void;
-  saveProfile(request: {
-    readonly expectedRevision: number;
-    readonly data: ApplicationPreferences;
-  }): Promise<Result<ApplicationSnapshot>>;
-  interact(request: {
-    readonly kind: 'poke' | 'pat' | 'drag' | 'blush' | 'happy';
-    readonly via: 'bubble' | 'console';
-  }): Promise<Result<null>>;
-  answer(request: {
-    readonly id: string;
-    readonly step: string;
-    readonly choice: string;
-    readonly text?: string;
-  }): Promise<Result<ApplicationSnapshot>>;
-  startGuide(): Promise<Result<ApplicationSnapshot>>;
-  runPageAction(request: {
-    readonly owner: OwnerRef;
-    readonly pageId: string;
-    readonly panelId: string;
-    readonly method: string;
-    readonly data: JsonValue;
-  }): Promise<Result<JsonValue>>;
-}
-export const APPLICATION_IPC = {
-  snapshot: 'application:v1:snapshot',
-  history: 'application:v1:history',
-  changed: 'application:v1:changed',
-  profile: 'application:v1:profile',
-  paused: 'application:v1:paused',
-  interaction: 'application:v1:interaction',
-  answer: 'application:v1:answer',
-  guide: 'application:v1:guide',
-  pageAction: 'application:v1:page-action',
-} as const;

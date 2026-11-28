@@ -14,8 +14,7 @@ import {
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
 import { exactKeys, record, KernelFault } from '@pet/host-kernel';
-import type { DemoRequestSource } from './demo-request.js';
-import { isTrustedPetSource } from './ipc-request.js';
+import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 import type { SharedSpeechController } from './shared-speech-controller.js';
 import type { CompanionSpeechService, CompanionSpeechSession } from './companion-speech-service.js';
 export type DesktopSpeechAction = Exclude<
@@ -27,7 +26,7 @@ const fail = (code: Parameters<typeof makeError>[0]): Result<never> => ({
   error: makeError(code, false),
 });
 export async function handleDesktopSpeechRequest(
-  source: DemoRequestSource,
+  source: RequestSource,
   frame: object | null,
   action: DesktopSpeechAction,
   args: readonly unknown[],
@@ -37,12 +36,12 @@ export async function handleDesktopSpeechRequest(
   >,
   service: CompanionSpeechService,
   setEnabled: (
-    source: DemoRequestSource,
+    source: RequestSource,
     session: CompanionSpeechSession,
     enabled: boolean,
   ) => Promise<Result<DesktopSpeechState>>,
   setSpeechEnabled: (
-    source: DemoRequestSource,
+    source: RequestSource,
     session: CompanionSpeechSession,
     enabled: boolean,
   ) => Promise<Result<SpeechView>>,

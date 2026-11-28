@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PetAppearanceRequest, PetPresentationTheme } from '@pet/contracts';
-import type { DemoRequestSource } from './demo-request.js';
 import { handlePresentationRequest, PresentationController } from './presentation-controller.js';
+import type { RequestSource } from './ipc-request.js';
 
-const source: DemoRequestSource = {
+const source: RequestSource = {
   senderId: 7,
   expectedId: 7,
   mainFrame: true,
@@ -11,7 +11,7 @@ const source: DemoRequestSource = {
   expectedUrl: 'file:///console/index.html',
   role: 'console',
 };
-const pet: DemoRequestSource = { ...source, role: 'pet' };
+const pet: RequestSource = { ...source, role: 'pet' };
 const theme: PetPresentationTheme = {
   appearance: 'dark',
   colors: {

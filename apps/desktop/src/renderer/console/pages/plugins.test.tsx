@@ -13,12 +13,12 @@ import { PluginsPage } from './plugins.js';
  * 说明书里那两句话已经不在卡上。
  */
 const noop = (): void => undefined;
-const OWNER_KEY = 'pet.asr-local|i1|1';
+const OWNER_KEY = 'pet.asr-magpie|i1|1';
 
 function plugin(over: Partial<ConsolePlugin> = {}): ConsolePlugin {
   return {
     desiredActive: false,
-    owner: { pluginId: 'pet.asr-local', instanceId: 'i1', generation: 1 },
+    owner: { pluginId: 'pet.asr-magpie', instanceId: 'i1', generation: 1 },
     name: '本地语音识别',
     version: '1.2.0',
     state: 'disabled',
@@ -94,36 +94,36 @@ describe('扩展页的插件卡', () => {
 
   it('开关读 desiredActive：未就绪但仍想启用时显示开启，且还能停用', () => {
     const on = page([plugin({ state: 'unready', desiredActive: true, origin: 'builtin' })]);
-    const input = tagOf(on, 'plugin-toggle-pet.asr-local');
+    const input = tagOf(on, 'plugin-toggle-pet.asr-magpie');
     expect(input).toContain('aria-label="启用 本地语音识别"');
     expect(input).toContain('checked');
     expect(input).not.toContain('disabled');
     expect(on).toContain('未就绪');
 
     const off = page([plugin({ state: 'disabled', desiredActive: false })]);
-    expect(tagOf(off, 'plugin-toggle-pet.asr-local')).not.toContain('checked');
-    expect(tagOf(off, 'plugin-toggle-pet.asr-local')).not.toContain('disabled');
+    expect(tagOf(off, 'plugin-toggle-pet.asr-magpie')).not.toContain('checked');
+    expect(tagOf(off, 'plugin-toggle-pet.asr-magpie')).not.toContain('disabled');
   });
 
   it('受保护的包不能停用也不能卸载，但按 actionsFor 该能启用时开关照样能按', () => {
     const running = page([
       plugin({ state: 'active', desiredActive: true, protected: true, origin: 'builtin' }),
     ]);
-    expect(tagOf(running, 'plugin-toggle-pet.asr-local')).toContain('checked');
-    expect(tagOf(running, 'plugin-toggle-pet.asr-local')).toContain('disabled');
+    expect(tagOf(running, 'plugin-toggle-pet.asr-magpie')).toContain('checked');
+    expect(tagOf(running, 'plugin-toggle-pet.asr-magpie')).toContain('disabled');
     expect(running).not.toContain('aria-label="卸载');
 
     const stopped = page([
       plugin({ state: 'disabled', desiredActive: false, protected: true, origin: 'builtin' }),
     ]);
-    expect(tagOf(stopped, 'plugin-toggle-pet.asr-local')).not.toContain('disabled');
+    expect(tagOf(stopped, 'plugin-toggle-pet.asr-magpie')).not.toContain('disabled');
     expect(stopped).not.toContain('aria-label="卸载');
   });
 
   it('被拒绝的插件只留卸载，开关停在关闭处', () => {
     const html = page([plugin({ state: 'rejected', desiredActive: false })]);
-    expect(tagOf(html, 'plugin-toggle-pet.asr-local')).toContain('disabled');
-    expect(tagOf(html, 'plugin-toggle-pet.asr-local')).not.toContain('checked');
+    expect(tagOf(html, 'plugin-toggle-pet.asr-magpie')).toContain('disabled');
+    expect(tagOf(html, 'plugin-toggle-pet.asr-magpie')).not.toContain('checked');
     expect(html).toContain('aria-label="卸载 本地语音识别"');
   });
 
@@ -131,21 +131,21 @@ describe('扩展页的插件卡', () => {
     const html = page([plugin({ state: 'active', desiredActive: true })], {
       pending: new Map<string, ConsolePluginAction>([[OWNER_KEY, 'disable']]),
     });
-    expect(tagOf(html, 'plugin-toggle-pet.asr-local')).toContain('checked');
-    expect(tagOf(html, 'plugin-toggle-pet.asr-local')).toContain('disabled');
-    expect(tagOf(html, 'plugin-uninstall-pet.asr-local')).toContain('disabled');
+    expect(tagOf(html, 'plugin-toggle-pet.asr-magpie')).toContain('checked');
+    expect(tagOf(html, 'plugin-toggle-pet.asr-magpie')).toContain('disabled');
+    expect(tagOf(html, 'plugin-uninstall-pet.asr-magpie')).toContain('disabled');
     // 配置入口和旧版那颗按钮一样，动作没回来之前不跳页。
-    expect(tagOf(html, 'plugin-open-pet.asr-local')).toContain('disabled');
+    expect(tagOf(html, 'plugin-open-pet.asr-magpie')).toContain('disabled');
     expect(html).toContain('正在停用…');
   });
 
   it('失败后的下一步说的是开关上的动作：想启用着的先停再开', () => {
     const on = page([plugin({ state: 'failed', desiredActive: true })]);
-    expect(tagOf(on, 'plugin-toggle-pet.asr-local')).toContain('checked');
+    expect(tagOf(on, 'plugin-toggle-pet.asr-magpie')).toContain('checked');
     expect(on).toContain('启用没有完成；先停用，再重新启用。');
     expect(on).not.toContain('plugin-retry-');
     const off = page([plugin({ state: 'failed', desiredActive: false })]);
-    expect(tagOf(off, 'plugin-toggle-pet.asr-local')).not.toContain('checked');
+    expect(tagOf(off, 'plugin-toggle-pet.asr-magpie')).not.toContain('checked');
     expect(off).toContain('启用没有完成；重新启用。');
   });
 
@@ -153,10 +153,10 @@ describe('扩展页的插件卡', () => {
     const html = page([
       plugin({ state: 'unready', desiredActive: true, protected: true, origin: 'builtin' }),
     ]);
-    const toggle = tagOf(html, 'plugin-toggle-pet.asr-local');
+    const toggle = tagOf(html, 'plugin-toggle-pet.asr-magpie');
     expect(toggle).toContain('checked');
     expect(toggle).toContain('disabled');
-    const retry = tagOf(html, 'plugin-retry-pet.asr-local');
+    const retry = tagOf(html, 'plugin-retry-pet.asr-magpie');
     expect(retry).toContain('aria-label="重试启用 本地语音识别"');
     expect(retry).not.toContain('disabled');
     expect(html).toContain('可以重试启用');
@@ -175,7 +175,7 @@ describe('扩展页的插件卡', () => {
         reason: makeError('permission-denied'),
       }),
     ]);
-    expect(tagOf(html, 'plugin-retry-pet.asr-local')).toContain(
+    expect(tagOf(html, 'plugin-retry-pet.asr-magpie')).toContain(
       'aria-label="重试启用 本地语音识别"',
     );
     expect(html).toContain('确认后可以重试启用。');
@@ -188,7 +188,7 @@ describe('扩展页的插件卡', () => {
       [plugin({ state: 'unready', desiredActive: true, protected: true, origin: 'builtin' })],
       { pending: new Map<string, ConsolePluginAction>([[OWNER_KEY, 'enable']]) },
     );
-    expect(tagOf(html, 'plugin-retry-pet.asr-local')).toContain('disabled');
+    expect(tagOf(html, 'plugin-retry-pet.asr-magpie')).toContain('disabled');
     expect(html).toContain('正在启用…');
   });
 
@@ -196,7 +196,7 @@ describe('扩展页的插件卡', () => {
     const html = page([
       plugin({ state: 'disabled', desiredActive: false, protected: true, origin: 'builtin' }),
     ]);
-    expect(tagOf(html, 'plugin-toggle-pet.asr-local')).not.toContain('disabled');
+    expect(tagOf(html, 'plugin-toggle-pet.asr-magpie')).not.toContain('disabled');
     expect(html).not.toContain('plugin-retry-');
   });
 
@@ -204,13 +204,13 @@ describe('扩展页的插件卡', () => {
     '%s 的插件：开关停下但照实显示想不想要，卸载也不出现',
     (state) => {
       const on = page([plugin({ state, desiredActive: true })]);
-      expect(tagOf(on, 'plugin-toggle-pet.asr-local')).toContain('checked');
-      expect(tagOf(on, 'plugin-toggle-pet.asr-local')).toContain('disabled');
+      expect(tagOf(on, 'plugin-toggle-pet.asr-magpie')).toContain('checked');
+      expect(tagOf(on, 'plugin-toggle-pet.asr-magpie')).toContain('disabled');
       expect(on).not.toContain('aria-label="卸载');
 
       const off = page([plugin({ state, desiredActive: false })]);
-      expect(tagOf(off, 'plugin-toggle-pet.asr-local')).not.toContain('checked');
-      expect(tagOf(off, 'plugin-toggle-pet.asr-local')).toContain('disabled');
+      expect(tagOf(off, 'plugin-toggle-pet.asr-magpie')).not.toContain('checked');
+      expect(tagOf(off, 'plugin-toggle-pet.asr-magpie')).toContain('disabled');
       expect(off).not.toContain('aria-label="卸载');
     },
   );
@@ -232,7 +232,7 @@ describe('扩展页的插件卡', () => {
 
   it('卸载是一颗有名字的图标按钮，卡面上没有第二颗文字按钮', () => {
     const html = page([plugin({ state: 'active', desiredActive: true })]);
-    const remove = tagOf(html, 'plugin-uninstall-pet.asr-local');
+    const remove = tagOf(html, 'plugin-uninstall-pet.asr-magpie');
     expect(remove).toContain('type="button"');
     expect(remove).toContain('aria-label="卸载 本地语音识别"');
     expect(html).toContain('<svg');
@@ -253,7 +253,7 @@ describe('扩展页的插件卡', () => {
 describe('按功能模块分组', () => {
   const many = (): ConsolePlugin[] => [
     plugin({
-      owner: { pluginId: 'pet.agent-cortico', instanceId: 'i1', generation: 1 },
+      owner: { pluginId: 'pet.harness-cortico', instanceId: 'i1', generation: 1 },
       name: 'Cortico 智能体',
     }),
     plugin({
@@ -261,8 +261,8 @@ describe('按功能模块分组', () => {
       name: 'Magpie 语音合成',
     }),
     plugin({
-      owner: { pluginId: 'pet.talk-key', instanceId: 'i1', generation: 1 },
-      name: '说话键',
+      owner: { pluginId: 'pet.shared-voice', instanceId: 'i1', generation: 1 },
+      name: '共享语音采集',
     }),
     plugin({
       owner: { pluginId: 'pet.qq-official', instanceId: 'i1', generation: 1 },
@@ -313,7 +313,7 @@ describe('按功能模块分组', () => {
     const html = page(many());
     const fold = html.slice(html.indexOf('data-testid="plugin-internal-asr"'));
     expect(fold).toContain('内部组成件（1）');
-    expect(fold).toContain('data-testid="plugin-toggle-pet.talk-key"');
+    expect(fold).toContain('data-testid="plugin-toggle-pet.shared-voice"');
     // 折叠容器是 details：默认不开，展开才看得到。
     expect(html).toContain('<details');
     expect(/<details[^>]*data-testid="plugin-internal-asr"[^>]*open/.test(html)).toBe(false);

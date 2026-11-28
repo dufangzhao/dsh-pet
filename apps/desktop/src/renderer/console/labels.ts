@@ -1,14 +1,8 @@
 import type {
   AccessMode,
-  ApplicationInteraction,
-  ApplicationInteractionKind,
   ApplicationPreferences,
-  ApplicationSnapshot,
   AuditEvent,
   AuditSource,
-  ContributionKind,
-  DemoPhase,
-  DemoReplyMode,
   FileScope,
   HostRuntimeState,
   PermissionDeclaration,
@@ -44,19 +38,6 @@ const PLUGIN_STATE: Readonly<Record<PluginLifecycleState, ToneText>> = {
   deactivating: { text: '正在停用', tone: 'warn' },
   pending_restart: { text: '待重启', tone: 'warn' },
 };
-
-const CONTRIBUTION_KIND: Readonly<Record<ContributionKind, string>> = {
-  command: '命令',
-  'shortcut-button': '快捷按钮',
-  hotkey: '快捷键',
-  settings: '设置',
-  'settings-surface': '设置入口',
-  panel: '面板',
-};
-
-export function contributionKind(kind: ContributionKind): string {
-  return CONTRIBUTION_KIND[kind];
-}
 
 /*
  * 枚举本身是给宿主看的，直接摆给用户既难判断也不准确：
@@ -131,40 +112,6 @@ export function hostRuntime(state: HostRuntimeState): ToneText {
 
 export function pluginState(state: PluginLifecycleState): ToneText {
   return PLUGIN_STATE[state];
-}
-
-/**
- * 宿主的一句话状态。只说计数与真实运行时，不写“一切正常”这类泛化结论：
- * 插件数为 0 或存在未就绪插件时，那种话就是假的。
- */
-export function hostSummary(
-  runtime: HostRuntimeState,
-  installedPlugins: number,
-  activePlugins: number,
-): string {
-  if (installedPlugins === 0) {
-    switch (runtime) {
-      case 'ready':
-        return '已经就绪，尚未安装插件。';
-      case 'starting':
-        return '正在启动，尚未安装插件。';
-      case 'failed':
-        return '应用启动失败。';
-      case 'stopped':
-        return '已经停止。';
-    }
-  }
-  const counts = `已安装 ${installedPlugins} 个插件，其中 ${activePlugins} 个运行中。`;
-  switch (runtime) {
-    case 'ready':
-      return counts;
-    case 'starting':
-      return `正在启动，状态可能还会变化。${counts}`;
-    case 'failed':
-      return `应用启动失败。${counts}`;
-    case 'stopped':
-      return `已经停止。${counts}`;
-  }
 }
 
 /**
@@ -253,46 +200,6 @@ export function shortDigest(digest: string): string {
   return digest.slice(0, 8);
 }
 
-/* ---- Demo 控制台 ---- */
-
-const DEMO_PHASE: Readonly<Record<DemoPhase, ToneText>> = {
-  setup: { text: '还没准备好', tone: 'warn' },
-  idle: { text: '等待输入', tone: 'neutral' },
-  preparing: { text: '正在准备', tone: 'warn' },
-  arming: { text: '正在开启录音', tone: 'warn' },
-  recording: { text: '正在录音', tone: 'warn' },
-  recognizing: { text: '正在识别', tone: 'warn' },
-  thinking: { text: '正在生成回复', tone: 'warn' },
-  responding: { text: '正在回复', tone: 'warn' },
-  saving: { text: '正在保存记录', tone: 'warn' },
-  stopping: { text: '正在停止', tone: 'warn' },
-  error: { text: '出错', tone: 'danger' },
-};
-
-/** 阶段只翻译，不推测：宿主说 responding 就是正在回复，页面不替它算进度。 */
-export function demoPhase(phase: DemoPhase): ToneText {
-  return DEMO_PHASE[phase];
-}
-
-/** 「离线脚本演示」这几个字是承诺的一部分：它不是 AI，界面不能含糊过去。 */
-const DEMO_REPLY_MODE: Readonly<Record<DemoReplyMode, string>> = {
-  demo: '离线脚本演示（不是 AI）',
-  deepseek: '真实 DeepSeek',
-};
-
-export function demoReplyMode(mode: DemoReplyMode): string {
-  return DEMO_REPLY_MODE[mode];
-}
-
-const DEMO_PLUGIN_STATE: Readonly<Record<PluginLifecycleState | 'missing', ToneText>> = {
-  ...PLUGIN_STATE,
-  missing: { text: '本机没有', tone: 'danger' },
-};
-
-export function demoPluginState(state: PluginLifecycleState | 'missing'): ToneText {
-  return DEMO_PLUGIN_STATE[state];
-}
-
 /** 审计时间只到秒；不用 Intl，避免区域设置影响排序与截图。 */
 export function clockTime(at: number): string {
   const date = new Date(at);
@@ -300,30 +207,7 @@ export function clockTime(at: number): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/* ---- 应用偏好、代理状态与统一记录 ---- */
-
-/*
- * 枚举是给宿主看的，界面只说用户能判断的那几个词。
- * 值的含义（生效方式、会不会自动发送）由所在那一行的说明承担，不靠颜色表达。
- */
-const REPLY_LANGUAGE: Readonly<Record<ApplicationPreferences['replyLanguage'], string>> = {
-  'zh-CN': '简体中文',
-  en: 'English',
-};
-
-export function replyLanguage(value: ApplicationPreferences['replyLanguage']): string {
-  return REPLY_LANGUAGE[value];
-}
-
-const STYLE: Readonly<Record<ApplicationPreferences['style'], string>> = {
-  quiet: '安静',
-  natural: '默认',
-  lively: '活泼',
-};
-
-export function styleLabel(value: ApplicationPreferences['style']): string {
-  return STYLE[value];
-}
+/* ---- 应用偏好 ---- */
 
 const FIGURE: Readonly<Record<ApplicationPreferences['figure'], string>> = {
   minimal: '简约',
@@ -353,42 +237,4 @@ const SIZE: Readonly<Record<ApplicationPreferences['size'], string>> = {
 
 export function sizeLabel(value: ApplicationPreferences['size']): string {
   return SIZE[value];
-}
-
-const AGENT_STATE: Readonly<Record<ApplicationSnapshot['agent']['state'], ToneText>> = {
-  starting: { text: '正在准备', tone: 'warn' },
-  ready: { text: '运行中', tone: 'ok' },
-  stopped: { text: '已停止', tone: 'neutral' },
-  error: { text: '出错', tone: 'danger' },
-};
-
-export function agentState(state: ApplicationSnapshot['agent']['state']): ToneText {
-  return AGENT_STATE[state];
-}
-
-/* 时间线一行只有四种说法，与桌宠那边共用同一套词：含义靠文字，颜色只做辅助。 */
-const INTERACTION_KIND: Readonly<Record<ApplicationInteractionKind, string>> = {
-  user: '我说',
-  pet: '桌宠说',
-  interaction: '动作',
-  application: '状态',
-};
-
-export function interactionKind(kind: ApplicationInteractionKind): string {
-  return INTERACTION_KIND[kind];
-}
-
-const INTERACTION_VIA: Readonly<Record<NonNullable<ApplicationInteraction['via']>, string>> = {
-  bubble: '气泡里',
-  console: '设置台里',
-  voice: '用语音',
-};
-
-export function interactionVia(via: NonNullable<ApplicationInteraction['via']>): string {
-  return INTERACTION_VIA[via];
-}
-
-/* 离线回复必须带着「离线」两个字：这是承诺的一部分，不含糊过去。 */
-export function interactionMode(mode: NonNullable<ApplicationInteraction['mode']>): string {
-  return mode === 'demo' ? '离线' : '真实 DeepSeek';
 }

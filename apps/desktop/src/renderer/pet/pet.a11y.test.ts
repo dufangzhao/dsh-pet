@@ -111,7 +111,7 @@ describe('sRGB 对比度工具本身可信', () => {
     expect(contrastRatio(OPAQUE_WHITE, OPAQUE_WHITE)).toBeCloseTo(1, 10);
   });
 
-  it('复现 qa/V-06-contrast.md 记录的旧值 3.8188759686', () => {
+  it('复现旧版记录的对比度值 3.8188759686', () => {
     const accent = parseColor('#4c7df0') as Rgba;
     expect(contrastRatio(OPAQUE_WHITE, accent)).toBeCloseTo(3.8188759686, 8);
   });

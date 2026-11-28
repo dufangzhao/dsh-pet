@@ -140,7 +140,6 @@ const settings = new ConsoleWindow(
   consoleEntry,
   preload,
   () => presentation.ownerClosed(),
-  false,
   watchVoiceOwner,
 );
 function isVisibleVoiceFrame(frame: object): boolean {
@@ -315,7 +314,7 @@ const startup = app
           await speech?.stopFor(owner);
         },
       },
-      adapters: mvpReadiness(path.resolve(here, '../../../../.cache/asr-models'), true),
+      adapters: mvpReadiness(true),
       onChanged: () => {
         broadcast(PLUGIN_SETTINGS_IPC.changed);
         refreshSpeech();

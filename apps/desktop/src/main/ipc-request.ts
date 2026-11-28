@@ -14,6 +14,10 @@ export interface PetRequestSource {
   frameUrl: string;
   expectedUrl: string;
 }
+/** A trusted Pet or console frame; each request handler narrows it to the roles it serves. */
+export interface RequestSource extends PetRequestSource {
+  readonly role: 'pet' | 'console';
+}
 type RequestContents = Pick<WebContents, 'id' | 'isDestroyed'>;
 type RequestFrame = Pick<WebFrameMain, 'url'>;
 type RequestWindow = {

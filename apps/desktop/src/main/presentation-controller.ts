@@ -13,8 +13,7 @@ import {
   type Result,
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
-import { isTrustedPetSource } from './ipc-request.js';
-import type { DemoRequestSource } from './demo-request.js';
+import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 
 interface PendingAppearance {
   request: PetAppearanceRequest;
@@ -87,7 +86,7 @@ export class PresentationController {
 }
 export type PresentationAction = 'snapshot' | 'publish' | 'setAppearance' | 'completeAppearance';
 export async function handlePresentationRequest(
-  source: DemoRequestSource,
+  source: RequestSource,
   action: PresentationAction,
   args: readonly unknown[],
   controller: PresentationController,

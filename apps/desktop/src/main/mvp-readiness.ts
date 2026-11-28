@@ -1,19 +1,13 @@
-import { SPEECH_OUTPUT_PLUGIN_IDS, VOICE_CAPTURE_PLUGIN_ID } from '@pet/contracts';
-import { demoReadiness } from './demo-readiness.js';
+import { VOICE_CAPTURE_PLUGIN_ID } from '@pet/contracts';
 import type { HostAdapterAvailability } from './host-readiness.js';
 /** Native adapter availability only; authorization still belongs to PermissionKernel. */
-export function mvpReadiness(modelRoot: string, captureInstalled = false): HostAdapterAvailability {
-  const base = demoReadiness(modelRoot);
+export function mvpReadiness(captureInstalled = false): HostAdapterAvailability {
   return {
-    ...base,
-    permission(permission, manifest, candidate) {
+    permission(permission, manifest) {
+      if (permission.kind === 'files' && permission.scope === 'plugin-data') return true;
       if (manifest.id === VOICE_CAPTURE_PLUGIN_ID && permission.kind === 'microphone')
         return captureInstalled;
-      if (manifest.id === SPEECH_OUTPUT_PLUGIN_IDS.system && permission.kind === 'process')
-        return (
-          process.platform === 'win32' && permission.workers.every((id) => id === 'synthesizer')
-        );
-      return base.permission?.(permission, manifest, candidate) ?? false;
+      return false;
     },
   };
 }

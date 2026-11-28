@@ -3,9 +3,8 @@
  *
  * 字形数据不是我们画的：assets/tabler-icon-data.json 逐字节来自
  * https://github.com/tabler/tabler-icons @ ed177a085b652fe04ec4f37ced867c94621e7840 的
- * icons/outline/*.svg（17 个原始 SVG 也一起 vendored 在 assets/icons/，逐枚 SHA-256 与
- * 上游 raw URL 记在 source-manifest.json，测试按字节对）。MIT © Paweł Kuna，全文在
- * assets/TABLER-LICENSE.txt；形变引擎的 MIT 在 assets/MORPHICONS-LICENSE.txt。
+ * icons/outline/*.svg（17 个原始 SVG 也一起 vendored 在 assets/icons/）。MIT © Paweł Kuna，
+ * 全文在 assets/TABLER-LICENSE.txt；形变引擎的 MIT 在 assets/MORPHICONS-LICENSE.txt。
  *
  * 动效只用 morphicons 自己发布的那几个 preset 名（smooth / snappy / bouncy），不自己写曲线；
  * 线宽用网站上那一格的 2。

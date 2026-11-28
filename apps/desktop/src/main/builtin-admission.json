@@ -1,53 +1,6 @@
 {
   "version": 1,
   "plugins": {
-    "pet.agent-cortico": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "9aef938e1cfe9e98aa7efb29d4a49d85cf66fc96ffaf3f7926f65e83b9660ec2",
-          "bytes": 1150
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "b76476f8ab66d5201a2176080ae5a3f6812da757db586a9e1439638ad4294b90",
-          "bytes": 77817
-        }
-      ]
-    },
-    "pet.asr-cloud": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "b6170ef2a97a738415d336206e9182bb3383da408dfd89e32dbb519a92a01cb3",
-          "bytes": 1405
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "ab30c1e5ace1d0a733660f4c6555e227ab2f5968a31338be770ea4e714ca9f2d",
-          "bytes": 65541
-        }
-      ]
-    },
-    "pet.asr-local": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "162efe76374a7eaf742679677b17d87161c80e0654f320af4a8225ec671f190f",
-          "bytes": 3965
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "621faa55ad8ff252149fc85492c4885495d6133157708c18e351402a9b11895a",
-          "bytes": 68857
-        },
-        {
-          "relativePath": "dist/asr-worker.cjs",
-          "sha256": "8de871f5aecd88f43590876b05cf50dd66a1bb045212f3d612c932aee658d498",
-          "bytes": 96310
-        }
-      ]
-    },
     "pet.audio-capture": {
       "files": [
         {
@@ -76,34 +29,6 @@
         }
       ]
     },
-    "pet.builtin-speech": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "f2829830a2f0f65e19f3033bf556a2da56e6e9e1f2d5505f285f93a7b28c0217",
-          "bytes": 562
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "251840e32a6684170d692111ef04fb03c6a8ce17f51d4769fa292ce9b6b9a4fe",
-          "bytes": 62274
-        }
-      ]
-    },
-    "pet.chat": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "b73932b80620f3d5f642cc6e7eafda6b13412bcb64865366f7ce157184000b03",
-          "bytes": 747
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "8648df2437869d5742209d10f78ff92d854bcd31d2a193cb3791d85aa72bdeb3",
-          "bytes": 3129
-        }
-      ]
-    },
     "pet.companion-client": {
       "files": [
         {
@@ -118,17 +43,17 @@
         }
       ]
     },
-    "pet.llm-provider": {
+    "pet.local-agent-link": {
       "files": [
         {
           "relativePath": "plugin.json",
-          "sha256": "7ad56a052e42dee2be81492abc63958215293811cef757f87a5877b74e386561",
-          "bytes": 16128
+          "sha256": "7ab5e54125943f65979db02e51f13d6f65d308cfa8ef5266cfe9775911ee612c",
+          "bytes": 1468
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "587d3a490c4209941993795d2bd2c3a0649c4a45ead8635f4b790020c4112081",
-          "bytes": 87737
+          "sha256": "503c3211a68e94290b9be4960966dd75c938a4d72cfdc264b8e58adc7c961d07",
+          "bytes": 121570
         }
       ]
     },
@@ -231,8 +156,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "d050a12a5c6146598631ef2c0f97d318a1c606d1f95925aeeae0c76e228b7006",
-          "bytes": 60868
+          "sha256": "3ac1bed37cf2b4a27238b15e5c27871b797a7dab6fc3217d39ac52d251860e98",
+          "bytes": 50377
         }
       ]
     },
@@ -245,41 +170,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "eceabf22379230409e0435cee27aecc8be9f697273b2c5dc708833772180a041",
-          "bytes": 59460
-        }
-      ]
-    },
-    "pet.system-tts": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "25b1ff9907c5048c150a47e915db288d6d63aa4d64f85d90e437ecd15db019b0",
-          "bytes": 938
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "7beda10f6c351fa2f136e21ceb8293c5c16f346261fd7aab99ea7d68c1a773df",
-          "bytes": 65297
-        },
-        {
-          "relativePath": "dist/system-speech.ps1",
-          "sha256": "71defdcca1767e47c3332451acd24ea8dd3d9fcdcff4b87d3ed36a5c84bc5b30",
-          "bytes": 2221
-        }
-      ]
-    },
-    "pet.talk-key": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "1f26f3d8e4a7a137193ad8ba53345c9153e28be00f489695506b2ac5d98c9f18",
-          "bytes": 835
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "bb4b07756503122512863390e98f5986b07de63643852dfc0bf6e2841051622e",
-          "bytes": 61826
+          "sha256": "a02cb7dafbd0aa470bb949a2c8cbab9e6cd05f0b4745a7917a9ae5162470038d",
+          "bytes": 48969
         }
       ]
     },
@@ -294,25 +186,6 @@
           "relativePath": "dist/index.mjs",
           "sha256": "1ad824b189648ba6a13b140e9f289d0fb694db8e7ed3101e070d1a797e064532",
           "bytes": 1507
-        }
-      ]
-    },
-    "pet.voice-chat": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "3359531b206782c8922bb6e36cc3593fd764a01f8974177f1888155fa886d9d9",
-          "bytes": 3468
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "b1eb6a6d177c446382f7672979c5809efb2cf4bc1464c9450050af5ec73e3447",
-          "bytes": 4317
-        },
-        {
-          "relativePath": "ui/page.json",
-          "sha256": "e1764851167a1a4ac58a826a80d025381d03a6693e475044dc5d9731e4c450bb",
-          "bytes": 235
         }
       ]
     }

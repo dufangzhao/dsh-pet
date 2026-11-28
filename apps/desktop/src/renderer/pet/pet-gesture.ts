@@ -8,7 +8,7 @@
  */
 import type { PetBounds } from '@pet/contracts';
 
-/** 桌宠能真实做出来的动作，取自 ApplicationBridge.interact 的 kind 子集。 */
+/** 桌宠能真实做出来的本地动作。 */
 export type PetGesture = 'poke' | 'pat' | 'drag';
 
 /**

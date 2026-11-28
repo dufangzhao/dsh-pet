@@ -1,4 +1,4 @@
-import type { CaptureErrorReason } from './demo.js';
+import type { CaptureErrorReason } from './desktop-voice.js';
 
 /** Neutral capture limits shared by browser, desktop and ASR adapters. */
 export const VOICE_SAMPLE_RATE = 16000;

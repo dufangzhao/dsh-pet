@@ -4,7 +4,6 @@ import {
   HOST_IPC,
   CONSOLE_IPC,
   PRESENTATION_IPC,
-  SPEECH_OUTPUT_IPC,
   DESKTOP_COMPANION_IPC,
   DESKTOP_LOCAL_HOST_IPC,
   QQ_SETUP_IPC,
@@ -21,7 +20,6 @@ import {
   type ConfigInspection,
   type ConfigSave,
   type ConsolePluginChange,
-  type SpeechOutputAudioEvent,
 } from '@pet/contracts';
 import {
   createDesktopCompanionBridge,
@@ -31,7 +29,6 @@ import {
   createDesktopPresentationBridge,
 } from './companion-bridge.js';
 import { createPresentationBridge } from './presentation-bridge.js';
-import { createSpeechOutputBridge } from './speech-output-bridge.js';
 import { createConsoleBridge } from './console-bridge.js';
 import { createSettingsLauncher } from './settings-launcher.js';
 import { createSecurityBridge } from './security-bridge.js';
@@ -172,27 +169,6 @@ contextBridge.exposeInMainWorld(
     (channel, ...args) => ipcRenderer.invoke(channel, ...args),
     (listener) => changed(PRESENTATION_IPC.changed, listener),
     (listener) => subscribe(PRESENTATION_IPC.appearanceRequested, listener),
-  ),
-);
-contextBridge.exposeInMainWorld(
-  'petSpeechOutput',
-  createSpeechOutputBridge(
-    (channel, ...args) => ipcRenderer.invoke(channel, ...args),
-    (listener) => changed(SPEECH_OUTPUT_IPC.changed, listener),
-    (listener) => {
-      const receive = (
-        _event: Electron.IpcRendererEvent,
-        event: SpeechOutputAudioEvent,
-        payload?: Uint8Array,
-      ) => listener(event, payload);
-      ipcRenderer.on(SPEECH_OUTPUT_IPC.audio, receive);
-      const off = () => {
-        ipcRenderer.removeListener(SPEECH_OUTPUT_IPC.audio, receive);
-        cleanup.delete(off);
-      };
-      cleanup.add(off);
-      return off;
-    },
   ),
 );
 window.addEventListener(

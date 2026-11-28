@@ -10,7 +10,6 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(root, '../..');
 const require = createRequire(import.meta.url);
 await import('../../plugins/profile/build.mjs');
-await import('../../plugins/llm-provider/build.mjs');
 execFileSync(process.execPath, ['build.mjs'], {
   cwd: path.join(workspace, 'plugins/text-client'),
   stdio: 'inherit',
@@ -32,22 +31,9 @@ for (const entry of await fs.readdir(path.join(workspace, 'plugins'), { withFile
     platform: 'node',
     format: 'esm',
     target: 'node24',
-    external: ['sherpa-onnx-node', 'cortico/*', 'tsx/*'],
+    external: ['cortico/*', 'tsx/*'],
   });
 }
-await bundle({
-  entryPoints: [path.join(workspace, 'plugins/asr-local/src/asr-worker.cjs')],
-  outfile: path.join(workspace, 'plugins/asr-local/dist/asr-worker.cjs'),
-  bundle: true,
-  platform: 'node',
-  format: 'cjs',
-  target: 'node24',
-  external: ['sherpa-onnx-node'],
-});
-await fs.copyFile(
-  path.join(workspace, 'plugins/system-tts/src/system-speech.ps1'),
-  path.join(workspace, 'plugins/system-tts/dist/system-speech.ps1'),
-);
 const admissionEntry = path.join(workspace, '.cache/build-admission/index.cjs');
 await bundle({
   entryPoints: [path.join(root, 'scripts/builtin-admission.ts')],

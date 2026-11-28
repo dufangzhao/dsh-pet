@@ -13,8 +13,8 @@ import type * as TextClientProtocol from '@pet/text-client/protocol';
 import { KernelFault } from '@pet/host-kernel';
 import { DesktopLocalHostController } from './local-host-controller.js';
 import { handleDesktopLocalHostRequest } from './local-host-request.js';
+import type { RequestSource } from './ipc-request.js';
 import { LOCAL_HOST_START_TIMEOUT_MS } from '../local-host/client.js';
-import type { DemoRequestSource } from './demo-request.js';
 
 const network = vi.hoisted(() => ({
   getSnapshot: vi.fn(),
@@ -569,7 +569,7 @@ it('requires the captured credential version for Agent enable and rejects render
   const setup = fixture();
   const enabled = vi.spyOn(setup.controller, 'setAgentEnabled');
   const linked = vi.spyOn(setup.controller, 'linkCurrentAgent');
-  const sourceFrame: DemoRequestSource = {
+  const sourceFrame: RequestSource = {
     role: 'console',
     senderId: 1,
     expectedId: 1,
@@ -622,7 +622,7 @@ it('requires the captured credential version for Agent enable and rejects render
 });
 it('the fixed IPC boundary rejects other frames, roles and invented process parameters', async () => {
   const setup = fixture();
-  const source: DemoRequestSource = {
+  const source: RequestSource = {
     role: 'console',
     senderId: 1,
     expectedId: 1,

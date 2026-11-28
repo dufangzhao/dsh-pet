@@ -3,6 +3,10 @@ packages:
   - packages/*
   - plugins/*
 
+# esbuild 的安装脚本显式拒绝执行；与 onlyBuiltDependencies 一致，并让非交互安装不再停在待批准状态。
+allowBuilds:
+  esbuild: false
+
 # 开发工具版本集中管理，各包以 "catalog:" 引用，避免版本漂移。
 catalog:
   '@types/node': 24.19.2
@@ -12,10 +16,6 @@ catalog:
 
 # 依赖安装时不自动执行第三方构建/安装脚本；确需执行时逐个评审后加入。
 onlyBuiltDependencies: []
-
-# sherpa JS wrapper uses a caret range; pin the tested Windows binary too.
-overrides:
-  'sherpa-onnx-node>sherpa-onnx-win-x64': 1.13.8
 
 patchedDependencies:
   cortico@0.2.7: patches/cortico@0.2.7.patch

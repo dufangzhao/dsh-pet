@@ -7,8 +7,7 @@ import {
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
 import { exactKeys, record, KernelFault } from '@pet/host-kernel';
-import type { DemoRequestSource } from './demo-request.js';
-import { isTrustedPetSource } from './ipc-request.js';
+import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 import type { CompanionVoiceService } from './companion-voice-service.js';
 import type { SharedVoiceController } from './shared-voice-controller.js';
 export type DesktopVoiceAction = Exclude<keyof DesktopVoiceBridge, 'version' | 'onChanged'>;
@@ -26,7 +25,7 @@ const fail = (code: Parameters<typeof makeError>[0]): Result<never> => ({
 });
 
 export async function handleDesktopVoiceRequest(
-  source: DemoRequestSource,
+  source: RequestSource,
   frame: object | null,
   action: DesktopVoiceAction,
   args: readonly unknown[],

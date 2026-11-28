@@ -79,10 +79,6 @@ export const PET_COPY = {
   firstRunVoiceModelPlaceholder: '完整模型 ID',
   voiceSetup: '语音设置',
   voiceSetupClose: '关闭语音设置',
-  guide: '引导',
-  guideBusy: '引导中…',
-  guideTitle: '重播应用引导',
-  guideUnavailable: '应用未连接，暂时不能重播引导',
   stop: '停止',
   stopping: '停止中…',
   stopTitle: '请求宿主停止这一次；不会退出桌宠',
@@ -117,26 +113,10 @@ export const PET_COPY = {
   bridgeMissing: '未检测到主进程桥（window.pet），此页面需要在 Electron 桌宠窗口中打开。',
   bridgeError: '与主进程通信失败，界面仍可查看，但状态不会同步。',
   quitFailed: '退出请求没有成功，窗口仍然打开。可以再点一次，或用系统方式关闭。',
-  /**
-   * 应用桥（window.petApplication）的文案。
-   * 冒号结尾的几句后面接宿主给出的固定错误名，说清是哪一次调用失败。
-   */
+  /** Agent 连接区的刷新文案。 */
   app: {
-    readFailed: '读取应用状态失败：',
-    answerFailed: '这一步没有生效：',
-    guideFailed: '引导没有开始：',
-    interactFailed: '这次触碰没有被记录：',
-    snapshotError: '宿主报告的问题：',
-    unknownFailure: '调用没有被宿主完成。',
     reload: '重新读取',
     reloading: '读取中…',
-  },
-  /** 可操作气泡：问题与选项都来自宿主的 ApplicationDialog，界面自己不加。 */
-  dialog: {
-    choicesLabel: '可选操作',
-    busy: '正在处理这一步……',
-    secretHint: '输入内容不会显示在屏幕上。',
-    noChoice: '这条提示没有可选项，无法在这里完成，请在设置里继续。',
   },
   /** 气泡的兜底一行：状态来自宿主快照，这里只是把它说成人话。 */
   stateBubbles: {
