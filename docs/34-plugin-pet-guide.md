@@ -2,94 +2,70 @@
 
 ## 当前结构
 
-应用继续采用 DSH 式统一插件宿主。Cortico0.2.7 是普通智能体插件，负责唯一的智能体循环、会话、事件记录和工具调用；Electron 负责窗口、原生输入、音频、凭据与授权适配。新增能力不需要另起一套宿主。
+桌宠应用是整个产品的主入口。桌宠窗口、设置台、插件列表和气泡由同一个 Electron 45 + React 19 应用承载，通过统一插件宿主启停功能。Cortico 0.2.7 是当前 Agent Harness，由 `harness-cortico` 插件接入；助手身份、人设、记忆和逻辑任务归本项目所有，不归模型或框架。
 
-开始、人设、装扮、对话、语音输入分别由五个页面插件贡献。设置台根据当前已激活贡献生成导航；停用、故障或移除会撤下对应页面，扩展与关于保留恢复入口。桌宠和设置台编辑同一份偏好，阅读同一份日常记录。
+Agent 服务是内置服务插件。默认在本机部署，退出桌宠时一并停止；选择远端挂载后，退出桌宠只断开桌面连接，服务器继续工作。服务端当前启用 15 个插件，覆盖 Harness、模型连接、SQLite 状态、文本入口、语音输入输出与 QQ 接入；部署方式见[独立文字 Agent](35-text-agent-foundation.md)和[Windows Agent 服务](42-windows-agent-service.md)。
+
+桌面端与本地宿主当前启用 12 个内置插件：
+
+| 插件 | 职责 |
+| --- | --- |
+| `companion-client` | 桌宠与设置台到 Agent 服务的唯一连接 |
+| `local-agent-link` | 本地宿主连接远端 Agent，不启动本地对话引擎 |
+| `profile` | 人设、外观和语音偏好的同一份配置 |
+| `avatar-default` | 原创 SVG 角色形态 |
+| `audio-capture` | 经主进程授权的麦克风采集 |
+| `speech-output` | 正式回复的受控播放 |
+| `page-start`、`page-persona`、`page-appearance`、`page-conversation` | 设置台的开始、人设、装扮和对话页 |
+| `page-qq` | QQ 接入设置与气泡引导 |
+| `ui-settings` | 在设置侧栏和聊天中承载插件设置 |
+
+页面插件通过贡献点加入设置台，导航按当前已激活的贡献生成；停用插件会撤下对应页面。桌宠与设置台读取同一份偏好和同一条互动记录。
 
 ## 使用
 
-日常使用、首次体验验收、源码开发和界面预览的启动方式见[Windows 启动入口](../README.md#windows-启动入口)。随应用构建的基础桌宠与页面按内容指纹启用。被用户停用的页面和智能体会保留选择。改动过的来源需要重新确认。
+启动方式见[Windows 启动入口](../README.md#windows-启动入口)。正式、首用验收、源码开发和已有开发构建各有固定入口，不要混用资料目录。
 
-桌宠第一次出现时可直接通过气泡选择、输入并保存名字、配色、语音与回应方式，也可以稍后继续或从引导入口重播。无 Key 的离线脚本体验明确标注；本地 ASR 使用真实的已有模型。Key 经系统加密凭据代理保存，不进入提示词、配置或互动记录。开始页的“保存并开始”会实际测试连接，成功后才切换到该模型并继续响应；失败会显示原因，已经保存的模型和 Key 会保留。
+首次使用全程留在气泡：选择本地部署或远端挂载，按步骤填写所需信息；本地部署显示真实启动结果，远端连接显示真实连接结果，成功后才进入下一步。必填地址和管理令牌也在气泡内完成，不跳转设置页。需要修改时到设置台查看同一份配置。
 
-设置台提供集中编辑：人设中保存完整正文，并查看实际系统前缀的名字/表达、人设和桌面说明各段；显示已保存、待生效、已生效或应用失败。提示词在当前处理批次结束后由 Core 重载，收到确认才报告生效；失败可重试，同一次失败不会被误认为已经应用。输入草稿在冲突和失败后保留。
+- **开始**：查看 Agent 连接与首用状态，重新运行引导或切换部署方式。
+- **人设**：编辑名字、称呼、表达方式和完整提示词；保存后由服务确认实际生效，失败保留草稿。
+- **装扮**：选择原创形态、配色、大小、显示与置顶等桌面行为。
+- **对话**：与 Agent 派单、查看进行中的任务和结果附件。
+- **语音**：显式开始录音，识别结果可确认后再派单；朗读只播放已提交的正式回复。缺模型、缺权限或服务不可用时说明原因，不静默转云端。
+- **QQ 接入**：在气泡或设置页选择并启动客户端，保存机器人账号和管理地址；协议端登录仍在对应实例的管理页完成。
 
-装扮使用两种原创形态、四种配色与三种大小，另有显示、置顶、拖动、减少动画和语音选项。日常聊天、实际触碰与已显示的表情进入同一条时间线；更早记录通过 Core 游标分页读取。清空会清除 Core 的会话/事件数据，旧 Demo 数据只作为一次性迁移来源保留，不再持续写入，也不会在清空后自动复活。
+权限确认优先出现在桌宠气泡，设置台读取同一请求。关闭设置窗口不会结束后台主程序；退出整个桌宠才会停止本机 Agent 服务。
 
-语音最长20秒。只有主动开始录音才申请麦克风；可以跨页查看状态并结束或取消。结束后使用所选本机模型识别；关闭自动发送时先保留识别文字。取消不会把未完成音频送去识别。缺模型或权限会说明原因，不自动转云端。
+## 扩展契约
 
-权限确认优先显示在桌宠气泡，设置台的权限与数据页读取同一请求。选择与具体实例、任务和权限指纹绑定；旧选择不会批准新请求。云端模型使用询问策略，本机预设不会被拿来代表网络授权。
+配置身份是 `pluginId` + `instanceId`，运行权限额外绑定 `generation`。插件清单声明 `provides`、`consumes`、`permissions` 和带版本的 JSON Schema；保存使用 `expectedRevision`，冲突时保留草稿并要求显式重读，不建立影子存储。密钥经凭据代理保存，不进入配置、提示词或互动记录。
 
-开发构建更新后，需要先从桌宠菜单或托盘选择退出，再运行启动器。关闭设置窗口不会结束后台主程序，重复启动会复用正在运行的实例。若更新后只剩扩展等恢复栏目，应先完全退出旧实例，再用原有资料重新启动；不需要清空配置或历史。
+界面贡献只有受控类型，不能注入任意脚本或 DOM：
 
-## 开始页
+| 贡献 | 用途 |
+| --- | --- |
+| `command` | 声明可执行命令，由受监督任务调用 |
+| `shortcut-button`、`hotkey` | 引用本插件已声明的命令 |
+| `settings` | 设置页栏目；`bubble: true` 时也出现在气泡 |
+| `settings-surface` | 由 `ui-settings` 提供侧栏或气泡承载面 |
+| `panel` | 指向插件内的相对页面文件，参与来源指纹 |
 
-普通开始页「日常三节」继续使用已接受的 PB 原创控件。独立评审入口新增 Precision、Hearth、Folio、Prism 四套风格，并明确保留 Workbench 作第五个候选；各有整窗、导航、实际控件与状态样板，未替用户选择生产方案。方案取舍与当前验收状态统一见[五种风格评审](../.trellis/tasks/archive/2026-10/10-30-start-style-families/evidence/qa/start-style-families-review.md)。
+气泡引导使用 `settings` 贡献：`bubble: true` 允许同一表单进入对话，`invitationCommand` 提供只读邀请。`page-qq` 即按此方式同时提供设置页和首次接入邀请。外部贡献必须引用同 owner 已声明的命令，不能冒用应用内置视图；编辑过的页面文件会使旧来源指纹失效。
 
-连接模型提供15个服务分组，可按厂商名、标识或模型名搜索，也可在井格目录与一行一家之间切换。通义千问、Kimi、智谱和MiniMax的国内/国际平台各自保存 Key。选中厂商只改变草稿；“测试连接”检查当前实际在用的连接。“保存并开始”保存后测试，通过才启用；回执分别显示是否保存、这次探测和当前在用者。保存成功但网络授权被拒时，配置和 Key 仍保留，界面不会报告连接成功。测试期间配置发生变化会提示重新确认。ChatGPT使用系统浏览器登录，授权及刷新令牌仍由同一个加密凭据代理管理；登录失效后提示重新登录。
+插件实现应复用现有宿主、任务监督、权限和配置服务，不新增第二套生命周期或后台任务。主要契约见[统一插件模型](../.trellis/spec/shared/adr/0010-unified-plugin-model.md)、[受控 UI 贡献](../.trellis/spec/shared/adr/0001-controlled-ui-contributions.md)和[插件 SDK](../packages/plugin-sdk/src/index.ts)。跨层边界见[项目基线](../.trellis/spec/shared/project-baseline.md)。
 
-“我的桌宠”先显示可交互预览，再提供原生显隐与装扮入口。预览聊天与桌面气泡走同一条会话和记录；表情画到可见帧后才记录。使用向导会显示桌宠并暂时收起设置窗口，可从桌宠菜单重新打开。
+## 验证
 
-“界面配色”提供青港（默认）、翠晓、陶烬三套原创内置方案、浅色/黑夜/跟随系统、36项调色及自定义方案。试色实时预览，保存才保留；关闭配色工作区或离开页面撤销未保存试色。自定义方案的明暗变体独立保存，删除需4秒内再次确认。侧栏和编辑器使用同一份主题记录；旧内置选择迁移到对应新方案，保存的明暗模式与自定义颜色保留。侧栏运行控制暂停真实Core，暂停期间不接受新的聊天或录音。
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm -r typecheck
+pnpm lint
+pnpm format:check
+pnpm test:qa
+pnpm build
+```
 
-任务运行详情和“停止全部任务”放在扩展页，保留原确认流程。
+工作区类型/测试、QA 回归、lint、格式与构建也可用 `pnpm check` 串联；Windows 上 Linux 专属插件会失败，按[Windows 开发指南](41-windows-development.md)分组执行。桌面套件对并发敏感，必要时加 `--maxWorkers=4`。
 
-## 当前风格基础与来源
-
-当前开始页与公共外壳已采用 Uiverse 作者 andrew-demchenk0 的现成控件，配合 Morphicons 支持的 Tabler 图标。具体原件、保留特征、适配范围和最新验收状态统一见[网站控件基础评审](../.trellis/tasks/archive/2026-10/10-30-site-sourced-controls/evidence/qa/site-sourced-controls-review.md)。[Start-Website-Style.cmd](../Start-Website-Style.cmd)采用独立预览资料并打开正常界面，不进入此前的五套原创风格画廊。
-
-## 历史风格探索
-
-双击[Start-Design-Lab.cmd](../Start-Design-Lab.cmd)打开独立 Electron 评审入口。「风格方案」切换 Precision、Hearth、Folio、Prism、Workbench；「Start 视图 / 控件与状态」分别查看业务整窗与可操作样板。样板仅演示本地状态，不代表配置已保存或服务已连接。评审使用独立资料目录，默认 Precision 只是查看起点；「排法对照」保留旧五种摆放，普通启动仍用原资料和日常三节。
-
-五种风格复用同一份业务状态与既有 Core、capture、历史、配置和凭据所有者；模型/Key 内存草稿在家族之上。四套新风格的默认色是各自的评审呈现种子，仅切换方案不会自动保存偏好。明确调色仍走同一主题事务，离开家族撤销未保存试色。菜单、预览夜灯和未发送的预览输入是家族本地状态。五套界面的22组原生复验已通过，完整证据见[五种风格评审](../.trellis/tasks/archive/2026-10/10-30-start-style-families/evidence/qa/start-style-families-review.md)。
-
-后续栏目或桌宠气泡可调用[replicate-then-redesign](../.agents/skills/replicate-then-redesign/SKILL.md)：先区分风格、排法和已选方向的细化。多风格探索要求各自控件语言、完整 frame 与状态板，复用行为与所有者；选定方向后再统一产品 kit。仅更换布局或颜色不能算多种风格。
-
-## 实现来源
-
-“开始”栏的已列主流程已连接真实宿主动作，后端采用独立适配实现，并沿用本项目的插件架构。来源关系如下：
-
-| 层                                             | 实际来源与职责                                                                                      |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| 智能体循环、会话、工具执行                     | 直接复用MIT的Cortico0.2.7，经本项目普通插件接入                                                     |
-| 插件生命周期、任务、权限、版本配置、加密凭据   | 本项目既有宿主与适配，不另建第二套                                                                  |
-| 模型保存/实际探测/启用、OAuth与刷新、显隐/向导 | 本项目实现；对齐参考交互顺序及服务协议，保留本项目权限和CAS语义                                     |
-| 设置外壳与开始页展示                           | Uiverse现成控件代码＋有限语义/尺寸/主题适配；布局、状态反馈与既有角色是本地补充，来源以当前评审为准 |
-| 界面主题                                       | 浏览器端同一UI记录与试色事务，不是另一项远程后台服务                                                |
-
-这不等于完整复制Coopanion后端。当前“管理模型扩展”进入既有插件管理；参考的任意端点高级编辑器没有在本步搬入。真实账号登录和付费服务在线可用性尚未实测；已通过的证据范围统一见[QA状态](../.trellis/tasks/archive/2026-11/11-02-plugin-pet-mvp/evidence/qa/plugin-application-status.md)。
-
-## 普通插件与模型接口
-
-统一配置身份是 pluginId + instanceId；运行权限额外绑定 generation。主要接口为：
-
-| 接口                      | 用途                                                                          |
-| ------------------------- | ----------------------------------------------------------------------------- |
-| app.profile@1 read/change | 同源人设与外观读取、版本检查后的配置变更                                      |
-| agent.conversation@1      | Core 日常输入、状态、历史、提示词重载与互动回执                               |
-| llm.responses@1           | 完整模型 Generation、工具调用、实际用量；模型插件内使用凭据代理               |
-| SDK config.get/save       | 本插件配置快照与受任务/权限约束的自身配置保存                                 |
-| SDK dataDirectory         | 宿主分配的本插件持久目录，仅随声明的 plugin-data 能力交付；不代表任意文件权限 |
-
-Cortico World 的 configure_pet 工具通过 app.profile@1 修改允许的偏好，仍要通过自己的配置权限和 CAS。模型和 UI 没有原始宿主、凭据读取、任意 IPC 或跨插件配置写入入口。新增工具、提供者和页面沿用同一 manifest、来源检查与生命周期。
-
-页面使用既有 panel 贡献，其 entry 是公开 Cortico WebUiPageManifest JSON，包含 id/kind/label/availability/panels/configGroups 等数据。复杂自有浏览器扩展仍需单独的受控集成，不能从 manifest 任意注入脚本。外部页面的普通配置使用本插件 schema；按钮来自同 owner 已声明 command，经受监督任务执行。外部贡献不能冒用应用内置视图。声明的页面文件与 runtime/ui/worker 入口一起参与来源指纹，编辑后旧指纹失效。
-
-插件作者的基础契约见[统一插件模型](../.trellis/spec/shared/adr/0010-unified-plugin-model.md)、[受控UI贡献](../.trellis/spec/shared/adr/0001-controlled-ui-contributions.md)和[SDK](../packages/plugin-sdk/src/index.ts)。本轮 Cortico 接入的正式决策见[ADR0014](../.trellis/spec/shared/adr/0014-cortico-agent-runtime.md)。
-
-## 验证与限制
-
-开发检查运行 pnpm check。真实原生验证分开串行执行：
-
-- node qa/probes/cortico-e2e.mjs：实际 Electron 中的 Core/完整模型结果/工具/取消/重启。
-- node qa/probes/cortico-plugin-e2e.mjs：普通插件发现、来源/配置权限、媒体、记录和代次生命周期。
-- node qa/probes/application-backend-e2e.mjs：气泡流程、同源提示词/记录、语音开关、恢复、历史分页与外部页面动作。
-- node qa/probes/application-model-e2e.mjs：隔离脚本模型经真实 Core 和配置审批执行或拒绝变更。
-- node qa/probes/coopanion-start-ui-e2e.mjs：当前开始页的真实窗口、模型拒绝路径、主题、预览、显隐和重启。
-- node qa/probes/start-model-e2e.mjs：真实宿主中的模型连接、权限、版本冲突与恢复。
-- node qa/probes/application-ui-acceptance.mjs：此前基础版本的完整气泡流程与公开 WAV 录音探针，当前界面以开始页探针为准。
-
-已接受的原创 Start 基础原生、工作区检查与折叠侧栏复验见[原创控件评审](../.trellis/tasks/archive/2026-10/10-29-original-start-controls/evidence/qa/original-controls-review.md)；当前五种风格已通过22组原生复验与完整工作区检查，见[本轮评审](../.trellis/tasks/archive/2026-10/10-30-start-style-families/evidence/qa/start-style-families-review.md)。测试只使用隔离本机资料与公开音频，不需要用户 Key 或付费调用。GUI 探针中的 no-sandbox 仅为已记录的本机测试例外，不构成 OS 沙箱保证；录音授权不使用自动同意标志。最终结果读取相应机器报告，不能把脚本存在或组件测试当成原生通过。
-
-更新通知已提供实际状态与下载/安装动作适配器，可验证选择、进度、重试和稍后。目前没有本项目发布源或安装包，生产界面不伪造可下载版本；真实在线更新需发行条件就绪。
+Windows 原生流程用 `pnpm test:m1:native`；需要真实 Electron 窗口、语音或 QQ 的探针在 `qa/probes/` 串行运行，使用隔离资料与公开音频，不调用付费模型。当前交付验收见 [Windows Agent MVP 实机验收](../.trellis/tasks/archive/2026-11/11-28-windows-pet-agent-mvp/evidence/windows-acceptance.md)；QQ 首次接入的执行范围见[当前任务](../.trellis/tasks/11-18-qq-client-onboarding/prd.md)。

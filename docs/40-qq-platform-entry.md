@@ -1,6 +1,6 @@
 # QQ 接入
 
-QQ 插件将获准的 QQ 消息交给当前 Agent。官方机器人和 OneBot 是两种可独立启停的协议入口，共用该 Agent 的人设、任务与权限。桌宠负责 QQ 插件管理，NapCat、SnowLuma 等协议端负责各自实例的登录与协议设置，Agent 的 Web 管理页负责名单、参与策略与投递。连接经过独立本机宿主时，宿主保管桥接侧的协议凭据。见[本地宿主与桥接说明](../.trellis/tasks/11-13-local-plugin-host-qq-bridge/progress.md)。
+QQ 插件将获准的 QQ 消息交给当前 Agent。官方机器人和 OneBot 是两种可独立启停的协议入口，共用该 Agent 的人设、任务与权限。桌宠负责 QQ 插件管理，NapCat、SnowLuma 等协议端负责各自实例的登录与协议设置，Agent 的 Web 管理页负责名单、参与策略与投递。连接经过独立本机宿主时，宿主保管桥接侧的协议凭据。见[本地宿主与桥接说明](../.trellis/tasks/archive/2026-11/11-13-local-plugin-host-qq-bridge/progress.md)。
 
 当前实现选定 **QQ 官方生产 WebSocket** 和 **OneBot v11 反向 Universal WebSocket，SnowLuma 文件流扩展**。受控验收使用本地协议端、实际 Core/SQLite、编解码器和隔离执行容器；它不代表某个真实 QQ 账号、已安装 SnowLuma 版本或收件设备已经验证。首次上线仍需核对实际版本、账号权限和接收对象。
 

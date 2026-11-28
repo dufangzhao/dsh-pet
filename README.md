@@ -4,7 +4,7 @@
 
 Windows 便携版在气泡内完成 Agent 部署、Magpie 文本模型选择和语音配置。启用语音后可确认转写再派单，也可直接用文字派单。任务附件可从气泡另存，桌宠可以朗读回复。桌宠和设置台共用同一份配置。[Magpie 插件安装](integrations/magpie-pet-agent/README.md) · [共享桌面 Agent](docs/36-shared-desktop-agent.md) · [QQ 首次接入进度](.trellis/tasks/11-18-qq-client-onboarding/prd.md)
 
-项目采用统一插件规范，用户可按需组合角色、语音、模型和其他能力。DSH 可作为集成选项。既有桌面 Demo 和独立服务各有使用说明与验证记录。[插件式桌宠指南](docs/34-plugin-pet-guide.md) · [文字 Agent 服务](docs/35-text-agent-foundation.md) · [服务验收](.trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md)
+项目采用统一插件规范，用户可按需组合角色、语音、模型和其他能力。DSH 可作为集成选项。桌宠、独立 Agent 服务与 QQ 接入各有使用说明和验证记录。[插件式桌宠指南](docs/34-plugin-pet-guide.md) · [文字 Agent 服务](docs/35-text-agent-foundation.md) · [服务验收](.trellis/tasks/archive/2026-11/11-07-text-agent-foundation/evidence/qa/companion-acceptance.md)
 
 ## 启动独立文字服务
 
@@ -20,12 +20,8 @@ QQ 官方机器人与 OneBot 双入口的配置、身份名单、可选语音和
 | **首次体验验收** | 双击 [Start Pet First Use.cmd](<qa/Start Pet First Use.cmd>) | 启动脚本指定的便携包，每次创建独立空白资料，从部署选择气泡开始。 |
 | **源码开发** | 在仓库根目录运行 `pnpm dev` | 重新构建并启动桌面应用，沿用仓库内的 `.cache/pet-prototype-profile` 开发资料。 |
 | **打开已有开发构建** | 双击根目录的 [启动桌宠.cmd](启动桌宠.cmd) | 用项目内的 Electron 打开已有构建和设置台，沿用开发资料。 |
-| **Electron 界面预览** | 双击 [Start-Website-Style.cmd](Start-Website-Style.cmd) | 打开当前开发构建的设置界面，使用独立的 `website-source-preview` 预览资料。需要先安装依赖并完成桌面构建。 |
-| **浏览器样板预览** | 双击 [Preview-Minimal-Settings.cmd](Preview-Minimal-Settings.cmd) 或 [Preview-Website-Styles.cmd](Preview-Website-Styles.cmd) | 分别在浏览器打开精简设置和网站风格的静态样板。 |
 
-日常和首用验收入口均使用 `0.1.0-agent-mvp.20261128.13`（Windows x64）。[Windows Agent MVP 验收与交接](.trellis/tasks/archive/2026-11/11-28-windows-pet-agent-mvp/progress.md)
-
-[Start-Design-Lab.cmd](Start-Design-Lab.cmd) 是历史评审脚本。当前桌面入口未接入五套方案画廊，相关样板见[风格评审记录](.trellis/tasks/archive/2026-10/10-30-start-style-families/evidence/qa/start-style-families-review.md)。
+日常和首用验收入口均使用 `0.1.0-agent-mvp.20261128.13`（Windows x64），已在气泡内通过 A1–A5 全流程验收。[Windows Agent MVP 验收与交接](.trellis/tasks/archive/2026-11/11-28-windows-pet-agent-mvp/progress.md)
 
 ## 工作区目录
 
@@ -61,7 +57,7 @@ Coopanion仅作为交互、设置台与架构参考，本阶段不二开，见[A
 
 ## 开发检查
 
-现有桌面曾在 Node 24.18.0 验证；新文字服务与本轮完整工作区检查使用 Node 26.13.0 + pnpm 11.24.0。安装依赖时默认不运行第三方构建脚本；原生依赖逐项审阅。
+现有桌面与独立服务使用 Node 26.13.0 + pnpm 11.24.0。安装依赖时默认不运行第三方构建脚本；原生依赖逐项审阅。
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
@@ -72,11 +68,9 @@ pnpm format:check
 pnpm test:qa
 ```
 
-或运行 `pnpm check` 一次完成工作区类型/测试、QA回归、lint、格式与构建；该命令不接管真实鼠标或键盘。M6 服务集成测试还会创建和清理自有 Docker 夹具，需预先准备固定 codec/worker 镜像；构建方法和验收层次见[QQ 验收记录](.trellis/tasks/archive/2026-11/11-12-qq-platform-entry/evidence/qa/companion-qq-acceptance.md)与[codec 说明](plugins/qq-media-codec/README.md)，测试不会自动拉取镜像或使用真实账号。
+`pnpm check` 串联工作区类型/测试、QA 回归、lint、格式与构建。Windows 上 Linux 专属插件会失败，按[Windows 开发指南](docs/41-windows-development.md)的分组命令验证。服务端集成测试会创建和清理自有 Docker 夹具，需预先准备固定 codec/worker 镜像；构建方法和验收层次见[QQ 验收记录](.trellis/tasks/archive/2026-11/11-12-qq-platform-entry/evidence/qa/companion-qq-acceptance.md)与[codec 说明](plugins/qq-media-codec/README.md)，测试不会自动拉取镜像或使用真实账号。
 
-M0-01曾为空跑；当前已有真实工作区测试、下载安全测试与Electron集成探针。
-
-Windows上复跑M1自有原生流程：
+Windows 上复跑 M1 自有原生流程：
 
 ```sh
 pnpm test:m1:native
@@ -88,7 +82,7 @@ pnpm test:m1:native
 pnpm dev
 ```
 
-该命令重新构建并运行当前 Demo；通过托盘打开设置台。单独构建用 `pnpm build`；完整 Demo 原生验收用 `node qa/probes/demo-ui-e2e.mjs`，使用已有公开 WAV 假设备并保留真实权限判断，不采集环境音。历史 M0 说话键/ASR/窗口记录分别见[按键记录](.trellis/tasks/archive/2026-11/11-28-legacy-project-records/evidence/qa/V-key.md)、[ASR记录](.trellis/tasks/archive/2026-11/11-28-legacy-project-records/evidence/qa/V-03.md)、[窗口记录](.trellis/tasks/archive/2026-11/11-28-legacy-project-records/evidence/qa/V-06.md)。
+该命令重新构建并启动桌面应用，桌宠和设置台共用同一份开发资料。单独构建用 `pnpm build`。
 
 ## 许可
 

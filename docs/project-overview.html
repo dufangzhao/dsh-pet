@@ -109,7 +109,7 @@
   <div class="mast"><span class="brand">dsh-pet</span><nav aria-label="项目导览"><a href="#architecture">应用架构</a><a href="#modes">Agent 部署</a><a href="#qq">QQ 与气泡</a><a href="#progress">实测进度</a><a href="#roadmap">路线</a><a href="#sources">依据</a></nav></div>
   <main id="main">
     <header>
-      <p class="kicker">目标架构 · 2026 年 11 月 19 日</p>
+      <p class="kicker">Windows Agent MVP · 2026 年 11 月 29 日</p>
       <h1>从桌宠打开整个应用</h1>
       <p class="lead">你在桌宠的<strong>设置 → 插件</strong>中启用 Agent、QQ 和交互能力。Agent 默认由桌宠在本机运行，退出应用时一起停止。选择远端挂载后，服务器可在桌宠退出后继续工作。</p>
     </header>
@@ -127,7 +127,7 @@
       <summary>展开技术栈与源码入口</summary>
       <ul>
         <li>Electron 45 与 React 19 承载桌宠和设置台。原生操作经主进程与受限桥接，网页用 HTTP 命令和 SSE 事件同步状态。 <a href="36-shared-desktop-agent.md">共享桌面设计</a></li>
-        <li>pnpm 工作区使用 TypeScript 6。服务声明 Node 26.13+，通过插件宿主装配 Cortico、模型连接、State4 SQLite 和执行提供者。 <a href="../apps/companion-service/src/service.ts">服务装配</a> · <a href="../packages/companion-runtime/src/plugin-host.ts">插件宿主</a></li>
+        <li>pnpm 工作区使用 TypeScript 6。服务声明 Node 26.13+，通过插件宿主装配 Cortico、模型连接、SQLite 状态插件和执行提供者。 <a href="../apps/companion-service/src/service.ts">服务装配</a> · <a href="../packages/companion-runtime/src/plugin-host.ts">插件宿主</a></li>
         <li>本地宿主负责接入授权与协议收发，经认证桥接交给服务。公共契约、插件 SDK、权限及任务生命周期由共享包提供。 <a href="../packages/local-host/src/kernel.ts">本地宿主</a> · <a href="../packages/contracts/src/companion.ts">对外契约</a></li>
       </ul>
     </details>
@@ -149,25 +149,25 @@
       </figure>
     </section>
     <section id="progress" aria-labelledby="progress-title">
-      <p class="kicker">已有证据</p><h2 id="progress-title">旧版验证了哪些运行能力？</h2>
-      <p class="intro">以下三组记录来自 Windows x64 便携包 preview.11。默认本地 Agent 随桌宠启停、QQ 部署入口与通用气泡贡献仍需按上面的目标验收。</p>
+      <p class="kicker">当前交付</p><h2 id="progress-title">Windows Agent MVP 已通过全流程验收</h2>
+      <p class="intro">Windows x64 便携包 <code>0.1.0-agent-mvp.20261128.13</code> 已在全新资料中通过 A1–A5：气泡内完成本地或远端 Agent 启动、真实 Magpie 文本模型连接与首用引导，经 ASR 接单并返回实际文件，由 TTS 朗读结果，覆盖权限拒绝、模型不可用、中断续接、远端鉴权、退出回收和重启恢复。第一代桌面 Demo、旧模型连接入口与视觉探索脚本已退场，仓库只保留统一插件架构。</p>
       <div class="proof">
-        <article><span class="tally">5<small> / 5</small></span><h3>QQ 本地宿主</h3><p>旧版使用受控协议端，验证了授权启动、关闭管理界面、重连同一宿主及显式停止。</p></article>
-        <article><span class="tally">7<small> / 7</small></span><h3>同一服务的跨端记录</h3><p>当时在 Windows 上预先独立启动 Agent。桌宠退出后 Edge 能继续提问，重连后两端显示相同消息 ID。</p></article>
-        <article><span class="tally">5<small> / 5</small></span><h3>后台任务与产物</h3><p>Windows 客户端连接 Docker Desktop 上的 Linux Agent。取消一项工作后，另一项继续完成；浏览器下载与原生保存的文件逐字节相同。</p></article>
+        <article><span class="tally">5<small> / 5</small></span><h3>首用全流程</h3><p>A1–A5 覆盖部署选择、模型连接、语音、任务附件与各类失败反馈，全部通过。</p></article>
+        <article><span class="tally">8<small> / 8</small></span><h3>统一架构子任务</h3><p>文本基础、共享桌面、人设记忆、语音输入输出、QQ 与本地宿主桥均已归档。</p></article>
+        <article><span class="tally">12<small> 个</small></span><h3>桌面内置插件</h3><p>桌宠、设置台、语音与音频由可启停的内置插件组成；QQ 引导与协议插件独立管理。</p></article>
       </div>
       <dl class="ledger">
         <div><dt>人设与记忆</dt><dd>服务保存人设和可编辑的事实，已按身份限制可见范围。跨私聊与公共群聊共享哪些记忆，仍需逐场景验收。 <a href="37-persona-and-memory.md">人设与记忆</a></dd></div>
-        <div><dt>共享语音</dt><dd>已有结束录音后转写并发送、桌宠朗读正式回复两条路径。公开样本的真实识别和一次真实短句合成已有记录，Windows 物理麦克风与扬声器联测待做。 <a href="../.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/acceptance.md">识别记录</a> · <a href="../.trellis/tasks/archive/2026-11/11-11-shared-speech-output/evidence/companion-speech-output/acceptance.md">合成记录</a></dd></div>
-        <div><dt>QQ 双协议</dt><dd>官方机器人和 OneBot 已有受控收发、重连和去重记录。Windows 便携版已在气泡保存账号和管理地址，重启桌宠与宿主后读回了相同配置。协议端部署、真实登录及好友收件仍待验收。 <a href="../.trellis/tasks/11-18-qq-client-onboarding/prd.md">首次接入</a> · <a href="../.trellis/tasks/11-13-local-plugin-host-qq-bridge/progress.md">桥接记录</a></dd></div>
-        <div><dt>Trellis 总体进度</dt><dd>统一架构父任务列出的 8 个子任务中，7 个已归档。本地宿主与 QQ 桥仍在进行，原 preview.9 ZIP 的复验等待原件。设置页迁移另列为预览任务，等待视觉确认。Windows 全量测试还留有平台差异。 <a href="../.trellis/tasks/11-06-unified-companion-architecture/task.json">父任务</a> · <a href="41-windows-development.md">Windows 交接</a></dd></div>
+        <div><dt>共享语音</dt><dd>结束录音后转写并发送、桌宠朗读正式回复两条路径已有受控记录；MVP 使用虚拟音频线验证了真实采集、识别与合成。Windows 物理麦克风与扬声器联测仍待做。 <a href="../.trellis/tasks/archive/2026-11/11-09-shared-voice-input/evidence/companion-voice-input/acceptance.md">识别记录</a> · <a href="../.trellis/tasks/archive/2026-11/11-11-shared-speech-output/evidence/companion-speech-output/acceptance.md">合成记录</a></dd></div>
+        <div><dt>QQ 双协议</dt><dd>官方机器人和 OneBot 已有受控收发、重连和去重记录；本地宿主桥已归档。QQ 首次接入仍在推进，协议端部署、真实账号登录及好友收件待验收。 <a href="../.trellis/tasks/11-18-qq-client-onboarding/prd.md">首次接入</a> · <a href="../.trellis/tasks/archive/2026-11/11-13-local-plugin-host-qq-bridge/progress.md">桥接记录</a></dd></div>
+        <div><dt>Trellis 总体进度</dt><dd>统一架构父任务的 8 个子任务全部归档，第一代插件与旧 UI 探索已退场。当前活跃功能任务是 QQ 客户端接入；Windows 全量门禁按平台分组执行。 <a href="../.trellis/tasks/11-06-unified-companion-architecture/task.json">父任务</a> · <a href="../.trellis/tasks/archive/2026-11/11-28-windows-pet-agent-mvp/progress.md">MVP 交接</a> · <a href="41-windows-development.md">Windows 开发</a></dd></div>
       </dl>
     </section>
     <section id="roadmap" aria-labelledby="roadmap-title">
       <p class="kicker">从当前版本继续</p><h2 id="roadmap-title">先验证真实使用，再扩展能力</h2>
       <ol class="road">
-        <li class="current"><span class="step">桌宠与 Agent</span><div><h3>分别验收本地退出和远端断开</h3><p>从桌宠启用 Agent，退出后确认自管本机实例停止，重开后读回历史。另挂载服务器实例，退出桌宠后由第二个入口继续对话。 <a href="../.trellis/spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md">目标架构与验收</a></p></div></li>
-        <li><span class="step">近期 · Windows / QQ</span><div><h3>从插件栏走到一次真实私聊</h3><p>选择连接服务，打开该实例的管理页完成登录，回到桌宠核对账号与桥接。再由一位同意参与的好友发起私聊，对照协议回执和收件窗口里的回复。 <a href="40-qq-platform-entry.md">私聊验收步骤</a></p></div></li>
+        <li><span class="step">已验证 · 桌宠与 Agent</span><div><h3>本地启停、远端鉴权与重启恢复</h3><p>MVP 的 A1、A4 已在 Windows 便携包上覆盖本地 Agent 启动、退出回收、远端鉴权与同一资料的历史读回。 <a href="../.trellis/spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md">目标架构与验收</a></p></div></li>
+        <li class="current"><span class="step">当前 · Windows / QQ</span><div><h3>从插件栏走到一次真实私聊</h3><p>选择连接服务，打开该实例的管理页完成登录，回到桌宠核对账号与桥接。再由一位同意参与的好友发起私聊，对照协议回执和收件窗口里的回复。 <a href="40-qq-platform-entry.md">私聊验收步骤</a></p></div></li>
         <li><span class="step">随后 · 真机语音</span><div><h3>量出说话、应答与打断的时间</h3><p>在指定的麦克风、扬声器和模型路由上先跑一次完整对话。后续实时语音单独立项，记录首个有效输出与打断至静音的 p50 / p95，再定延迟目标。</p></div></li>
         <li><span class="step">后续 · 父任务目标</span><div><h3>验证记忆边界、媒体作业和引擎替换</h3><p>用私聊与群聊用例检查记忆披露。让一个图片或视频作业在聊天期间完成并返回正确对象。最后接入第二个真实 Agent 引擎，复用相同验收场景。</p></div></li>
       </ol>
@@ -176,9 +176,9 @@
       <li><a href="../.trellis/spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md">当前方向 · 桌宠主入口与两种 Agent 生命周期</a></li><li><a href="../CONTEXT.md">项目术语 · 应用核心、服务与插件</a></li>
       <li><a href="../.trellis/spec/shared/adr/0015-independent-continuous-agent-runtime.md">ADR-0015 · Agent、会话与工作归属</a></li><li><a href="../.trellis/spec/shared/adr/0016-cloud-service-and-pluggable-features.md">ADR-0016 · 服务部署与功能插件</a></li>
       <li><a href="../.trellis/tasks/11-06-unified-companion-architecture/implement.md">Trellis · 分阶段目标与验收条件</a></li><li><a href="../.trellis/tasks/archive/2026-11/11-16-windows-service-deployment/evidence/windows-service-acceptance.md">Windows · 打包、共享对话与文件验收</a></li>
-      <li><a href="42-windows-agent-service.md">Windows · 本地服务启停与可用能力</a></li><li><a href="../.trellis/tasks/11-01-minimal-settings-migration/prd.md">设置页 · 独立预览范围</a></li>
+      <li><a href="42-windows-agent-service.md">Windows · 本地服务启停与可用能力</a></li><li><a href="../.trellis/tasks/archive/2026-11/11-01-minimal-settings-migration/prd.md">设置页迁移 · 已归档范围</a></li>
     </ul></section>
   </main>
-  <footer><div class="foot"><span>目标架构更新于 2026 年 11 月 19 日 · 验收记录保留原测试环境与版本</span><a href="#top">回到顶部 ↑</a></div></footer>
+  <footer><div class="foot"><span>导览更新于 2026 年 11 月 29 日 · 验收记录保留原测试环境与版本</span><a href="#top">回到顶部 ↑</a></div></footer>
 </body>
 </html>

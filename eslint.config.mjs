@@ -15,7 +15,6 @@ export default [
       '**/.model-cache/**',
       '**/.companion-data/**',
       'docs/**',
-      'research/**',
       'qa/**',
       'Coopanion/**', // User-provided reference clone; not this project's source.
     ],
