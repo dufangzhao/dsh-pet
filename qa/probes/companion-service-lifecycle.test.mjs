@@ -122,7 +122,11 @@ test(
 
 test(
   'explicit execution image persists through omitted and identical options without revision churn',
-  { timeout: 30000 },
+  {
+    timeout: 30000,
+    // cloud-exec is a Linux-only plugin; the host never admits it on Windows.
+    skip: process.platform === 'win32' ? 'cloud-exec is Linux-only' : false,
+  },
   async (t) => {
     // This reference is configuration-only: no task/code is submitted and no Docker availability is claimed.
     const options = {

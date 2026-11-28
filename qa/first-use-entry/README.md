@@ -1,6 +1,6 @@
 # 首次使用独立入口
 
-在资源管理器双击 [Start Pet First Use.cmd](<../Start Pet First Use.cmd>)。脚本每次创建独立资料目录，打开桌宠并显示所用的便携包版本。正式使用、源码开发和预览入口见[项目启动说明](../../README.md#windows-启动入口)。
+在资源管理器双击 [Start Pet First Use.cmd](<../Start Pet First Use.cmd>)。脚本每次创建独立资料目录，打开桌宠并显示所用的便携包版本。正式使用、源码开发和已有开发构建入口见[项目启动说明](../../README.md#windows-启动入口)。
 
 首次打开应在气泡看到「自动部署本地 Agent」和「连接远端 Agent」。点选前部署方式为 `unset`、修订号为 `1`，本地 Agent 尚未启动，设置窗隐藏。实机验收见 [Windows Agent MVP 实机验收](../../.trellis/tasks/archive/2026-11/11-28-windows-pet-agent-mvp/evidence/windows-acceptance.md)。
 
