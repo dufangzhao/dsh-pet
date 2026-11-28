@@ -20,7 +20,7 @@
 ### Main Changes
 
 - 完成 Windows 原生 Agent 服务与预览版桌面的真机验收交接：preview.10 与 preview.11 打包生命周期各 5/5，桌宠、设置页与 Edge 共享 Agent 对话 7/7，Windows 桌面与 Edge 的任务取消、桌面退出后继续完成、下载与原生保存 5/5；本地 Magpie 模型连接 `codex/gpt-6.1-sol` 验证通过，耗时 3517 ms，重启后消息保留。
-- 重写 `docs/41-windows-development-handoff.md` 为 2026-11-18 交接版：明确从 `main` 继续、环境安装、桌面与服务启动、已有服务连接、已验与未完成事项，以及 Windows 上完整 `pnpm check` 不会全绿的原因。`docs/42-windows-agent-service.md` 与 `qa/companion-desktop-acceptance.md` 中指向 11-16 验收文档的链接同步改为归档路径。
+- 重写 `docs/41-windows-development.md` 为 2026-11-18 交接版：明确从 `main` 继续、环境安装、桌面与服务启动、已有服务连接、已验与未完成事项，以及 Windows 上完整 `pnpm check` 不会全绿的原因。`docs/42-windows-agent-service.md` 与 `.trellis/tasks/archive/2026-11/11-08-shared-desktop-agent-entry/evidence/qa/companion-desktop-acceptance.md` 中指向 11-16 验收文档的链接同步改为归档路径。
 - 新增 `qa/fixtures/local-host/evidence/`：3 份 `report.json`、3 张 `running.png` 与说明文件；三份报告的 `native.userData` 已从本机绝对路径脱敏为 `.cache/...` 仓库相对路径，说明文件记录每个文件的大小与 SHA-256。
 - 将 `.trellis/tasks/11-16-windows-service-deployment/progress.md` 标记为 completed，补齐 Handoff 段落；`task.json` 记录最终工作提交 `570a5e450378a94697b9fb1e4b2ad12c19481b62`、12 个 `workCommits` 和 handoff 证据路径，随后由 `task.py archive` 移动到 `.trellis/tasks/archive/2026-11/11-16-windows-service-deployment/`。
 - 推送前本地 `main` 比 `origin/main` 领先 10 个既有提交，本次新增交接文档、证据、任务记录和归档提交；采用 fast-forward 推送，不建 PR、不改写历史、不 amend。`.cache/`、`node_modules/`、`.companion-data/`、密钥和聊天数据均未提交。
@@ -101,7 +101,7 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 
 ### Main Changes
 
-- [架构决策](../../../docs/adr/0017-pet-entry-and-agent-lifecycle.md)和[项目导览](../../../docs/project-overview.html)区分了桌宠管理的本机 Agent 与挂载的远端 Agent。QQ 插件拥有配置流程，气泡负责呈现问题并回传操作。
+- [架构决策](../../spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md)和[项目导览](../../../docs/project-overview.html)区分了桌宠管理的本机 Agent 与挂载的远端 Agent。QQ 插件拥有配置流程，气泡负责呈现问题并回传操作。
 - [QQ 插件设置](../../../docs/40-qq-platform-entry.md#从桌宠开始接入)可独立启停本机宿主。设置页按客户端保存管理地址，气泡与设置共用选择和账号。切换客户端后会拒绝打开过期地址。
 
 ### Git Commits
@@ -173,7 +173,7 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 
 ### Main Changes
 
-- `pet.ui-settings` 提供侧栏和气泡入口，`pet.page-qq` 注册「QQ 接入」并沿用原接入服务。普通插件用配置 Schema 和激活入口注册表单。可运行示例与 DSH 内置包对应关系见[设置栏目契约](../../../docs/adr/0001-controlled-ui-contributions.md#插件怎样增加一个设置栏)。
+- `pet.ui-settings` 提供侧栏和气泡入口，`pet.page-qq` 注册「QQ 接入」并沿用原接入服务。普通插件用配置 Schema 和激活入口注册表单。可运行示例与 DSH 内置包对应关系见[设置栏目契约](../../spec/shared/adr/0001-controlled-ui-contributions.md#插件怎样增加一个设置栏)。
 
 
 ### Git Commits
@@ -207,7 +207,7 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 
 ### Main Changes
 
-- 插件管理器在 QQ 启用时提供独立配置入口。停用 QQ 后收回两个窗口的入口，并丢弃已经失效的读取结果。[设置入口约定](../../../docs/adr/0001-controlled-ui-contributions.md)
+- 插件管理器在 QQ 启用时提供独立配置入口。停用 QQ 后收回两个窗口的入口，并丢弃已经失效的读取结果。[设置入口约定](../../spec/shared/adr/0001-controlled-ui-contributions.md)
 
 
 ### Git Commits
@@ -284,6 +284,59 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 | Hash | Message |
 |------|---------|
 | `b5904f4` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 9: 整理文档与任务交接归档
+
+**Date**: 2026-11-28
+**Task**: 整理文档与任务交接归档
+**Branch**: `main`
+
+### Summary
+
+项目历史文档、交接和验收归入 Trellis，现行说明与 QA 入口留在原工作流。迁移明细、测试和既有问题见[本次验收记录](../../tasks/archive/2026-11/11-28-docs-and-evidence-organization/progress.md)。
+
+### Git Commits
+
+本轮工作保留在工作区，暂存区为空。
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 10: Windows 桌宠 Agent MVP 阶段交接
+
+**Date**: 2026-11-28
+**Task**: Windows 桌宠 Agent MVP 阶段交接
+**Branch**: `main`
+
+### Summary
+
+完成 Windows Agent、模型语音和文档链路的阶段提交，归档已完成任务。当前候选、实机结果和 A4/A5 剩余验收统一见 .trellis/tasks/11-28-windows-pet-agent-mvp/progress.md。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `33c29be` | (see git log) |
+| `3739b0c` | (see git log) |
 
 ### Testing
 
