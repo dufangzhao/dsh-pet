@@ -92,6 +92,17 @@ export const PET_COPY = {
   readFailed: '读取宿主状态失败，界面保留最近一次快照。',
   /** 演示脚本给出的回复必须带着这个标签，不能让人误以为是 AI 说的。 */
   replyTag: '脚本演示｜',
+  /** 回复附件：名字与大小都来自回复本身，这里只说动作和结果。 */
+  replyMaterialSaveTitle(name: string): string {
+    return `保存 ${name}`;
+  },
+  replyMaterialSaved(name: string, size: string): string {
+    return `已保存 ${name}（${size}）`;
+  },
+  replyMaterialCancelled: '已取消，没有写入文件',
+  replyMaterialSaveFailed(reason: string): string {
+    return `没有保存成功：${reason}`;
+  },
   errorPrefix: '出错：',
   /** 日常文字输入走宿主既有 sendText：不新建会话，也不本地回显。 */
   send: '发送',

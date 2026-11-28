@@ -125,6 +125,10 @@ export interface DesktopCompanionBridge {
   saveArtifact(
     input: DesktopCompanionTarget & { readonly artifactId: string },
   ): Promise<Result<DesktopArtifactSave>>;
+  /** Saves a material the reply already carries; the renderer never names its own bytes. */
+  saveMaterial(
+    input: DesktopCompanionTarget & { readonly materialId: string },
+  ): Promise<Result<DesktopArtifactSave>>;
   readMagpieCatalog(
     input: DesktopCompanionTarget & { readonly source?: CompanionMagpieSource },
   ): Promise<Result<CompanionMagpieCatalog>>;
@@ -158,6 +162,7 @@ export const DESKTOP_COMPANION_IPC = {
   forgetFact: 'companion:desktop:v1:forgetFact',
   readTask: 'companion:desktop:v1:readTask',
   saveArtifact: 'companion:desktop:v1:saveArtifact',
+  saveMaterial: 'companion:desktop:v1:saveMaterial',
   readMagpieCatalog: 'companion:desktop:v1:readMagpieCatalog',
   saveModel: 'companion:desktop:v1:saveModel',
   testModel: 'companion:desktop:v1:testModel',

@@ -259,25 +259,27 @@ export async function writeModelCredential(
     : { ok: true, value: view };
 }
 
-/** Authenticated bytes; caller owns bounded streaming and actual body cleanup. */
-export async function fetchArtifact(
+/**
+ * Authenticated bytes behind one id; caller owns bounded streaming and actual body cleanup.
+ *
+ * 产物和材料都是「按 id 取一段声明了长度的字节」，差别只有路径前缀，所以共用这一份：
+ * 超时、重定向拒绝、失败响应取消和状态码映射只在这里写一次。
+ */
+async function fetchBytes(
   transport: ClientTransport,
-  artifactId: string,
+  path: string,
   signal?: AbortSignal,
 ): Promise<Result<Response>> {
   const deadline = AbortSignal.timeout(120_000);
   try {
-    const response = await fetch(
-      `${transport.baseUrl}/api/artifacts/${encodeURIComponent(artifactId)}`,
-      {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${transport.token}` },
-        credentials: 'omit',
-        cache: 'no-store',
-        redirect: 'error',
-        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-      },
-    );
+    const response = await fetch(`${transport.baseUrl}${path}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${transport.token}` },
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    });
     if (!response.ok) {
       await response.body?.cancel();
       return { ok: false, error: statusError(response.status) };
@@ -286,6 +288,24 @@ export async function fetchArtifact(
   } catch {
     return { ok: false, error: deadline.aborted ? makeError('timeout') : networkError() };
   }
+}
+
+/** Authenticated bytes; caller owns bounded streaming and actual body cleanup. */
+export function fetchArtifact(
+  transport: ClientTransport,
+  artifactId: string,
+  signal?: AbortSignal,
+): Promise<Result<Response>> {
+  return fetchBytes(transport, `/api/artifacts/${encodeURIComponent(artifactId)}`, signal);
+}
+
+/** Authenticated material bytes; same bounded-streaming contract as artifacts. */
+export function fetchMaterial(
+  transport: ClientTransport,
+  materialId: string,
+  signal?: AbortSignal,
+): Promise<Result<Response>> {
+  return fetchBytes(transport, `/api/materials/${encodeURIComponent(materialId)}`, signal);
 }
 
 export async function getArtifact(

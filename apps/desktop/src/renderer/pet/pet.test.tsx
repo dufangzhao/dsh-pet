@@ -583,6 +583,32 @@ describe('气泡、提示与菜单', () => {
     expect(html).toContain('aria-label="收起气泡"');
   });
 
+  it('回复附件挂在正文之后，只有附件时气泡也仍然显示', () => {
+    const html = markup(
+      <PetBubble
+        state="replying"
+        text="验收清单在这里。"
+        lifetimeMs={null}
+        composer={<ul data-testid="pet-reply-materials"><li>验收清单.md</li></ul>}
+      />,
+    );
+    expect(html.indexOf('data-testid="pet-reply-materials"')).toBeGreaterThan(
+      html.indexOf('验收清单在这里。'),
+    );
+    expect(html).toContain('data-compose="true"');
+    // 只有附件、没有正文时气泡仍要出来，否则用户看不到可保存的文件。
+    expect(
+      markup(
+        <PetBubble
+          state="replying"
+          text={null}
+          lifetimeMs={null}
+          composer={<ul data-testid="pet-reply-materials" />}
+        />,
+      ),
+    ).toContain('data-testid="pet-bubble"');
+  });
+
   it('必答的部署问题不给收起按钮，避免跳过首用', () => {
     const required = markup(
       <PetBubble state="idle" text="要在哪里运行 Agent？" lifetimeMs={null} closable={false} />,

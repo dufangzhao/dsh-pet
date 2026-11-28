@@ -38,6 +38,7 @@ import { PetBubble } from './PetBubble.js';
 import { PetComposer } from './PetComposer.js';
 import { PetMenu } from './PetMenu.js';
 import { PetTools } from './PetTools.js';
+import { ReplyMaterials } from './ReplyMaterials.js';
 import { SharedSpeechPlaybackMount } from '../speech-output/shared-playback-owner.js';
 import { usePetSpeechStatus } from './use-pet-speech.js';
 import { useConsoleVoice, type ConsoleVoice } from '../console/use-console-voice.js';
@@ -501,6 +502,16 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       ? invitation
       : null;
   const bubbleText = visibleInvitation?.text ?? (showMessage ? message : null);
+  // 附件只挂在**这一条回复**的气泡上：出错提示、插件邀请都不带附件，也不从正文猜文件名。
+  // key 用回复 id + 连接代次：换一条回复或换一个连接就整块重挂，上一份的「已保存/失败」不会落到新回复上。
+  const replyKey = `${reply?.id ?? ''}:${serviceState?.connectionId ?? ''}`;
+  // showMessage 一起参与判断：气泡收起后 text 变 null，附件若还挂着就会把气泡顶回来。
+  const replyDocument =
+    showMessage && notice === null && reply?.content?.kind === 'text-document'
+      ? reply.content.material
+      : null;
+  const replyMaterials = showMessage && notice === null ? (reply?.materials ?? []) : [];
+  const replyAttachable = replyDocument !== null || replyMaterials.length > 0;
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const toolsRef = useRef<HTMLDivElement | null>(null);
@@ -1142,6 +1153,17 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             speed={profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed}
             reducedMotion={reducedMotion}
             onGeometryChange={resyncHitShapes}
+            composer={
+              visibleInvitation === null && replyAttachable ? (
+                <ReplyMaterials
+                  key={replyKey}
+                  materials={replyMaterials}
+                  document={replyDocument}
+                  save={companion.saveMaterial}
+                  onGeometryChange={resyncHitShapes}
+                />
+              ) : null
+            }
             onDismiss={() => {
               if (visibleInvitation !== null) {
                 visibleInvitation.dismiss();
@@ -1151,10 +1173,13 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             }}
             {...(visibleInvitation === null
               ? {
-                  lifetimeMs: bubbleLifetime(
-                    bubbleText,
-                    profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed,
-                  ),
+                  // 有附件时不自动收起：保存按钮得留到用户自己关掉。
+                  lifetimeMs: replyAttachable
+                    ? null
+                    : bubbleLifetime(
+                        bubbleText,
+                        profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed,
+                      ),
                   onExit: () => setClosedBubble(messageKey),
                 }
               : {

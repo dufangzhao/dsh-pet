@@ -1351,6 +1351,67 @@ body {
   outline: 2px solid var(--pet-popover-focus);
   outline-offset: 1px;
 }
+/* 回复附件：一行一个真文件名，点名字就保存，尺寸与选项按钮一致。 */
+.pet-bubble__materials {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 2px 13px;
+  padding: 0;
+  list-style: none;
+}
+.pet-bubble__material {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pet-bubble__material-save {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 26px;
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.pet-bubble__material-save:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.pet-bubble__material-save[aria-disabled='true'] {
+  cursor: progress;
+}
+.pet-bubble__material-save:focus-visible {
+  outline: 2px solid var(--pet-popover-focus);
+  outline-offset: 1px;
+}
+.pet-bubble__material-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pet-bubble__material-size {
+  flex: 0 0 auto;
+  color: var(--pet-popover-muted);
+}
+.pet-bubble__material-note {
+  padding-left: 10px;
+  color: var(--pet-popover-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pet-bubble__material-note[data-failed='true'] {
+  color: var(--pet-error);
+}
 /* 首次引导的远端地址与令牌：就在气泡里填，尺寸跟选项一样紧凑。 */
 .pet-bubble__form {
   display: flex;

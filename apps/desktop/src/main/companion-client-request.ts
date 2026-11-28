@@ -182,6 +182,11 @@ export async function handleDesktopCompanionRequest(
       return denied('invalid-input');
     return controller.saveArtifact({ ...target, artifactId: body['artifactId'] }, source.senderId);
   }
+  if (action === 'saveMaterial') {
+    if (!exactKeys(body, ['connectionId', 'materialId']) || !id(body['materialId']))
+      return denied('invalid-input');
+    return controller.saveMaterial({ ...target, materialId: body['materialId'] }, source.senderId);
+  }
   if (action === 'saveModel' || action === 'testModel') {
     const command = record(body['command'] ?? null);
     const hasMagpie = command !== null && Object.hasOwn(command, 'magpie');

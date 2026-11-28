@@ -91,6 +91,7 @@ import type {
 } from './companion-client-types.js';
 import {
   saveCompanionArtifact,
+  saveCompanionMaterial,
   isCommittedArtifactSave,
   type ArtifactSaveCommit,
 } from './companion-artifact.js';
@@ -1393,6 +1394,41 @@ export class DesktopCompanionController {
           saveCompanionArtifact(
             transport,
             artifact,
+            this.destination,
+            senderId,
+            signal,
+            () => this.#current(connection),
+            commit,
+          ),
+        commit,
+      );
+    } catch (error) {
+      return { ok: false, error: problem(error) };
+    }
+  }
+  /** A reply material is only ever one the service attached to a message we already hold. */
+  async saveMaterial(
+    input: DesktopCompanionTarget & { materialId: string },
+    senderId: number,
+  ): Promise<Result<DesktopArtifactSave>> {
+    try {
+      const connection = this.#binding(input);
+      const materials = (this.#state.snapshot?.messages ?? []).flatMap((message) => [
+        ...(message.materials ?? []),
+        ...(message.content?.kind === 'text-document' ? [message.content.material] : []),
+      ]);
+      const material = materials.find((item) => item.id === input.materialId);
+      if (!material) return fail('invalid-input');
+      const commit: ArtifactSaveCommit = Object.freeze({
+        source: connection.source,
+        connectionId: connection.id,
+      });
+      return await this.#run(
+        connection,
+        (transport, signal) =>
+          saveCompanionMaterial(
+            transport,
+            material,
             this.destination,
             senderId,
             signal,

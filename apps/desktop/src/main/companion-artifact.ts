@@ -4,10 +4,11 @@ import path from 'node:path';
 import {
   makeError,
   type CompanionArtifact,
+  type CompanionMaterialRef,
   type DesktopArtifactSave,
   type Result,
 } from '@pet/contracts';
-import { fetchArtifact, type ClientTransport } from '@pet/text-client/protocol';
+import { fetchArtifact, fetchMaterial, type ClientTransport } from '@pet/text-client/protocol';
 import type {
   DesktopArtifactDestination,
   DesktopCompanionSource,
@@ -29,22 +30,25 @@ export function isCommittedArtifactSave(
   );
 }
 
-/** A native user choice is the only source of a local destination; bytes never cross JSON IPC. */
-export async function saveCompanionArtifact(
-  transport: ClientTransport,
-  artifact: CompanionArtifact,
+/**
+ * A native user choice is the only source of a local destination; bytes never cross JSON IPC.
+ * Artifacts and materials share this path: both are named, size-declared byte streams behind
+ * the same authenticated GET, so the caps, the temp file and the publication fence stay one.
+ */
+async function saveStream(
+  name: string,
+  sizeBytes: number,
+  request: (signal: AbortSignal) => Promise<Result<Response>>,
   destination: DesktopArtifactDestination,
   senderId: number,
   signal: AbortSignal,
   current: () => boolean,
   commit?: ArtifactSaveCommit,
 ): Promise<Result<DesktopArtifactSave>> {
-  if (artifact.sizeBytes > 64 * 1024 * 1024)
-    return { ok: false, error: makeError('quota-exceeded', false) };
-  const selected = await destination.choose(artifact.name, senderId, signal);
+  if (sizeBytes > 64 * 1024 * 1024) return { ok: false, error: makeError('quota-exceeded', false) };
+  const selected = await destination.choose(name, senderId, signal);
   if (!current() || signal.aborted) return { ok: false, error: makeError('stale-owner', false) };
-  if (selected === null)
-    return { ok: true, value: { status: 'cancelled', name: artifact.name, sizeBytes: 0 } };
+  if (selected === null) return { ok: true, value: { status: 'cancelled', name, sizeBytes: 0 } };
   if (!path.isAbsolute(selected)) return { ok: false, error: makeError('invalid-input', false) };
   const target = path.resolve(selected);
   const directory = path.dirname(target);
@@ -53,11 +57,11 @@ export async function saveCompanionArtifact(
   const owned = await file.stat();
   let published = false;
   try {
-    const result = await fetchArtifact(transport, artifact.id, signal);
+    const result = await request(signal);
     if (!result.ok) return result;
     const response = result.value;
     const size = response.headers.get('content-length');
-    if (size !== null && Number(size) !== artifact.sizeBytes) {
+    if (size !== null && Number(size) !== sizeBytes) {
       await response.body?.cancel();
       return { ok: false, error: makeError('conflict', false) };
     }
@@ -71,7 +75,7 @@ export async function saveCompanionArtifact(
         const next = await reader.read();
         if (next.done) break;
         count += next.value.byteLength;
-        if (count > artifact.sizeBytes || count > 64 * 1024 * 1024)
+        if (count > sizeBytes || count > 64 * 1024 * 1024)
           return { ok: false, error: makeError('quota-exceeded', false) };
         // FileHandle.write may make a short write; writeFile drains the whole chunk.
         await file.writeFile(next.value);
@@ -80,7 +84,7 @@ export async function saveCompanionArtifact(
       await reader.cancel();
       reader.releaseLock();
     }
-    if (count !== artifact.sizeBytes) return { ok: false, error: makeError('conflict', false) };
+    if (count !== sizeBytes) return { ok: false, error: makeError('conflict', false) };
     await file.sync();
     await file.close();
     // No publication begins after retirement; the controller waits an entered rename before replacement.
@@ -89,7 +93,7 @@ export async function saveCompanionArtifact(
     published = true;
     const saved: Result<DesktopArtifactSave> = {
       ok: true,
-      value: { status: 'saved', name: artifact.name, sizeBytes: count },
+      value: { status: 'saved', name, sizeBytes: count },
     };
     if (commit) committedSaves.set(commit, saved);
     return saved;
@@ -112,4 +116,46 @@ export async function saveCompanionArtifact(
         await unlink(temporary);
     }
   }
+}
+
+export async function saveCompanionArtifact(
+  transport: ClientTransport,
+  artifact: CompanionArtifact,
+  destination: DesktopArtifactDestination,
+  senderId: number,
+  signal: AbortSignal,
+  current: () => boolean,
+  commit?: ArtifactSaveCommit,
+): Promise<Result<DesktopArtifactSave>> {
+  return saveStream(
+    artifact.name,
+    artifact.sizeBytes,
+    (signal) => fetchArtifact(transport, artifact.id, signal),
+    destination,
+    senderId,
+    signal,
+    current,
+    commit,
+  );
+}
+
+export async function saveCompanionMaterial(
+  transport: ClientTransport,
+  material: CompanionMaterialRef,
+  destination: DesktopArtifactDestination,
+  senderId: number,
+  signal: AbortSignal,
+  current: () => boolean,
+  commit?: ArtifactSaveCommit,
+): Promise<Result<DesktopArtifactSave>> {
+  return saveStream(
+    material.name,
+    material.sizeBytes,
+    (signal) => fetchMaterial(transport, material.id, signal),
+    destination,
+    senderId,
+    signal,
+    current,
+    commit,
+  );
 }

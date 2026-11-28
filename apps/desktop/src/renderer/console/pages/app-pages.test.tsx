@@ -100,6 +100,10 @@ function companion(over: Partial<CompanionView> = {}): CompanionView {
       ok: false,
       error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
     }),
+    saveMaterial: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
     readMagpieCatalog: async () => ({
       ok: false,
       error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },

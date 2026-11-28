@@ -1168,6 +1168,70 @@ describe('shared desktop contract seam', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('saves only a reply material this connection already carries, and never as an artifact id', async () => {
+    const material = {
+      id: 'reply-artifact-1',
+      kind: 'file' as const,
+      name: '验收清单.md',
+      mediaType: 'text/markdown',
+      sizeBytes: 6,
+      sha256: 'a'.repeat(64),
+      durationMs: null,
+      audience: { kind: 'owner-private' as const },
+      originInputIds: ['input-1'],
+    };
+    const document = {
+      ...material,
+      id: 'reply-material-2',
+      kind: 'text' as const,
+      name: '长回复.md',
+      mediaType: 'text/plain',
+    };
+    const f = await fixture({
+      ...snapshot,
+      messages: [
+        {
+          id: 'reply',
+          role: 'assistant',
+          text: '文件在这。',
+          createdAt: 1,
+          inputId: null,
+          taskId: null,
+          audience: { kind: 'owner-private' },
+          materials: [material],
+          content: { kind: 'text-document', material: document },
+        },
+      ],
+    });
+    const connected = await f.controller.connect({
+      baseUrl: f.baseUrl,
+      token: 't'.repeat(24),
+      expectedRevision: 1,
+    });
+    if (!connected.ok || !connected.value.connectionId) throw new Error('not connected');
+    const state = await f.controller.getState();
+    if (!state.ok || state.value.phase !== 'live') throw new Error(JSON.stringify(state));
+    const target = { connectionId: connected.value.connectionId };
+    const sent = vi.spyOn(globalThis, 'fetch');
+    // 材料与文本文档都只按回复里真实存在的 id 认，取消发生在取数之前。
+    expect(await f.controller.saveMaterial({ ...target, materialId: material.id }, 1)).toEqual({
+      ok: true,
+      value: { status: 'cancelled', name: '验收清单.md', sizeBytes: 0 },
+    });
+    expect(await f.controller.saveMaterial({ ...target, materialId: document.id }, 1)).toMatchObject(
+      { ok: true, value: { status: 'cancelled', name: '长回复.md' } },
+    );
+    // 两边标识不通用：材料 id 当产物 id、产物 id 当材料 id 都是当场拒绝。
+    expect(
+      await f.controller.saveMaterial({ ...target, materialId: 'artifact' }, 1),
+    ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+    expect(
+      await f.controller.saveArtifact({ ...target, artifactId: material.id }, 1),
+    ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+    expect(sent).not.toHaveBeenCalled();
+    sent.mockRestore();
+  });
+
   it('resumes voice setup across restart after proof from the current Magpie binding', async () => {
     const f = await fixture();
     const profile = await mkdtemp(path.join(tmpdir(), 'pet-owned-model-'));

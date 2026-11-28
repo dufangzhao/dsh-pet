@@ -146,6 +146,8 @@ export interface CompanionView {
   forgetFact(command: CompanionMemoryForgetCommand): Promise<Result<CompanionMemoryMutationResult>>;
   readTask(taskId: string): Promise<Result<CompanionTask>>;
   saveArtifact(artifactId: string): Promise<Result<DesktopArtifactSave>>;
+  /** 保存回复里已有的材料（附件）；只按材料 id，渲染层不自己命名字节。 */
+  saveMaterial(materialId: string): Promise<Result<DesktopArtifactSave>>;
   readMagpieCatalog(source?: CompanionMagpieSource): Promise<Result<CompanionMagpieCatalog>>;
   saveModel(command: CompanionModelSaveCommand): Promise<Result<CompanionModelView>>;
   testModel(
@@ -502,6 +504,11 @@ export function useCompanion(): CompanionView {
       readWith((bridge, connectionId) => bridge.saveArtifact({ connectionId, artifactId })),
     [readWith, state],
   );
+  const saveMaterial = useCallback(
+    (materialId: string) =>
+      readWith((bridge, connectionId) => bridge.saveMaterial({ connectionId, materialId })),
+    [readWith, state],
+  );
   const readMagpieCatalog = useCallback(
     async (source?: CompanionMagpieSource): Promise<Result<CompanionMagpieCatalog>> => {
       if (!isLiveLocalAgent(latest.current)) return { ok: false, error: makeError('not-ready') };
@@ -764,6 +771,7 @@ export function useCompanion(): CompanionView {
     forgetFact,
     readTask,
     saveArtifact,
+    saveMaterial,
     readMagpieCatalog,
     saveModel,
     testModel,
