@@ -29,7 +29,6 @@ import {
   DESKTOP_PRESENTATION_IPC,
   DESKTOP_COMPANION_PLUGIN_ID,
   APPLICATION_PLUGIN_IDS,
-  LOCAL_AGENT_LINK_PLUGIN_ID,
   type DesktopPresentationPreferences,
   type PetSnapshot,
 } from '@pet/contracts';
@@ -71,6 +70,7 @@ import {
 } from './companion-client-request.js';
 import {
   LocalPresentationController,
+  desktopWindowSnapshot,
   handleDesktopPresentationRequest,
 } from './local-presentation-controller.js';
 import { SharedApplicationState } from './shared-application-state.js';
@@ -153,9 +153,14 @@ function voiceFrameMatches(owner: BrowserWindow | undefined, url: string, frame:
   const contents = owner.webContents;
   return !contents.isDestroyed() && contents.mainFrame === frame && contents.getURL() === url;
 }
+function liveWebContents(target: BrowserWindow | undefined) {
+  if (!target || target.isDestroyed()) return undefined;
+  const contents = target.webContents;
+  return contents.isDestroyed() ? undefined : contents;
+}
+const petWebContents = () => liveWebContents(window);
 const broadcast = (channel: string): void => {
-  for (const target of [window, settings.current])
-    if (target && !target.isDestroyed()) target.webContents.send(channel);
+  for (const target of [window, settings.current]) liveWebContents(target)?.send(channel);
 };
 const presentation = new PresentationController(
   () => broadcast(PRESENTATION_IPC.changed),
@@ -263,7 +268,6 @@ const localRoles = [
   DESKTOP_COMPANION_PLUGIN_ID,
   VOICE_CAPTURE_PLUGIN_ID,
   SPEECH_FEATURE_PLUGIN_ID,
-  LOCAL_AGENT_LINK_PLUGIN_ID,
   APPLICATION_PLUGIN_IDS.profile,
   APPLICATION_PLUGIN_IDS.start,
   APPLICATION_PLUGIN_IDS.persona,
@@ -385,13 +389,13 @@ const startup = app
         });
     local = new LocalPresentationController(
       activeHost,
-      () => ({ available: !!window && !window.isDestroyed(), shown: !!window?.isVisible() }),
+      () => desktopWindowSnapshot(window),
       () => broadcast(DESKTOP_PRESENTATION_IPC.changed),
       (next) => {
         const wasSoundEnabled = preferences?.soundEnabled;
         preferences = next;
         if (!next.draggable) pet?.endDrag();
-        window?.setAlwaysOnTop(next.alwaysOnTop);
+        if (window && !window.isDestroyed()) window.setAlwaysOnTop(next.alwaysOnTop);
         if (wasSoundEnabled !== false && !next.soundEnabled) stopSpeech();
         refreshSpeech();
         syncPet();
@@ -623,20 +627,13 @@ const startup = app
       activeCompanion,
       new SharedSpeechHost(activeHost),
       () => {
-        const contents = window?.webContents;
-        return contents && !contents.isDestroyed() && contents.getURL() === petUrl
-          ? contents.mainFrame
-          : null;
+        const contents = petWebContents();
+        return contents?.getURL() === petUrl ? contents.mainFrame : null;
       },
       () => broadcast(DESKTOP_SPEECH_IPC.changed),
       (frame, event, payload) => {
-        const contents = window?.webContents;
-        if (
-          contents &&
-          !contents.isDestroyed() &&
-          contents.mainFrame === frame &&
-          contents.getURL() === petUrl
-        )
+        const contents = petWebContents();
+        if (contents && contents.mainFrame === frame && contents.getURL() === petUrl)
           contents.send(DESKTOP_SPEECH_IPC.audio, event, payload);
       },
       async () => {
@@ -799,7 +796,7 @@ const startup = app
     pet = createPetWindow({
       preloadPath: preload,
       rendererPath: petEntry,
-      onSnapshot: (snapshot: PetSnapshot) => window?.webContents.send(PET_IPC.changed, snapshot),
+      onSnapshot: (snapshot: PetSnapshot) => petWebContents()?.send(PET_IPC.changed, snapshot),
     });
     if (!(pet.window instanceof BrowserWindow)) throw new Error('Invalid pet window');
     window = pet.window;
@@ -807,7 +804,8 @@ const startup = app
     let speechFrame = window.webContents.mainFrame;
     window.webContents.on('did-navigate', () => {
       speech?.ownerGone(speechFrame);
-      if (window && !window.webContents.isDestroyed()) speechFrame = window.webContents.mainFrame;
+      const contents = petWebContents();
+      if (contents) speechFrame = contents.mainFrame;
       refreshSpeech();
     });
     window.webContents.on('render-process-gone', () => speech?.ownerGone(speechFrame));
@@ -843,8 +841,11 @@ const startup = app
     void quit(1);
   });
 function webContentsFor(senderId: number) {
-  for (const target of [window, settings.current])
-    if (target?.webContents.id === senderId) return target.webContents;
+  const petContents = petWebContents();
+  if (petContents?.id === senderId) return petContents;
+  const target = settings.current;
+  if (target && !target.isDestroyed() && target.webContents.id === senderId)
+    return target.webContents;
   throw new Error('Window unavailable');
 }
 app.on('second-instance', () => {

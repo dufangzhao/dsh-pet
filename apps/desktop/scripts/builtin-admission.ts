@@ -4,7 +4,6 @@ import { discoverPlugins } from '../../../packages/host-kernel/src/runtime/disco
 import {
   APPLICATION_PLUGIN_IDS,
   DESKTOP_COMPANION_PLUGIN_ID,
-  LOCAL_AGENT_LINK_PLUGIN_ID,
   QQ_SETTINGS_PLUGIN_ID,
   SETTINGS_UI_PLUGIN_ID,
   SPEECH_FEATURE_PLUGIN_ID,
@@ -17,7 +16,6 @@ export async function generateAdmission(workspace: string): Promise<void> {
     SETTINGS_UI_PLUGIN_ID,
     SPEECH_FEATURE_PLUGIN_ID,
     VOICE_CAPTURE_PLUGIN_ID,
-    LOCAL_AGENT_LINK_PLUGIN_ID,
     ...Object.values(APPLICATION_PLUGIN_IDS),
     'pet.avatar-default',
   ]);

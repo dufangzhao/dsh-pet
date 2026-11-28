@@ -43,20 +43,6 @@
         }
       ]
     },
-    "pet.local-agent-link": {
-      "files": [
-        {
-          "relativePath": "plugin.json",
-          "sha256": "7ab5e54125943f65979db02e51f13d6f65d308cfa8ef5266cfe9775911ee612c",
-          "bytes": 1468
-        },
-        {
-          "relativePath": "dist/index.mjs",
-          "sha256": "503c3211a68e94290b9be4960966dd75c938a4d72cfdc264b8e58adc7c961d07",
-          "bytes": 121570
-        }
-      ]
-    },
     "pet.page-appearance": {
       "files": [
         {

@@ -11,15 +11,23 @@ import { jsonPreflight } from '@pet/contracts/validation';
 import { exactKeys, record } from '@pet/host-kernel';
 import type { DesktopHost } from './desktop-host.js';
 import { isTrustedPetSource, type PetRequestSource } from './ipc-request.js';
+import type { WindowFacade } from './windows/electron-runtime.js';
 const identity = { pluginId: APPLICATION_PLUGIN_IDS.profile, instanceId: 'default' };
 const failure = <T>(code: Parameters<typeof makeError>[0]): Result<T> => ({
   ok: false,
   error: makeError(code, false),
 });
+export function desktopWindowSnapshot(
+  window: Pick<WindowFacade, 'isDestroyed' | 'isVisible'> | undefined,
+): DesktopPresentationSnapshot['desktop'] {
+  if (!window || window.isDestroyed()) return { available: false, shown: false };
+  return { available: true, shown: window.isVisible() };
+}
+
 export class LocalPresentationController {
   constructor(
     private readonly host: DesktopHost,
-    private readonly desktop: () => { available: boolean; shown: boolean },
+    private readonly desktop: () => DesktopPresentationSnapshot['desktop'],
     private readonly changed: () => void,
     private readonly apply: (preferences: DesktopPresentationPreferences) => void,
   ) {}
