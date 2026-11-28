@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 29
-- **Last Active**: 2026-11-16
+- **Total Sessions**: 30
+- **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1086 | Active |
+| `journal-1.md` | ~1123 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 30 | 2026-11-29 | Repository cleanup, Era-1 retirement, and Trellis alignment | `a3b2dae`, `c7f823a`, `2be3f66`, `b9f90fd` | `main` |
 | 29 | 2026-11-16 | Local QQ bridge, Windows startup repair and development handoff | `3cbce0f118281d5d8f220a4cf74671ea19d866a6`, `4fa34da9640fc03ab32317609edcee671d8d82b9`, `ea500e5c97ad647a6e601ee909a8dd0564da4ff7`, `47fcd626d0a949056c034b05f7135979e9d23c76` | `feat/local-plugin-host-qq-bridge` |
 | 28 | 2026-11-13 | Implement pluggable QQ entry | `f2aa4d1`, `85f4457`, `ee1045e`, `f6333e3` | `feat/qq-platform-entry` |
 | 27 | 2026-11-12 | 完成 M5 共享 Magpie 语音输出 | `5e61f9668388d05740825b4185a6444bead4696b`, `3287f42a6de08a63a0145af4e4139382a02b190c` | `feat/shared-speech-output` |

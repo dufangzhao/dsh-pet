@@ -1085,3 +1085,39 @@ Implementation, local commits and GitHub handoff complete; Windows confirmation 
 ### Next Steps
 
 - On Windows, clone or pull `main`, then verify preview9 startup, GUI reattachment and explicit QQ stop; use the Windows development guide for the next machine.
+
+
+## Session 30: Repository cleanup, Era-1 retirement, and Trellis alignment
+
+**Date**: 2026-11-29
+**Task**: Repository cleanup, Era-1 retirement, and Trellis alignment
+**Branch**: `main`
+
+### Summary
+
+Retired 10 Era-1 plugins, legacy desktop controllers, and ~150 dead UI exploration files; cleaned root scripts, QA previews/probes, docs, and repo configs; purged 37 Trellis template specs, archived 3 stale tasks, and pruned 38 MB of legacy archive media.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a3b2dae` | (see git log) |
+| `c7f823a` | (see git log) |
+| `2be3f66` | (see git log) |
+| `b9f90fd` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
