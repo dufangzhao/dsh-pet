@@ -11,6 +11,7 @@
 | [typescript.md](./typescript.md)                             | TypeScript 6 conventions for this workspace         | Type-related decisions        |
 | [git-conventions.md](./git-conventions.md)                   | Conventional Commits, scopes and verification gates | Before committing             |
 | [plugin-application-contracts.md](./plugin-application-contracts.md) | Executable plugin, bridge, profile and IPC contracts | Plugin or desktop IPC changes |
+| [multi-agent-workflow.md](./multi-agent-workflow.md)         | Multi-agent roles and dispatch contract (Chinese)   | Commander or sub-agent entry  |
 | [adr/](./adr/)                                               | Accepted architecture decisions                     | Before changing architecture  |
 
 ## Quick navigation
@@ -22,6 +23,7 @@
 | Type annotations and strictness | [typescript.md](./typescript.md)                                      |
 | Commit message format         | [git-conventions.md](./git-conventions.md)                              |
 | Plugin and IPC contracts      | [plugin-application-contracts.md](./plugin-application-contracts.md)    |
+| Multi-agent collaboration     | [multi-agent-workflow.md](./multi-agent-workflow.md)                    |
 | Architecture decisions        | [adr/](./adr/)                                                          |
 
 ## Core rules
@@ -56,4 +58,4 @@ Run the affected package tests as well; the full gates differ between Linux and 
 
 ## Language
 
-All documentation in this directory is written in English.
+All documentation in this directory is written in English, except accepted ADRs that were recorded in Chinese and [multi-agent-workflow.md](./multi-agent-workflow.md), which is written in Chinese.

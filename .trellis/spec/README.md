@@ -17,7 +17,7 @@ These are the project-specific guidelines loaded by Trellis workers before codin
 ## Start here
 
 1. [Project baseline](./shared/project-baseline.md) — architecture, real boundaries, documentation and verification conventions.
-2. [Shared guidelines](./shared/index.md) — code quality, TypeScript, Git and the executable desktop contracts.
+2. [Shared guidelines](./shared/index.md) — code quality, TypeScript, Git, the executable desktop contracts and the multi-agent workflow.
 3. The layer index for the area you are changing:
    - [Backend](./backend/index.md) — desktop host, local plugin host and companion service.
    - [Frontend](./frontend/index.md) — console and pet renderer.
@@ -34,6 +34,7 @@ Cross-cutting rules and executable desktop contracts:
 - [TypeScript](./shared/typescript.md)
 - [Git conventions](./shared/git-conventions.md)
 - [Plugin and application contracts](./shared/plugin-application-contracts.md)
+- [Multi-agent workflow](./shared/multi-agent-workflow.md) — roles, effort tiers and the dispatch contract (Chinese)
 - [Architecture decisions](./shared/adr/) — 17 accepted ADRs
 
 ### [Backend](./backend/index.md)
@@ -78,4 +79,4 @@ Thinking guides:
 
 ## Language
 
-All documentation under `.trellis/spec/` is written in English, except accepted ADRs that were recorded in Chinese.
+All documentation under `.trellis/spec/` is written in English, except accepted ADRs that were recorded in Chinese and [multi-agent-workflow.md](./shared/multi-agent-workflow.md), which is written in Chinese.
