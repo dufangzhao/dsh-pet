@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 10
-- **Last Active**: 2026-11-28
+- **Total Sessions**: 11
+- **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~351 | Active |
+| `journal-1.md` | ~385 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 11 | 2026-11-29 | Windows Agent MVP .13 实机验收与交付 | `fd2d6c8`, `22b3484` | `main` |
 | 10 | 2026-11-28 | Windows 桌宠 Agent MVP 阶段交接 | `33c29be`, `3739b0c` | `main` |
 | 9 | 2026-11-28 | 整理文档与任务交接归档 | - | `main` |
 | 8 | 2026-11-25 | Windows 桌宠本地 Agent 和 QQ 宿主启动交付 | `b5904f4` | `main` |

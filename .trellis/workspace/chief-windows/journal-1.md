@@ -325,7 +325,7 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 
 ### Summary
 
-完成 Windows Agent、模型语音和文档链路的阶段提交，归档已完成任务。当前候选、实机结果和 A4/A5 剩余验收统一见 .trellis/tasks/11-28-windows-pet-agent-mvp/progress.md。
+完成 Windows Agent、模型语音和文档链路的阶段提交，归档已完成任务。[最终交接](../../tasks/archive/2026-11/11-28-windows-pet-agent-mvp/progress.md)
 
 ### Main Changes
 
@@ -341,6 +341,40 @@ Windows 本机受控私聊验收通过。全仓 `pnpm check` 属于 Linux 验收
 ### Testing
 
 - Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 11: Windows Agent MVP .13 实机验收与交付
+
+**Date**: 2026-11-29
+**Task**: Windows Agent MVP .13 实机验收与交付
+**Branch**: `main`
+
+### Summary
+
+Windows x64 `.13` 通过 A1–A5，日常和首用入口均使用同一包。[最终交接](../../tasks/archive/2026-11/11-28-windows-pet-agent-mvp/progress.md)
+
+### Main Changes
+
+- Trellis 归档精简验收和关键截图，原始运行记录保存在本地。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fd2d6c8` | test(companion): wait for document inputs to settle before restart |
+| `22b3484` | docs(trellis): close out Windows Agent MVP acceptance |
+
+### Testing
+
+- [Windows 实机验收](../../tasks/archive/2026-11/11-28-windows-pet-agent-mvp/evidence/windows-acceptance.md)
 
 ### Status
 
