@@ -1121,3 +1121,36 @@ Retired 10 Era-1 plugins, legacy desktop controllers, and ~150 dead UI explorati
 ### Next Steps
 
 - None - task complete
+
+
+## Session 31: Establish multi-agent collaborative workflow spec
+
+**Date**: 2026-11-29
+**Task**: Establish multi-agent collaborative workflow spec
+**Branch**: `main`
+
+### Summary
+
+Establish Chinese multi-agent workflow spec, single AGENTS.md pointer, and Codex two-round review alignment
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `55539e36eecbde6989de41b79c9fc26296f4fc64` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
