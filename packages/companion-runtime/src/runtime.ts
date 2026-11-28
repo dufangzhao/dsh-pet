@@ -94,6 +94,7 @@ import {
   captureInputGrant,
   checkInputGrant,
   inputScope,
+  replyArtifactMaterialFormat,
   type RuntimeInputGrant,
   type RuntimeInputPorts,
   type RuntimeInputAccess,
@@ -1804,7 +1805,7 @@ export class CompanionRuntime {
         sizeBytes: number;
         mediaType: string;
         sha256?: string;
-        kind?: CompanionMaterialRef['kind'];
+        kind: CompanionMaterialRef['kind'];
       };
       if (selection.kind === 'material') {
         const stored = await this.state('getMaterial', { id: selection.id, scope }, signal);
@@ -1833,7 +1834,10 @@ export class CompanionRuntime {
         )
           throw new KernelFault('permission-denied');
         if (task.status !== 'completed') throw new KernelFault('unavailable');
-        expected = artifact;
+        expected = {
+          sizeBytes: artifact.sizeBytes,
+          ...replyArtifactMaterialFormat(artifact.mediaType),
+        };
       }
       const material = await resolve.call(
         this.inputPorts,
@@ -1849,8 +1853,8 @@ export class CompanionRuntime {
         !isDeepStrictEqual(material.originInputIds, [input.admission.id]) ||
         material.sizeBytes !== expected.sizeBytes ||
         material.mediaType !== expected.mediaType ||
-        (expected.sha256 !== undefined && material.sha256 !== expected.sha256) ||
-        (expected.kind !== undefined && material.kind !== expected.kind)
+        material.kind !== expected.kind ||
+        (expected.sha256 !== undefined && material.sha256 !== expected.sha256)
       )
         throw new KernelFault('invalid-input');
       const stored = await this.state('getMaterial', { id: material.id, scope }, signal);

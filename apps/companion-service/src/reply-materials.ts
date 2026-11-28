@@ -13,6 +13,7 @@ import { KernelFault } from '@pet/host-kernel';
 import {
   documentExecutionManifest,
   isDocumentExecutionArtifactPath,
+  replyArtifactMaterialFormat,
   withSourceAuthority,
   type CompanionPluginHost,
   type CompanionRuntime,
@@ -225,14 +226,12 @@ export function createReplyMaterialResolver(options: ReplyMaterialOptions): Repl
               }
             },
           };
-          const image = artifact.mediaType.startsWith('image/');
           return await options.materials.put(
             {
               id,
               inputId: origin.inputId,
-              kind: image ? 'image' : 'file',
               name: artifact.name,
-              mediaType: image ? artifact.mediaType : 'application/octet-stream',
+              ...replyArtifactMaterialFormat(artifact.mediaType),
             },
             bytes,
             current,

@@ -55,7 +55,13 @@ async function setup(publicOrigin?: string, withMagpieHandoff = false, desktopOw
   let protocolSettings: { eventType?: string; instructions?: string } = {};
   let hanging = false;
   let responseGate: Promise<void> | undefined;
-  let nextWorkCall: { callId: string; args: Promise<Record<string, unknown>> } | undefined;
+  type FixtureToolCall = {
+    callId: string;
+    args(
+      request: Record<string, unknown>,
+    ): Record<string, unknown> | Promise<Record<string, unknown>>;
+  };
+  const nextToolCalls = new Map<'start_work' | 'say', FixtureToolCall>();
   let closedStreams = 0;
   const native = createFixtureModelClient();
   const gateway = createServer((incoming, outgoing) => {
@@ -82,15 +88,20 @@ async function setup(publicOrigin?: string, withMagpieHandoff = false, desktopOw
       const generation = await native.respond({ model: String(body['model']), input: [] });
       const item = generation.response.output[0];
       if (!item || item.type !== 'message') throw new Error('missing fixture output');
-      const workCall = nextWorkCall;
-      nextWorkCall = undefined;
-      const output = workCall
+      const tools = body['tools'];
+      const toolName =
+        Array.isArray(tools) && tools.length === 1 && tools[0]?.name === 'say'
+          ? 'say'
+          : 'start_work';
+      const call = nextToolCalls.get(toolName);
+      nextToolCalls.delete(toolName);
+      const output = call
         ? {
             type: 'function_call' as const,
-            id: `fc_${workCall.callId}`,
-            call_id: workCall.callId,
-            name: 'start_work',
-            arguments: JSON.stringify(await workCall.args),
+            id: `fc_${call.callId}`,
+            call_id: call.callId,
+            name: toolName,
+            arguments: JSON.stringify(await call.args(body)),
             status: 'completed',
           }
         : {
@@ -236,8 +247,12 @@ async function setup(publicOrigin?: string, withMagpieHandoff = false, desktopOw
     holdResponse(gate: Promise<void>) {
       responseGate = gate;
     },
-    completeNextWithWork(callId: string, args: Promise<Record<string, unknown>>) {
-      nextWorkCall = { callId, args };
+    completeNextWithTool(
+      name: 'start_work' | 'say',
+      callId: string,
+      args: FixtureToolCall['args'],
+    ) {
+      nextToolCalls.set(name, { callId, args });
     },
     async writeHandoff(handoff: unknown) {
       await writeFile(handoffPath, JSON.stringify(handoff));
@@ -488,10 +503,11 @@ describe('owned Magpie catalog over HTTP', () => {
         const input = new Promise<string | null>((resolve) => {
           resolveInput = resolve;
         });
-        f.completeNextWithWork(
-          callId,
-          input.then((inputId) => ({ inputId, title, document: { path, content } })),
-        );
+        f.completeNextWithTool('start_work', callId, async () => ({
+          inputId: await input,
+          title,
+          document: { path, content },
+        }));
         const response = await f.request<CompanionCommandReceipt>('/api/messages', {
           commandId: crypto.randomUUID(),
           text,
@@ -511,6 +527,13 @@ describe('owned Magpie catalog over HTTP', () => {
           { timeout: 10_000 },
         );
 
+      const replyCallId = 'document-reply';
+      const replyText = '交付清单已附上。';
+      f.completeNextWithTool('say', replyCallId, (request) => {
+        const artifactId = JSON.stringify(request['input']).match(/\bartifact-[a-f0-9]{48}\b/)?.[0];
+        if (!artifactId) throw new Error('missing artifact ID in the work-result context');
+        return { text: replyText, attachments: [{ kind: 'artifact', id: artifactId }] };
+      });
       await submitWork('交付清单', name, 'document-success');
       await vi.waitFor(() =>
         expect(f.calls[1]).toMatchObject({
@@ -541,16 +564,52 @@ describe('owned Magpie catalog over HTTP', () => {
         mediaType: 'text/markdown',
         sizeBytes: Buffer.byteLength(content),
       });
+      const replyReceipt = await vi.waitFor(
+        () => {
+          const receipt = f.calls
+            .flatMap(({ body }) => (Array.isArray(body['input']) ? body['input'] : []))
+            .find((item) => item?.type === 'function_call_output' && item.call_id === replyCallId);
+          expect(receipt).toBeDefined();
+          return receipt;
+        },
+        { timeout: 10_000 },
+      );
+      expect(replyReceipt).toMatchObject({ output: expect.stringContaining('Reply committed.') });
+      const snapshot = await readSnapshot();
+      const reply = snapshot.messages.find((message) => message.text === replyText);
+      const inputId = `work-event-${completed.executionId}`;
+      expect(reply).toMatchObject({
+        role: 'assistant',
+        taskId: completed.id,
+        inputId,
+        audience: { kind: 'owner-private' },
+        materials: [
+          {
+            kind: 'file',
+            name,
+            mediaType: 'application/octet-stream',
+            sizeBytes: Buffer.byteLength(content),
+            originInputIds: [inputId],
+          },
+        ],
+      });
+      const material = reply?.materials?.[0];
+      if (!material) throw new Error('Expected the published document attachment');
       const route = `/api/artifacts/${artifact.id}`;
-      const download = () =>
-        fetch(f.service().url + route, { headers: { Authorization: `Bearer ${token}` } });
+      const materialRoute = `/api/materials/${material.id}`;
+      const download = (pathname: string) =>
+        fetch(f.service().url + pathname, { headers: { Authorization: `Bearer ${token}` } });
       expect((await f.request(route, undefined, { Authorization: 'Bearer invalid' })).status).toBe(
         401,
       );
-      const first = await download();
+      const first = await download(route);
       expect(first.status).toBe(200);
       expect(first.headers.get('Content-Type')).toBe('text/markdown');
       expect(await first.text()).toBe(content);
+      const attachment = await download(materialRoute);
+      expect(attachment.status).toBe(200);
+      expect(attachment.headers.get('Content-Type')).toBe('application/octet-stream');
+      expect(await attachment.text()).toBe(content);
       await f.service().runtime.whenWorkSettled();
       await vi.waitFor(async () => expect((await readSnapshot()).agent.status).toBe('ready'));
 
@@ -559,8 +618,11 @@ describe('owned Magpie catalog over HTTP', () => {
       expect(failed).toMatchObject({ error: { code: 'invalid-input' }, artifacts: [] });
 
       await f.restart();
-      expect((await readSnapshot()).tasks).toContainEqual(completed);
-      expect(await (await download()).text()).toBe(content);
+      const restarted = await readSnapshot();
+      expect(restarted.tasks).toContainEqual(completed);
+      expect(restarted.messages).toContainEqual(reply);
+      expect(await (await download(route)).text()).toBe(content);
+      expect(await (await download(materialRoute)).text()).toBe(content);
       expect(await f.view()).toMatchObject({ desired: { mode: 'model' }, enabled: true });
     },
     30_000,

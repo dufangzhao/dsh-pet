@@ -51,6 +51,15 @@ export interface RuntimeWorkMaterialReadRequest {
 
 type ConversationWindow = { readonly maxMessages: number; readonly maxAgeMs: number };
 
+/** Canonical material format when copying a selected execution artifact into a reply. */
+export function replyArtifactMaterialFormat(
+  mediaType: string,
+): Pick<CompanionMaterialRef, 'kind' | 'mediaType'> {
+  return mediaType.startsWith('image/')
+    ? { kind: 'image', mediaType }
+    : { kind: 'file', mediaType: 'application/octet-stream' };
+}
+
 /** Fixed host media operations; no generic filesystem, remote URL, or model credential access. */
 export interface RuntimeInputPorts {
   /** Current effective QQ group policy; never a replacement for the input's audience/grant. */

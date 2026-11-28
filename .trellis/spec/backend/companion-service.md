@@ -16,6 +16,7 @@ Use this spec for `packages/companion-runtime`, `apps/companion-service`, and th
 - Execution capability `execution.javascript@1` / provider `docker`: `execute(task,input)` and `reconcile(task,{after?,limit?})`.
 - Desktop-owned Windows x64 services select `execution.document@1` / provider `document`. Cortico exposes `start_work({inputId,title,document:{path,content}})` for the owner. The runtime calls `execute(task,{executionId,document})` and `reconcile(task,{after?})`. Existing task receipts, authenticated artifact downloads and desktop save dialogs consume the same public fields.
 - Harness capability `companion.harness@1`: `accept`, `status`, `stopForeground`. The Cortico factory binds product ports; its generic unbound default is deliberately unavailable.
+- `replyArtifactMaterialFormat(mediaType: string): Pick<CompanionMaterialRef, 'kind' | 'mediaType'>` supplies the reply material format for both the service copier and the runtime publication check.
 
 ## 3. Contracts
 
@@ -49,6 +50,12 @@ A recovered `unknown` task may receive verified exit status, logs or an artifact
 
 QQ remote attempts use the separate [terminal fact-enrichment contract](qq-platform-entry.md#frozen-delivery-quota-and-audio). A later authenticated receipt may refine the same bound attempt; it never authorizes another claim, peer selection or voice execution. Original process identity is captured once with task binding, never first-filled from a later report. Verified OS/resource recovery uses the cleanup-only transaction, which preserves current effect facts instead of writing back a stale read.
 
+### Work result attachments
+
+Cortico `say` selects a published artifact with `{ kind: 'artifact', id }`. The host supplies the current work result's `inputId`, original `taskId` and audience. The service verifies the artifact on that successful task under the captured principal and provider grants, then copies the checked bytes to the reply's material store. The material carries `originInputIds: [inputId]`. The runtime checks the canonical material format, size, scope and ready State reference before committing the reply.
+
+`/api/artifacts/:id` serves the artifact with its execution MIME. `/api/materials/:id` serves the canonical reply copy. Image copies retain the MIME verified by the store. Other artifact copies use `kind: 'file'` and `mediaType: 'application/octet-stream'`. [Protected material contracts](qq-platform-entry.md#material-and-complete-semantic-text) govern the copy and content checks.
+
 ### Authority and lifetime
 
 Provider `features.methodPermissions` covers every exposed state/execution/Harness method. Omitting it checks only the consumer and bypasses provider file/process policy. Source Harness ports use source leases rather than unrestricted core authority. Cortico consumes the selected model capability; the connection plugin owns its source/config-read and credential leases under its actual generation. Explicit owner checks use the companion-host consumer. Native private dispatch acquires both sides directly, preserving opaque values/errors and actual drain; a JSON describe lease is insufficient. Provisioning, callback/config fences and credential retirement are maintained once in [model connection contracts](model-connections.md).
@@ -71,6 +78,7 @@ An activating Harness can receive a read-only owner bootstrap only through the h
 | Windows desktop document supplied as code, a direct task, or a third-party chat action | Rejected at runtime admission |
 | Windows document with a reserved or invalid name, empty content, or more than 24 KiB of UTF-8 | `invalid-input`; rejected before staging any bytes |
 | Invalid path/symlink/hardlink or artifact containment failure | Reject; no read/export outside assigned namespace |
+| Reply copy with mismatched canonical kind, MIME, size, audience or input | `invalid-input` before assistant message publication |
 | Unconfirmed cleanup | `unknown` / `pending_restart`; not clean cancellation |
 | Service crash without terminal evidence | Recover uncertainty and verified evidence; never rerun old code |
 | Format1/2/3 normal open or unverified migration backup | Refuse; use the stopped full-root migration to4, never patch a live store |
@@ -82,6 +90,7 @@ Inputs and provider results respect the existing 64KiB JSON boundary. State defa
 
 - **Base:** unauthenticated client is rejected; authorized text input reaches real Core and an explicitly labeled scripted response is stored.
 - **Good:** A starts real code, B is handled at the next inference step, only the requested task stops, and reconnect retrieves the same artifact.
+- **Good:** A completed Markdown task yields a `text/markdown` artifact and a downloadable `application/octet-stream` reply attachment with identical bytes.
 - **Good:** SIGKILL leaves a running container; fresh service verifies/stops it and enriches the same unknown task with its partial file, without repeating an append.
 - **Good:** an owner requests a Markdown file. Cortico submits the final text and name, the supervised provider publishes the file, and the desktop artifact action passes its ID to the existing save dialog.
 - **Bad:** a read-only-looking snapshot uses a provider without method permissions, or a duplicate lifecycle receipt is treated as proof that a failed operation finished.
@@ -91,6 +100,7 @@ Inputs and provider results respect the existing 64KiB JSON boundary. State defa
 - [Service recovery probes](../../../qa/probes/companion-service-recovery.test.mjs): commit/running-stop fences, failed persistence, same-ID retry, rejecting disposer, actual running/exited SIGKILL recovery, cursor stability and real HTTP/Core next-step ordering with live Docker.
 - [Windows document probe](../../../qa/probes/companion-service-windows-document.test.mjs) starts the desktop Agent role with a fresh profile, checks model setup gating and script rejection, and disconnects its IPC to verify clean shutdown. It also checks reserved filenames, recovery of exact artifact bytes after a failed State4 outcome update, and cursor stability on repeated reconciliation.
 - [Service protocol probes](../../../qa/probes/companion-service.test.mjs): authentication, SSE, restart/facts, alternate Harness, view withdrawal and authenticated artifact download.
+- [Native work reply regression](../../../apps/companion-service/src/model-controller.test.ts) drives Cortico `start_work` and work-result `say` through a controlled model stream on Windows. Assert the tool receipt, scoped persisted assistant message, exact bytes from both authenticated download routes and the same attachment after restart.
 - [Source authority tests](../../../packages/companion-runtime/src/source-authority.test.ts) and [model transport tests](../../../apps/companion-service/src/model-client.test.ts): missing grants, revoke/fingerprint changes, actual socket cancellation/native partials/private options, no credential persistence.
 - [State recovery test](../../../plugins/state-sqlite/src/recovery.test.ts): unknown-to-unknown enrichment and duplicate idempotence. State package tests also cover transaction rollback and real cross-process writer exclusion.
 - [State4 cold migration](../../../apps/companion-service/src/migrate-v4.test.ts), alongside the [format1](../../../apps/companion-service/src/migrate.test.ts) and [format2](../../../apps/companion-service/src/migrate-v3.test.ts) fixtures: verified full-root backup, old IDs/fingerprints/receipts unchanged, legacy private binding remains NULL, no historical replay, and transactional column/version rollback.
@@ -123,4 +133,16 @@ const accepted = await this.state('createTask', { ...safe, executionId });
 if (terminal(current) && !settled(next.status)) return current;
 // Correct: prevent regression, but allow same-status verified enrichment.
 if (terminal(current) && !settled(next.status) && next.status !== current.status) return current;
+```
+
+```ts
+// Wrong: the execution MIME rejects the canonical copy of a Markdown artifact.
+const expected = { sizeBytes: artifact.sizeBytes, mediaType: artifact.mediaType };
+```
+
+```ts
+const expected = {
+  sizeBytes: artifact.sizeBytes,
+  ...replyArtifactMaterialFormat(artifact.mediaType),
+};
 ```
