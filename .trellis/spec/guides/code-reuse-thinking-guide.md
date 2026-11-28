@@ -1,368 +1,180 @@
-# Code Reuse Thinking Guide
+# Code reuse thinking guide
 
-> **Purpose**: Identify patterns and reduce duplication before they become tech debt.
+> **Purpose**: find the existing pattern before writing another copy of it.
 
----
+## Why think about reuse
 
-## Why Think About Code Reuse?
+- The pattern already exists somewhere in `packages/` or another plugin.
+- The shared abstraction is already there; copying it with small edits creates two sources of truth.
+- The same type is already declared in `packages/contracts`.
+- A later change now needs five edits instead of one.
 
-**Duplicated code is a "didn't think of that" problem**:
+## Pre-modification checklist
 
-- Didn't think that this pattern exists elsewhere -> wrote it again
-- Didn't think about the shared abstraction -> copy-pasted with small changes
-- Didn't think about type definitions -> defined the same types in multiple places
-- Didn't think about future changes -> now need to update 5 files instead of 1
+> **Before modifying a shared value or contract, search first.**
 
----
-
-## Pre-Modification Checklist (CRITICAL)
-
-> **Before modifying ANY value, ALWAYS search first!**
-
-```bash
-# Search for the value you're about to change
-rg "the_value_to_change" --type ts --type tsx
-rg "schemaName|configName" --type ts
+```sh
+rg "the_value_to_change" --type ts
+rg "contractOrSettingName" --type ts
 ```
-
-**Checklist**:
 
 - [ ] How many files define this value?
-- [ ] If 2+ places -> Extract to shared constant FIRST, then modify
-- [ ] After modification, are ALL usages updated?
+- [ ] If two or more, extract a shared constant first, then modify.
+- [ ] After the change, are all call sites updated?
 
-**Why This Matters**: Changing a label in one component but missing another leads to inconsistent UI/behavior. This is one of the most common "didn't think of that" bugs.
+## Pre-coding checklist
 
----
+### 1. Does this pattern already exist?
 
-## Pre-Coding Checklist
+- [ ] Search for similar function names.
+- [ ] Check `packages/contracts`, `packages/plugin-sdk` and `packages/host-kernel` for an existing helper.
+- [ ] Look for an existing hook or controller in `apps/desktop/src/renderer` and `apps/desktop/src/main`.
+- [ ] Check whether a plugin already provides the capability.
 
-Before writing new code, ask yourself:
+```sh
+# Before creating a utility
+rg "isDirectory|checkDirectory" --type ts
 
-### 1. Does This Pattern Already Exist? (CRITICAL)
-
-> **This is the #1 cause of duplicate code. Search BEFORE you write, not after.**
-
-- [ ] Search for similar function names in the codebase
-- [ ] Check if there's a utility in shared locations
-- [ ] Look for existing hooks for similar functionality
-
-```bash
-# MUST DO before creating any new utility function
-rg "functionName|similarKeyword" src/ --type ts
-
-# Example: Before creating isDirectory helper
-rg "isDirectory|checkDirectory" src/ --type ts
-
-# Example: Before creating tree traversal
-rg "traverse|Recursive|walkTree" src/ --type ts
+# Before creating another request handler
+rg "createHostRequest|requestHandler" apps packages plugins --type ts
 ```
 
-**If you find existing code**: Reuse it, extend it, or extract to shared location. Do NOT create a duplicate.
+If you find existing code, reuse it, extend it, or move it to the correct shared package. Do not create a duplicate.
 
-### 2. Am I Defining Types That Exist?
+### 2. Am I defining a type that exists?
 
-- [ ] Check shared types location for existing types
-- [ ] Look for similar interfaces/types in the codebase
-- [ ] Renderer should import from shared, not redefine
+- [ ] Browser-safe shared types belong in `packages/contracts`.
+- [ ] Plugin-facing ports belong in `packages/plugin-sdk`.
+- [ ] Host lifecycle and task types belong in `packages/host-kernel`.
+- [ ] Renderer code imports contract types; it does not redefine them.
 
 ```typescript
-// BAD: Redefining types
-interface User {
-  id: string;
-  name: string;
+// BAD: a second declaration of a shared shape
+interface ApplicationPreferences {
+  persona: string;
 }
 
-// GOOD: Import from source of truth
-import type { User } from '@shared/types';
+// GOOD: import the source of truth
+import type { ApplicationPreferences } from '@pet/contracts';
 ```
 
-### 3. Is This a Repeated Pattern?
+### 3. Is this a repeated pattern?
 
-Count how many times you see similar code:
+| Count | Action                                       |
+| ----- | -------------------------------------------- |
+| 1     | Write it directly.                           |
+| 2     | Consider extraction, but waiting is allowed. |
+| 3+    | Extract to the correct shared location.      |
 
-| Count | Action                                |
-| ----- | ------------------------------------- |
-| 1     | Just write it                         |
-| 2     | Consider extracting, but okay to wait |
-| 3+    | **Must extract** to shared utility    |
+### 4. Where does shared code belong?
 
-### 4. Where Should Shared Code Live?
+| Code type                          | Location                                          |
+| ---------------------------------- | ------------------------------------------------- |
+| Browser-safe types and schemas     | `packages/contracts/src/`                         |
+| Plugin SDK ports and owners        | `packages/plugin-sdk/src/`                        |
+| Host lifecycle, tasks, permissions | `packages/host-kernel/src/`                       |
+| Shared UI primitives and tokens    | `packages/ui-kit/src/`                            |
+| Desktop main-process helpers       | `apps/desktop/src/main/` beside their real owner  |
+| Desktop renderer hooks/components  | `apps/desktop/src/renderer/`                      |
+| Plugin behavior                    | the owning `plugins/<plugin-id>/` package         |
+| Companion service contracts        | `apps/companion-service/src/`                     |
 
-| Code Type          | Location                         |
-| ------------------ | -------------------------------- |
-| General utilities  | `shared/lib/` or `shared/utils/` |
-| React hooks        | `renderer/hooks/`                |
-| UI components      | `renderer/components/`           |
-| Shared types       | `shared/types/`                  |
-| Constants          | `shared/constants/`              |
-| Main process utils | `main/lib/`                      |
+Do not invent a new `shared/` or `utils/` bucket when an owned package already exists.
 
----
+## Common reuse patterns
 
-## Common Reuse Patterns
+### Pattern 1: JSON Schema plus TypeScript type
 
-### Pattern 1: Zod Schema + Type Export
-
-```typescript
-// shared/types/user.ts
-import { z } from 'zod';
-
-// Define schema once
-export const userSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  email: z.string().email(),
-});
-
-// Derive type from schema
-export type User = z.infer<typeof userSchema>;
-
-// Input/output schemas for operations
-export const createUserInputSchema = userSchema.omit({ id: true });
-export type CreateUserInput = z.infer<typeof createUserInputSchema>;
-```
-
-### Pattern 2: Shared Response Formatting
+The repository validates external data with JSON Schema and AJV. Keep the schema and the inferred type together in the owning package.
 
 ```typescript
-// shared/lib/response.ts
-export function successResponse<T>(data: T) {
-  return { success: true as const, data };
-}
+// packages/contracts/src/application.ts
+import type { JSONSchema7 } from 'json-schema';
 
-export function errorResponse(message: string, code?: string) {
-  return { success: false as const, error: { message, code } };
+export const APPLICATION_PROFILE_SCHEMA: JSONSchema7 = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    persona: { type: 'string' },
+  },
+};
+
+export interface ApplicationPreferences {
+  persona: string;
 }
 ```
 
-### Pattern 3: Date Handling
+Do not add a second runtime validator or a parallel hand-written parser for the same shape.
+
+### Pattern 2: Result values at boundaries
 
 ```typescript
-// ALWAYS use shared date utils
-import { formatDate, toUnixMs } from '@shared/lib/date-utils';
-
-// Never call .toISOString() directly on unknown date values
-createdAt: toUnixMs(entity.createdAt);
+// packages/contracts
+export type Result<T> = { ok: true; value: T } | { ok: false; error: KernelError };
 ```
 
-### Pattern 4: Permission Checks
+Reuse the fixed `Result<T>` / `KernelError` instead of inventing a per-module success shape.
 
-```typescript
-// shared/lib/permissions.ts
-export function canUserEdit(user: User, resource: Resource): boolean {
-  return resource.ownerId === user.id || user.role === 'admin';
-}
+### Pattern 3: Request builders
 
-// Reuse across codebase
-import { canUserEdit } from '@shared/lib/permissions';
-```
+Host request handlers share one validation and authorization entry. Extend the existing request helper instead of adding another `ipcMain.handle` wrapper.
 
-### Pattern 5: Query Hooks with Standard Pattern
+### Pattern 4: Capability ports
 
-```typescript
-// renderer/hooks/useResource.ts
-export function useResource(id: string) {
-  return useQuery({
-    queryKey: ['resource', id],
-    queryFn: () => fetchResource(id),
-    enabled: !!id,
-  });
-}
-```
+When two features need the same device capability, define or reuse a `plugin-sdk` port. Do not import one plugin's implementation from another plugin.
 
----
+## Red flags
 
-## Red Flags: Signs of Missing Reuse
+| Red flag                               | What it means                                   |
+| -------------------------------------- | ----------------------------------------------- |
+| Copy-pasting a function                | Extract it to its real owner.                   |
+| Same schema in two packages            | Consolidate into `packages/contracts`.          |
+| Similar request validation             | Reuse the host request helper.                  |
+| Repeated date or path formatting       | Reuse the existing utility.                     |
+| A plugin importing another plugin      | Define a capability port instead.               |
+| A renderer importing `host-kernel`     | Move the logic behind the preload contract.     |
 
-Watch for these warning signs:
-
-| Red Flag                 | What It Means               |
-| ------------------------ | --------------------------- |
-| Copy-pasting a function  | Pattern should be extracted |
-| Same schema in 2 files   | Consolidate to shared types |
-| Similar error handling   | Create shared error handler |
-| Repeated date formatting | Use date-utils              |
-| Same permission logic    | Extract to lib/permissions  |
-| Similar fetch patterns   | Create shared hook          |
-
----
-
-## Refactoring Decision Guide
-
-When you notice duplication:
+## Refactoring decision
 
 ```
-Is it duplicated 3+ times?
-|-- Yes -> Extract immediately
-+-- No -> Is it likely to be needed again soon?
-    |-- Yes -> Extract now
-    +-- No -> Leave it, but add a TODO comment
+Is it duplicated three or more times?
+|-- Yes -> Extract now.
++-- No -> Will it be needed again in the same area soon?
+    |-- Yes -> Extract now.
+    +-- No -> Leave it local and keep it obvious.
 ```
 
----
+## Lessons learned
 
-## Lessons Learned
+### Case 1: A second persistence writer
 
-### Case 1: Date Formatting Bug
+**Problem**: a feature kept its own local copy of saved settings and wrote it back independently.
 
-**Problem**: Multiple files called `.toISOString()` on SQLite dates, which are strings, not Date objects.
+**Rule**: configuration identity is `pluginId` + `instanceId` and `ConfigService` is the only writer. Drafts live in the renderer; they do not become a second store.
 
-**Solution**: Created shared `date-utils.ts` with `formatDate()` that handles all formats.
+### Case 2: Contract drift across the preload boundary
 
-**Rule**: Never assume date types; always use the utility.
+**Problem**: the renderer defined its own response type and drifted from the main-process result.
 
-### Case 2: Permission Logic Scattered
+**Rule**: import the type from `packages/contracts`. Run the affected typecheck before claiming the boundary is consistent.
 
-**Problem**: Permission logic was scattered across multiple files.
+### Case 3: Duplicate utility discovered after implementation
 
-**Solution**: Extracted to shared `permissions.ts`.
+**Problem**: `isDirectory()` was written in a new file while another package already exported it.
 
-**Rule**: If logic is reused in 2+ places, create a shared module.
+**Rule**: search before creating any utility. The search belongs at the start of implementation, not during review.
 
-### Case 3: Inconsistent Response Format
+## Quick reference
 
-**Problem**: Some handlers returned `{ error: "message" }`, others returned `{ error: { message, code } }`.
+```sh
+# 1. Search for an existing pattern
+rg "keyword" apps packages plugins
 
-**Solution**: Created shared response utilities.
+# 2. Check the shared packages
+rg --files packages/contracts packages/plugin-sdk packages/host-kernel
 
-**Rule**: All responses should use the same format. Define once, use everywhere.
-
-### Case 4: Created Duplicate Utility Function
-
-**Problem**: Created `isDirectory()` in new file, but another file already had an identical implementation.
-
-**Root Cause**:
-
-- Only searched after completing the work
-- Should have searched **before** creating the new function
-
-**What Should Have Happened**:
-
-```bash
-# BEFORE creating the function
-rg "isDirectory" src/ --type ts
-# Would have found existing implementation
+# 3. Check existing renderer hooks
+rg --files apps/desktop/src/renderer -g "use-*.ts*"
 ```
 
-**Rule**: Before creating ANY new utility function, search for similar implementations first. The search should happen at the START of implementation, not at the end during review.
-
-### Case 5: Batch Modifications Without Pattern Check
-
-**Problem**: After optimizing similar code in multiple files, didn't immediately check if all similar patterns were addressed.
-
-**What Was Missed**:
-
-- Created optimized pattern but didn't search for other instances
-- Created similar logic in multiple places without checking for deduplication
-
-**Rule**: After batch modifications:
-
-1. Search for similar patterns: `rg "pattern" src/`
-2. Check if new shared code replaces old implementations
-3. Document which implementations stay separate and why
-
----
-
-## Quick Reference
-
-### Before Writing New Code
-
-```bash
-# 1. Search for existing patterns
-rg "keyword" src/
-
-# 2. Check existing utilities
-ls src/shared/lib/
-ls src/renderer/hooks/
-
-# 3. Check existing types
-ls src/shared/types/
-```
-
-### Extraction Locations
-
-```
-src/
-|-- shared/
-|   |-- lib/              # Cross-layer utilities
-|   |   |-- date-utils.ts
-|   |   |-- permissions.ts
-|   |   +-- response.ts
-|   |-- types/            # Shared type definitions
-|   +-- constants/        # Shared constants
-|-- renderer/
-|   |-- hooks/            # React hooks
-|   +-- components/       # Reusable UI components
-+-- main/
-    +-- lib/              # Main process utilities
-```
-
----
-
-## DB Query Optimization: Shared vs Specific
-
-When optimizing database queries, use this decision framework:
-
-### Decision Matrix: When to Share vs Keep Separate
-
-| Criteria              | Share to shared location     | Keep Specific                        |
-| --------------------- | ---------------------------- | ------------------------------------ |
-| **Filter conditions** | Generic (only basic filters) | Domain-specific (complex conditions) |
-| **Return type**       | Simple (IDs, booleans)       | Complex (with domain context)        |
-| **Usage count**       | 3+ callers                   | 1-2 callers                          |
-| **Business logic**    | Pure data operation          | Includes business rules              |
-
-### Pattern: Shared Entity Utils (Should Share)
-
-```typescript
-// shared/lib/entity-utils.ts
-// Generic, reusable across domains
-
-// Share: Simple return type, generic filter
-export async function batchCheckExists(db: Database, ids: string[]): Promise<Map<string, boolean>>;
-
-// Share: Could be used by any domain needing tree traversal
-export async function collectDescendants(
-  db: Database,
-  rootIds: string[],
-  includeRoot = false
-): Promise<string[]>;
-```
-
-### Pattern: Domain-Specific Implementation (Don't Share)
-
-```typescript
-// domain-specific/utils.ts
-// Specific to one domain, with domain context
-
-// Don't share: Has domain-specific filters and side effects
-export async function deleteWithCascade(
-  db: Database,
-  ctx: DomainContext, // <- Domain context
-  entityId: string
-): Promise<number> {
-  // Domain-specific filters and side effects
-}
-```
-
-### Sync Strategy: Shared vs Domain Updates
-
-```
-When fixing a bug in shared code:
-|-- Fix in shared location
-|-- Run: rg "function_name" to find all callers
-+-- Verify all callers still work (typecheck + test)
-
-When fixing a bug in domain-specific code:
-|-- Fix in domain location
-|-- Search for similar patterns: rg "similar_pattern"
-|-- For each similar pattern, ask:
-|   |-- Same root cause? -> Apply same fix
-|   +-- Different context? -> Evaluate independently
-+-- Document pattern in this guide if recurring
-```
-
----
-
-**Core Principle**: If you're about to copy-paste, stop and think about extraction.
+**Core principle**: if you are about to copy-paste, stop and find the existing owner.

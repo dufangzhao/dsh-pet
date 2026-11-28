@@ -1,10 +1,8 @@
-# Git Conventions
+# Git conventions
 
-> Git commit message format and branch naming conventions.
+> Conventional Commits, module-scoped history and honest verification.
 
----
-
-## Commit Message Format
+## Commit message format
 
 ```
 type(scope): description
@@ -16,166 +14,65 @@ type(scope): description
 
 ### Types
 
-| Type       | Description                                             |
-| ---------- | ------------------------------------------------------- |
-| `feat`     | New feature                                             |
-| `fix`      | Bug fix                                                 |
-| `docs`     | Documentation only                                      |
-| `refactor` | Code change that neither fixes a bug nor adds a feature |
-| `test`     | Adding or updating tests                                |
-| `chore`    | Build process, dependencies, or tooling                 |
-| `style`    | Formatting, missing semicolons, etc.                    |
-| `perf`     | Performance improvement                                 |
+| Type       | Use                                                       |
+| ---------- | --------------------------------------------------------- |
+| `feat`     | New user-visible capability                               |
+| `fix`      | Bug fix                                                   |
+| `refactor` | Code change that neither fixes a bug nor adds a feature   |
+| `docs`     | Documentation, specs or task records                      |
+| `test`     | Adding or updating tests                                  |
+| `chore`    | Build, dependencies, tooling or repository maintenance    |
+| `perf`     | Performance improvement                                   |
+| `style`    | Formatting only                                           |
 
 ### Scopes
 
-Scope should identify the affected area:
+Use a real workspace area, not a template placeholder:
 
-| Scope      | Description      |
-| ---------- | ---------------- |
-| `db`       | Database changes |
-| `ipc`      | IPC handlers     |
-| `ui`       | User interface   |
-| `auth`     | Authentication   |
-| `project`  | Project module   |
-| `settings` | Settings module  |
-
-### Examples
-
-```bash
-# Feature
-feat(project): add project archive functionality
-
-# Bug fix
-fix(db): resolve migration timing issue
-
-# Refactor
-refactor(ipc): extract common validation logic
-
-# Documentation
-docs: update API documentation
-
-# Chore
-chore: upgrade electron to v28
-```
-
----
-
-## Branch Naming
-
-```
-type/description
-```
+| Scope              | Area                                             |
+| ------------------ | ------------------------------------------------ |
+| `desktop`          | `apps/desktop`                                   |
+| `companion-service`| `apps/companion-service`                         |
+| `contracts`        | `packages/contracts`                             |
+| `kernel`           | `packages/host-kernel` or `packages/plugin-sdk`  |
+| `plugins`          | `plugins/*`                                      |
+| `qa`               | `qa/` probes, fixtures and launchers             |
+| `docs`             | `README.md` and `docs/`                          |
+| `trellis`          | `.trellis/` specs, tasks and workspace records   |
 
 ### Examples
 
 ```bash
-# Feature branches
-feat/project-archive
-feat/dark-mode-support
-
-# Bug fix branches
-fix/login-crash
-fix/db-migration-order
-
-# Refactor branches
-refactor/ipc-structure
-refactor/type-definitions
+feat(desktop): add the QQ onboarding bubble step
+fix(companion-service): preserve the saved revision on a failed reset
+refactor(plugins): retire the first-generation local demo plugins
+docs(trellis): purge generic spec templates and archive stale tasks
+chore(desktop): refresh the Windows portable package
 ```
 
----
+## Branch and history
 
-## Commit Best Practices
+- The local main branch is `main`.
+- Do not rewrite already pushed history.
+- Do not push or open a pull request unless the task explicitly authorizes it.
+- Keep commits module-scoped so a review can follow one area at a time. A mixed "cleanup everything" commit is a last resort.
+- Use a branch named `type/description` when a task asks for one, for example `feat/qq-onboarding`.
 
-### Keep Commits Atomic
+## Pre-commit checklist
 
-Each commit should represent one logical change:
+- [ ] `pnpm typecheck` passes.
+- [ ] `pnpm lint` passes.
+- [ ] `pnpm format:check` passes.
+- [ ] The affected package tests pass.
+- [ ] The commit contains only the intended area.
+- [ ] No secret, personal chat, recording, model weight, dependency directory or temporary screenshot is staged.
 
-```bash
-# GOOD - Separate commits
-git commit -m "feat(project): add archive button to UI"
-git commit -m "feat(project): implement archive procedure"
-git commit -m "test(project): add archive procedure tests"
+The full gate depends on the platform: `pnpm check` is the Linux gate, while Windows uses the per-package gates in [project-baseline.md](./project-baseline.md#verification).
 
-# BAD - Mixed changes
-git commit -m "add archive feature and fix some bugs"
-```
+## Pull request title
 
-### Write Clear Descriptions
+Same format as the commit message. The body states the outcome, the verification actually run, and any remaining limitation once.
 
-```bash
-# GOOD - Clear description
-feat(auth): add OAuth2 login with Google
+## Language
 
-# BAD - Vague
-feat: update auth
-```
-
-### Use Body for Context
-
-```bash
-git commit -m "fix(db): handle null timestamps in migration
-
-Previous migration assumed all records had timestamps.
-This caused failures when upgrading from v1.0.
-
-Fixes #123"
-```
-
----
-
-## Pre-Commit Checklist
-
-Before committing:
-
-- [ ] Code compiles (`npm run typecheck`)
-- [ ] Linting passes (`npm run lint`)
-- [ ] Tests pass (`npm test`)
-- [ ] Commit message follows format
-- [ ] Changes are atomic
-
----
-
-## Pull Request Guidelines
-
-### Title Format
-
-Same as commit message:
-
-```
-type(scope): description
-```
-
-### Description Template
-
-```markdown
-## Summary
-
-Brief description of changes.
-
-## Changes
-
-- Added X
-- Fixed Y
-- Refactored Z
-
-## Testing
-
-- [ ] Unit tests added/updated
-- [ ] Manual testing done
-
-## Screenshots
-
-(if applicable)
-```
-
----
-
-## Summary
-
-| Convention     | Format                     | Example                       |
-| -------------- | -------------------------- | ----------------------------- |
-| Commit message | `type(scope): description` | `feat(auth): add login`       |
-| Branch name    | `type/description`         | `feat/oauth-login`            |
-| Commit body    | Optional context           | Multi-line explanation        |
-| PR title       | Same as commit             | `feat(auth): add OAuth login` |
+All documentation in this directory is written in English.

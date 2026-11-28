@@ -4,11 +4,11 @@ This guide records source-backed frontend patterns for the shared persistent Age
 
 ## Ownership and layout
 
-Console source is apps/desktop/src/renderer/console, with page components under pages/, stateful use-*.ts hooks, local copy/labels and console.css. Pet source is the sibling pet/ directory. Shared primitives are packages/ui-kit/src. Main/preload and browser-safe contracts remain separate packages/layers; do not create the template src/renderer/src/features or src/shared alias hierarchy.
+Console source is apps/desktop/src/renderer/console, with page components under pages/, stateful use-*.ts hooks, local copy/labels and console.css. Pet source is the sibling pet/ directory. Shared primitives are packages/ui-kit/src. Main/preload and browser-safe contracts remain separate packages/layers; do not invent a parallel features/ or src/shared alias hierarchy.
 
-ConsoleApp owns navigation, theme, actual snapshots, security actions, toasts and the above-page shared voice owner. It passes view state/actions to page components; the retained Demo remains separate from the production shared Agent entry. Existing navigation is React state because trusted requests check the exact window URL; do not introduce hash/URL routes without changing and validating that boundary. A new page must not independently create another microphone or conversation owner.
+ConsoleApp owns navigation, theme, actual snapshots, security actions, toasts and the above-page shared voice owner. It passes view state/actions to page components; no page independently owns the shared Agent entry. Existing navigation is React state because trusted requests check the exact window URL; do not introduce hash/URL routes without changing and validating that boundary. A new page must not independently create another microphone or conversation owner.
 
-Evidence: [console-app.tsx](../../../apps/desktop/src/renderer/console/console-app.tsx), [use-console-voice.ts](../../../apps/desktop/src/renderer/console/use-console-voice.ts), [demo-console.tsx](../../../apps/desktop/src/renderer/console/pages/demo-console.tsx).
+Evidence: [console-app.tsx](../../../apps/desktop/src/renderer/console/console-app.tsx), [use-console-voice.ts](../../../apps/desktop/src/renderer/console/use-console-voice.ts), [nav.ts](../../../apps/desktop/src/renderer/console/nav.ts).
 
 ## Multiple style candidates
 
@@ -38,13 +38,13 @@ usePluginConfig keeps an inspection snapshot, one draft and a baseline key. It b
 
 ConfigApplyMode is a declared mode, not evidence that a running service has applied a change. The planned Cortico prefix reload must wait for actual application and show saved/pending/applied separately; do not copy a generic savedText(immediate) message as runtime proof.
 
-Evidence: [use-config.ts:93](../../../apps/desktop/src/renderer/console/use-config.ts:93), [use-config.ts:184](../../../apps/desktop/src/renderer/console/use-config.ts:184), [config-draft.ts](../../../apps/desktop/src/renderer/console/config-draft.ts), [config-form.test.tsx](../../../apps/desktop/src/renderer/console/config-form.test.tsx).
+Evidence: [use-config.ts](../../../apps/desktop/src/renderer/console/use-config.ts) (inspection/draft baseline around lines 93 and 184), [config-draft.ts](../../../apps/desktop/src/renderer/console/config-draft.ts), [config-form.test.tsx](../../../apps/desktop/src/renderer/console/config-form.test.tsx).
 
 Theme currently has its own useTheme/theme.ts UI-only localStorage path. That is not permission to persist provider/persona/history in localStorage. Any move of theme into canonical machine-managed settings must be a deliberate one-source migration.
 
 ## Reads, subscriptions and asynchronous ownership
 
-useDemo numbers snapshot reads so stale results cannot replace newer state. The latest completed read clears loading even when it is a silent refresh; otherwise a visible read replaced by onChanged can leave a permanent spinner. Cleanup returns the disposable onChanged subscription. Reuse this ordering pattern when adding lifecycle or shared-history invalidation.
+useCompanion adopts only a strictly newer snapshot revision, so a stale read cannot replace newer state. A visible read sets and clears its own loading state; cleanup returns the disposable onChanged subscription and marks the hook dead. Reuse this ordering pattern when adding lifecycle or shared-history invalidation.
 
 Recording identity is the active AbortController/token, not a snapshot read sequence. Register the local session before asynchronous device setup so arming can be canceled. Dispose a late device if its controller is no longer current. Preserve capture above navigation, flush tail/await real IPC acknowledgments, and submit recognition only on the explicit completed-capture path. Error cleanup must not issue an extra cancel that clears the actual backend failure.
 
@@ -52,19 +52,19 @@ Release covers acquisitions already in progress, not just resources assigned whe
 
 Prove those lifetimes with deferred gates: start the real tested action, assert cancel/released is still pending before opening the gate, then verify release after settlement. Do not await cancellation before granting the deliberately held permission, or call a test an acknowledgement test without sending a frame and observing push start. Type-check success and eventual stopped state do not establish the missing interval. A finish-tail test must emit its partial frame after the finish request, as the real worklet does; sending the tail before calling finish cannot detect a closing guard that discards it.
 
-When an async completion clears shared references, verify it still owns that session after await as well as before sending the operation. The current ended callback has its pre-submit check at use-demo.ts:383 and cleanup after await at:388; this is a review point for restart/cancel/new-session tests, not a pattern to assume safe across every await.
+When an async completion clears shared references, verify it still owns that session after await as well as before sending the operation. The shared voice owner keeps that check; treat it as a review point for restart/cancel/new-session tests, not a pattern to assume safe across every await.
 
-Evidence: [use-demo.ts:132](../../../apps/desktop/src/renderer/console/use-demo.ts:132), [use-demo.ts:333](../../../apps/desktop/src/renderer/console/use-demo.ts:333), [microphone.ts](../../../apps/desktop/src/renderer/console/demo/microphone.ts), [capture-worklet.test.ts](../../../apps/desktop/src/renderer/console/demo/capture-worklet.test.ts), [microphone.test.ts](../../../apps/desktop/src/renderer/console/demo/microphone.test.ts).
+Evidence: [shared-voice-controller.ts](../../../apps/desktop/src/main/shared-voice-controller.ts), [browser.ts](../../../plugins/audio-capture/src/browser.ts), [browser.test.ts](../../../plugins/audio-capture/src/browser.test.ts), [use-companion.ts](../../../apps/desktop/src/renderer/shared/use-companion.ts).
 
 ## Fixed IPC and browser-safe imports
 
-The console and demo bridges are frozen objects with named methods, exact arity and Result<T>. Renderer components consume their typed values and dispose subscriptions; they do not receive ipcRenderer, raw invoke/send, manager/control/broker objects, Node APIs or plaintext secret readers. Import shared types from @pet/contracts; validation and host services stay outside the browser bundle.
+The preload bridges (console, companion, voice and speech) are frozen objects with named methods, exact arity and Result<T>. Renderer components consume their typed values and dispose subscriptions; they do not receive ipcRenderer, raw invoke/send, manager/control/broker objects, Node APIs or plaintext secret readers. Import shared types from @pet/contracts; validation and host services stay outside the browser bundle.
 
 Binary PCM is the separate Uint8Array argument to pushAudio, not a JSON object/list or control-channel base64. Keep unavailable-bridge errors distinguishable from a valid backend rejection. Do not infer a provider is connected from key presence.
 
 Each facade's getState has its own projection and revision domain. Never cast a voice bridge to a companion bridge to reuse a confirmation helper: a large voice revision must not replace CompanionState. Voice actions confirm connection ownership through the actual companion bridge, while their returned VoiceView stays in voice state. Cover this with deliberately different revision values, not equal fixture revisions that hide adoption bugs.
 
-Evidence: [console-bridge.ts](../../../apps/desktop/src/preload/console-bridge.ts), [demo-bridge.ts](../../../apps/desktop/src/preload/demo-bridge.ts), [console.ts](../../../packages/contracts/src/console.ts), [demo.ts](../../../packages/contracts/src/demo.ts).
+Evidence: [console-bridge.ts](../../../apps/desktop/src/preload/console-bridge.ts), [companion-bridge.ts](../../../apps/desktop/src/preload/companion-bridge.ts), [shared-voice-bridge.ts](../../../apps/desktop/src/preload/shared-voice-bridge.ts), [console.ts](../../../packages/contracts/src/console.ts), [companion.ts](../../../packages/contracts/src/companion.ts).
 
 ## UI truth and checks
 
@@ -72,4 +72,4 @@ Expose useful labels/actions; model schemas, owner revisions, runtime flags and 
 
 Use existing CSS/custom properties and ui-kit rather than add a state/style library to match a generic template. Respect keyboard focus, reduced motion, min-window scrolling and explicit Chinese font inheritance. Check real settings and pet windows; a screenshot does not prove saved/apply/permission behavior.
 
-Run focused meaningful Vitest/type checks while implementing and pnpm check for final scope. Native Electron scripts run serially against isolated profiles and public fake audio, without the automatic media-consent bypass flag or paid services. Existing behavior coverage: [demo-ui-e2e.mjs](../../../qa/probes/demo-ui-e2e.mjs), [config-e2e.mjs](../../../qa/probes/config-e2e.mjs), [security-e2e.mjs](../../../qa/probes/security-e2e.mjs).
+Run focused meaningful Vitest/type checks while implementing and pnpm check for final scope. Native Electron scripts run serially against isolated profiles and public fake audio, without the automatic media-consent bypass flag or paid services. Existing behavior coverage: [console-e2e.mjs](../../../qa/probes/console-e2e.mjs), [config-e2e.mjs](../../../qa/probes/config-e2e.mjs), [security-e2e.mjs](../../../qa/probes/security-e2e.mjs), [companion-desktop-native.mjs](../../../qa/probes/companion-desktop-native.mjs).

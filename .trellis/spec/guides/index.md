@@ -1,169 +1,124 @@
-# Thinking Flows for Electron + React + SQLite Projects
+# Thinking guides
 
-> **Purpose**: Systematic thinking guides to catch issues before they become bugs.
+> **Purpose**: systematic pre-coding questions that catch boundary, reuse and semantic bugs before they ship.
 >
-> **Core Philosophy**: 30 minutes of thinking saves 3 hours of debugging.
+> **Core philosophy**: thirty minutes of thinking saves three hours of debugging.
 
----
+## Why thinking guides
 
-## Why Thinking Flows?
+Most defects and tech debt come from questions nobody asked, not from missing skill:
 
-**Most bugs and tech debt come from "didn't think of that"**, not from lack of skill:
+- What happens at the renderer → preload → main → plugin boundary?
+- Does this pattern already exist in `packages/` or another plugin?
+- What does this field mean now, and who else reads it?
+- Will the next maintainer understand why this exists?
 
-- Didn't think about what happens at layer boundaries -> cross-layer bugs
-- Didn't think about code patterns repeating -> duplicated code everywhere
-- Didn't think about edge cases -> runtime errors
-- Didn't think about future maintainers -> unreadable code
+## Available guides
 
-These guides help you **ask the right questions before coding**.
-
----
-
-## Available Thinking Guides
-
-| Guide                                                             | Purpose                                                      | When to Use                                          |
+| Guide                                                             | Purpose                                                      | When to use                                          |
 | ----------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------- |
-| [Cross-Layer Thinking](./cross-layer-thinking-guide.md)           | Think through data flow across layers                        | Before implementing features that span 3+ layers     |
+| [Cross-Layer Thinking](./cross-layer-thinking-guide.md)           | Trace data and authority across process boundaries           | Features spanning three or more layers               |
 | [Pre-Implementation Checklist](./pre-implementation-checklist.md) | Verify readiness before coding                               | Before starting any feature implementation           |
-| [Bug Root Cause Analysis](./bug-root-cause-thinking-guide.md)     | Analyze bugs to understand preventability                    | After fixing any non-trivial bug                     |
-| [Code Reuse Thinking](./code-reuse-thinking-guide.md)             | Identify patterns and reduce duplication                     | When you notice repeated code patterns               |
-| [DB Schema Change](./db-schema-change-guide.md)                   | Ensure schema changes are fully deployed                     | When modifying database schema                       |
-| [Semantic Change Checklist](./semantic-change-checklist.md)       | Ensure all code is updated when changing data interpretation | When changing how the system interprets a field/type |
-| [Transaction Consistency](./transaction-consistency-guide.md)     | Ensure data consistency across write paths                   | When implementing multi-table writes                 |
+| [Bug Root Cause Analysis](./bug-root-cause-thinking-guide.md)     | Classify a bug and decide whether it was preventable         | After fixing any non-trivial bug                     |
+| [Code Reuse Thinking](./code-reuse-thinking-guide.md)             | Find existing patterns and avoid duplication                 | When similar code appears again                      |
+| [Semantic Change Checklist](./semantic-change-checklist.md)       | Update every consumer when data interpretation changes       | When changing how a field or type is interpreted     |
 
----
+## When to use which guide
 
-## Quick Reference: When to Use Which Guide
+### Cross-layer issues
 
-### Cross-Layer Issues
+Use [Cross-Layer Thinking](./cross-layer-thinking-guide.md) when:
 
-Use [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md) when:
+- [ ] The feature touches renderer, preload, main, host-kernel and a plugin.
+- [ ] A contract crosses the `packages/contracts` boundary.
+- [ ] The companion service and a desktop client both read the same fact.
+- [ ] You are not sure which process owns the authority.
 
-- [ ] Feature touches 3+ layers (Main Process, Renderer, IPC, Database)
-- [ ] Data format changes between layers
-- [ ] Multiple consumers need the same data
-- [ ] You're not sure where to put some logic
-- [ ] Integrates with external systems
-
-### Before Writing Code
+### Before writing code
 
 Use [Pre-Implementation Checklist](./pre-implementation-checklist.md) when:
 
-- [ ] About to add a constant or config value
-- [ ] About to implement new logic
-- [ ] About to define a type
-- [ ] About to create a component
-- [ ] Feels like you've seen similar code before
+- [ ] About to add a constant or config value.
+- [ ] About to implement new logic.
+- [ ] About to define a type.
+- [ ] About to create a component.
+- [ ] It feels like you have seen similar code before.
 
-### After Fixing Bugs
+### After fixing bugs
 
 Use [Bug Root Cause Analysis](./bug-root-cause-thinking-guide.md) when:
 
-- [ ] Just fixed a bug that took >30 minutes to debug
-- [ ] Bug involved unexpected library behavior
-- [ ] Bug involved assumptions about function behavior
-- [ ] Similar bugs have occurred before
+- [ ] The bug took more than thirty minutes to debug.
+- [ ] It involved unexpected library behavior.
+- [ ] It involved an assumption about function or process behavior.
+- [ ] Similar bugs have occurred before.
 
-### Code Organization
+### Code organization
 
-Use [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md) when:
+Use [Code Reuse Thinking](./code-reuse-thinking-guide.md) when:
 
-- [ ] You're writing similar code to something that exists
-- [ ] You see the same pattern repeated 3+ times
-- [ ] You're adding a new field to multiple places
-- [ ] **You're creating a new utility/helper function** (search first!)
+- [ ] You are writing similar code to something that exists.
+- [ ] The same pattern appears three or more times.
+- [ ] You are adding a new field in multiple places.
+- [ ] You are creating a new utility or helper function.
 
-### Database Changes
-
-Use [DB Schema Change Guide](./db-schema-change-guide.md) when:
-
-- [ ] Modifying database schema
-- [ ] Changing column types
-- [ ] Adding/removing columns
-- [ ] Deployed code expects different data format than DB has
-
-### Semantic Changes
+### Semantic changes
 
 Use [Semantic Change Checklist](./semantic-change-checklist.md) when:
 
-- [ ] Changing what a field value **means** (not just adding new values)
-- [ ] Changing timestamp units (seconds vs milliseconds)
-- [ ] Removing or redefining enum values
-- [ ] Changing how null/undefined/default is interpreted
+- [ ] Changing what a field value **means**, not just adding a value.
+- [ ] Changing timestamp units or another stored representation.
+- [ ] Removing or redefining enum values.
+- [ ] Changing how null, undefined or a default is interpreted.
 
-### Data Consistency
+## The pre-modification rule
 
-Use [Transaction Consistency Guide](./transaction-consistency-guide.md) when:
+> **Before changing any value, search first.**
 
-- [ ] Implementing writes that touch multiple tables
-- [ ] Data appears in database but not in UI
-- [ ] Building event-sourced or CQRS patterns
-
----
-
-## The Pre-Modification Rule (CRITICAL)
-
-> **Before changing ANY value, ALWAYS search first!**
-
-```bash
-# Search for the value you're about to change
+```sh
 rg "value_to_change" --type ts
-
-# Check how many files define this value
 rg "CONFIG_NAME" --type ts -c
 ```
 
-This single habit prevents most "forgot to update X" bugs.
+This single habit prevents most "forgot to update the other caller" bugs.
 
----
-
-## Electron-Specific Layers
-
-In Electron + React + SQLite projects, these are the typical layers:
+## Real layers in this repository
 
 ```
-UI Layer (React Components)
+Renderer (React 19, console or pet bubble)
         |
         v
-State Layer (React Hooks, Context, Store)
+Frozen preload bridge (packages/contracts types only)
         |
         v
-IPC Layer (preload scripts, contextBridge)
+Electron main host (PluginManager, TaskSupervisor, ConfigService)
         |
         v
-Main Process (Electron main, handlers)
+Plugin SDK capability ports
         |
         v
-Database Layer (SQLite, ORM like Drizzle/Prisma)
+Plugins (desktop/local plugin host/companion service)
+        |
+        v
+Durable state (FileConfigStore, credential broker, node:sqlite state provider)
 ```
 
-Each boundary is a potential source of bugs due to:
+Each boundary can change representation or ownership: serialization restricts what may cross, async timing reorders responses, and a plugin generation can change while a request is in flight. Check the actual contract in `packages/contracts` and the relevant backend spec rather than assuming a layer behaves like the renderer.
 
-- **Type mismatches** - Types may not match across IPC
-- **Format differences** - Dates, IDs, nulls handled differently
-- **Async timing** - IPC is async, state updates are async
-- **Serialization** - Only serializable data crosses IPC boundary
+## Core principles
 
----
-
-## Core Principles
-
-1. **Search Before Write** - Always search for existing patterns before creating new ones
-2. **Think Before Code** - 5 minutes of checklist saves 50 minutes of debugging
-3. **Document Assumptions** - Make implicit assumptions explicit
-4. **Verify All Layers** - Changes often need updates in multiple places
-5. **Learn From Bugs** - Add lessons to these guides after fixing non-trivial bugs
-
----
+1. **Search before writing** — reuse or extend an existing pattern.
+2. **Think before code** — five minutes of checklist saves fifty minutes of debugging.
+3. **Write assumptions down** — make implicit contracts explicit.
+4. **Verify every layer** — a change often needs a contract, host and UI update.
+5. **Learn from bugs** — record the durable lesson in the right spec, not in chat.
 
 ## Contributing
 
-Found a new "didn't think of that" moment? Add it:
+1. A general thinking pattern belongs in an existing guide or a new guide here.
+2. A bug lesson belongs in the "Lessons Learned" section of the relevant guide.
+3. A project-specific executable rule belongs in `.trellis/spec/backend`, `.trellis/spec/frontend` or `.trellis/spec/shared`.
 
-1. If it's a **general thinking pattern** -> Add to existing guide or create new one
-2. If it caused a bug -> Add to "Lessons Learned" section in the relevant guide
-3. If it's **project-specific** -> Create a separate project-specific guide
+## Language
 
----
-
-**Language**: All documentation should be written in **English**.
+All documentation in this directory is written in English.

@@ -4,7 +4,7 @@
 
 Use for official production QQ WebSocket or authenticated OneBot v11 reverse-Universal entry, participant policy, scoped State/Core/work, materials, judgment, delivery, or personal-surface integration. These ordinary plugins share the existing Agent, selected Harness, kernel and SQL writer; an account/group/context is not another Agent or a second bot runtime.
 
-This canonical spec retains M6 behavior and records the implemented State4 and shared-native boundaries. Reuse [service](companion-service.md), [model](model-connections.md), [memory](persona-memory.md), [ASR](shared-voice-input.md), [TTS](shared-speech-output.md) and [Desktop](desktop-companion.md) contracts for unchanged mechanisms. [M6 task progress](../../tasks/archive/2026-11/11-12-qq-platform-entry/progress.md#implemented-gates--2026-11-13) remains historical evidence; [State4 evidence](../../tasks/11-13-local-plugin-host-qq-bridge/evidence/g1-state4.md) covers persistence only, not complete cross-host, native-platform or Windows acceptance.
+This canonical spec retains M6 behavior and records the implemented State4 and shared-native boundaries. Reuse [service](companion-service.md), [model](model-connections.md), [memory](persona-memory.md), [ASR](shared-voice-input.md), [TTS](shared-speech-output.md) and [Desktop](desktop-companion.md) contracts for unchanged mechanisms. [M6 task progress](../../tasks/archive/2026-11/11-12-qq-platform-entry/progress.md#implemented-gates--2026-11-13) remains historical evidence; [State4 evidence](../../tasks/archive/2026-11/11-13-local-plugin-host-qq-bridge/evidence/g1-state4.md) covers persistence only, not complete cross-host, native-platform or Windows acceptance.
 
 ## 2. Signatures
 
@@ -124,7 +124,7 @@ Reuse existing KernelError and native Result layers. Exact source/request error 
 | [QQ audio](../../../apps/companion-service/src/qq-audio.test.ts), [codec evidence](../../../qa/fixtures/companion-qq-codec/README.md) | Actual pinned encode/decode,120s/six exact spans, real streamed ASR/TTS/leases, semantic document bytes, actual resource/cancel cleanup |
 | [Main](../../../apps/desktop/src/main/companion-client-controller.test.ts), [FIFO](../../../apps/desktop/src/main/shared-speech-controller.test.ts), [public speech](../../../apps/companion-service/src/speech.test.ts), [central guards](../../../packages/contracts/src/companion-qq.test.ts) | Personal-only projection/queue, scoped cursor gaps, fixed Web opener, document resolver/hash, same-key fact scopes, page summary and effect predicates |
 
-Historical M6 results remain in [progress](../../tasks/archive/2026-11/11-12-qq-platform-entry/progress.md); [State4 evidence](../../tasks/11-13-local-plugin-host-qq-bridge/evidence/g1-state4.md) records the newer persistence gate. Do not sum overlapping counts or treat these checks as completed cross-host ingress/delivery, real-account or Windows-native acceptance. Whole-project and product acceptance remain separate gates.
+Historical M6 results remain in [progress](../../tasks/archive/2026-11/11-12-qq-platform-entry/progress.md); [State4 evidence](../../tasks/archive/2026-11/11-13-local-plugin-host-qq-bridge/evidence/g1-state4.md) records the newer persistence gate. Do not sum overlapping counts or treat these checks as completed cross-host ingress/delivery, real-account or Windows-native acceptance. Whole-project and product acceptance remain separate gates.
 
 ## 7. Wrong vs Correct
 

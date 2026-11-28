@@ -32,13 +32,13 @@ When you encounter a bug, classify it into one of these categories:
 - The library behaves differently than expected/documented
 - Often discovered through runtime errors, not compile-time
 
-**Example**: ORM Timestamp Bug
+**Example**: Library Timestamp Bug
 
 ```typescript
-// Documentation says:
-integer('createdAt', { mode: 'timestamp' });
-// Expected: Writes Unix seconds (integer)
-// Actual: Sometimes writes "YYYY-MM-DD HH:MM:SS" (text)
+// Documentation says the library stores Unix milliseconds.
+const createdAt = toStoredTimestamp(value);
+// Expected: a number
+// Actual: sometimes a "YYYY-MM-DD HH:MM:SS" string
 ```
 
 **Prevention**:
@@ -371,7 +371,7 @@ After analyzing a bug, add lessons to the appropriate guide:
 | Cross-layer issue     | `cross-layer-thinking-guide.md` |
 | New third-party quirk | Project documentation           |
 | Missing domain spec   | Relevant spec document          |
-| Database/ORM issue    | `db-schema-change-guide.md`     |
+| Durable-state issue   | the relevant backend spec       |
 
 ---
 

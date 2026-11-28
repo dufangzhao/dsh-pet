@@ -9,7 +9,7 @@ Use when wiring the desktop pet window and settings console to **one** companion
 - [use-companion.ts](../../../apps/desktop/src/renderer/shared/use-companion.ts) — `useCompanion()` returns `{available, state, loading, readError, notice, refresh, connect, reconnect, disconnect, send, stopTask, stopForeground, readProfile, readTask, saveArtifact, saveModel, testModel, clearNotice}`. `connect` returns `ConnectResult` (adds `configRevision`).
 - [companion-state.ts](../../../apps/desktop/src/renderer/shared/companion-state.ts) — pure derivations: `canConnect`, `canSend`, `canStopTask`, `settleTarget`, `endpointBaseline`, `endpointMoved`, `rebaseOnConnect`, `taskView`, `petStateOf`, `sendBlockedReason`.
 - [use-local-presentation.ts](../../../apps/desktop/src/renderer/shared/use-local-presentation.ts) — `useLocalPresentation()` owns the *machine-local* presentation record, not the service.
-- [console-views.ts](../../../apps/desktop/src/renderer/shared/console-views.ts) — the current composition's four pages. The wider `AppView` in [app-views.ts](../../../apps/desktop/src/renderer/console/app-views.ts) belongs to retained design experiments and is not the production page list.
+- [nav.ts](../../../apps/desktop/src/renderer/console/nav.ts) — the current composition's daily pages and recovery entries. The wider `AppView` in [app-views.ts](../../../apps/desktop/src/renderer/console/app-views.ts) only holds the recovery entries; it is not a second production page list.
 
 Import DTOs from `@pet/contracts`; never restate their shape.
 
@@ -45,11 +45,11 @@ Presentation is scoped: `@pet/text-client/model.css` and the ui-kit tokens are i
 
 Any new pet panel or state must enter both `collectHitShapes()` and the `geometry` key in [App.tsx](../../../apps/desktop/src/renderer/pet/App.tsx); that key already includes phase, pending count and per-task `id:status`. Otherwise the interaction region goes stale and the pet becomes unclickable.
 
-### Retained but unmounted
+### Removed first-generation material
 
-`console/start-designs/**`, `console/style-families/**`, `console/original-ui/**`, `console/pet-preview.*`, `preview-behavior.ts`, the demo/application/model-connection/voice-input hooks and `pet/PetDialog.tsx` are **retained design and QA material**. They are not mounted from the production roots and must not be deleted to make new types pass; their pure helpers are still callable contracts for the experiments and the start-style QA probes.
+The first-generation demo and design-lab sources (`console/demo/**`, `console/start-designs/**`, `console/style-families/**`, unreferenced `console/original-ui/**`, `console/pet-preview.*`, `preview-behavior.ts`, the demo/application/model-connection/voice-input hooks and `pet/PetDialog.tsx`) were retired with the Era-1 cleanup. Do not reintroduce them or recreate their probes to make a new type pass. Production roots keep only the shared companion, voice and speech entries.
 
-Production roots must not import them. Verify with a scoped search rather than by removal. Unmounted legacy source does not start a second agent or a local core.
+Verify with a scoped search rather than by re-adding dead source. An unmounted legacy tree must not start a second agent or a local core.
 
 ## 4. Validation / error matrix
 

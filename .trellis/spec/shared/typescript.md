@@ -1,256 +1,118 @@
-# TypeScript Best Practices
+# TypeScript conventions
 
-> TypeScript guidelines for Electron applications.
+> TypeScript 6 with the strict workspace base configuration.
 
----
+## Compiler baseline
 
-## Explicit Return Types
+`tsconfig.base.json` sets `target`/`lib` ES2023, `module`/`moduleResolution` NodeNext, and:
 
-Always use explicit return types for exported functions:
-
-```typescript
-// BAD - Implicit return type
-export function getUser(id: string) {
-  return db.query.users.findFirst({ where: eq(users.id, id) });
-}
-
-// GOOD - Explicit return type
-export function getUser(id: string): User | undefined {
-  return db.query.users.findFirst({ where: eq(users.id, id) });
-}
-
-// GOOD - Async with Promise
-export async function getUser(id: string): Promise<User | undefined> {
-  return db.query.users.findFirst({ where: eq(users.id, id) });
-}
+```
+strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes, noImplicitOverride,
+noImplicitReturns, noFallthroughCasesInSwitch, noPropertyAccessFromIndexSignature,
+useUnknownInCatchVariables, isolatedModules, verbatimModuleSyntax, noEmit
 ```
 
----
+Packages extend this file; do not weaken a flag locally to make an error disappear.
 
-## Use `type` for Object Types
+## Explicit return types
 
-```typescript
-// Use type for most cases
-type User = {
-  id: string;
-  name: string;
-  email: string;
-};
-
-// Use interface when you expect extension
-interface Plugin {
-  name: string;
-  init(): void;
-}
-
-interface AdvancedPlugin extends Plugin {
-  cleanup(): void;
-}
-```
-
----
-
-## Type Imports
-
-Always use `import type` for type-only imports:
+Exported functions state their return type. This documents the contract at the package boundary and catches accidental shape changes.
 
 ```typescript
+// BAD: the exported contract is inferred
+export function getSnapshot(id: string) {
+  return store.read(id);
+}
+
 // GOOD
-import type { User, Project } from './types';
-import { createUser } from './procedures';
-
-// Also acceptable
-import { type User, createUser } from './types';
-
-// BAD - Mixed imports without type annotation
-import { User, createUser } from './types';
-```
-
----
-
-## Zod Schema for Runtime Validation
-
-Use Zod for all external data validation:
-
-```typescript
-import { z } from 'zod';
-
-// Define schema
-const userInputSchema = z.object({
-  name: z.string().min(1).max(100),
-  email: z.string().email(),
-  age: z.number().int().min(0).optional(),
-});
-
-// Derive type from schema
-type UserInput = z.infer<typeof userInputSchema>;
-
-// Validate input
-const parseResult = userInputSchema.safeParse(rawInput);
-if (!parseResult.success) {
-  return { success: false, error: parseResult.error.issues[0].message };
+export function getSnapshot(id: string): Snapshot | undefined {
+  return store.read(id);
 }
-const validInput = parseResult.data;
 ```
 
----
+## Type imports
 
-## Discriminated Unions
-
-Use strict equality for type narrowing:
+`verbatimModuleSyntax` is enabled, so type-only imports must be marked:
 
 ```typescript
-type Result = { success: true; data: string } | { success: false; error: string };
+import type { ApplicationPreferences } from '@pet/contracts';
+import { APPLICATION_PROFILE_SCHEMA } from '@pet/contracts';
+```
 
-const result: Result = doSomething();
+## Runtime validation: JSON Schema + AJV
 
-// CORRECT: Use === true
-if (result.success === true) {
-  console.log(result.data); // TypeScript knows data exists
+External data is validated with JSON Schema and AJV in the owning host package. There is no runtime schema library layered on top.
+
+```typescript
+import { Ajv } from 'ajv';
+import type { JSONSchema7 } from 'json-schema';
+
+const validate = new Ajv({ allErrors: true }).compile(APPLICATION_PROFILE_SCHEMA);
+
+export function readProfile(value: unknown): ApplicationPreferences | undefined {
+  if (!validate(value)) {
+    return undefined;
+  }
+  return value as ApplicationPreferences;
+}
+```
+
+- Keep the schema next to the type it describes, in `packages/contracts` when it is browser-safe.
+- Validate at the entry point; do not re-validate the same object in every internal function.
+- A validation failure returns a real error; it never silently substitutes defaults.
+
+## Discriminated unions
+
+Narrow with the discriminant instead of truthiness when both branches carry data:
+
+```typescript
+type LoadState =
+  | { status: 'ready'; value: Snapshot }
+  | { status: 'failed'; error: string };
+
+const state: LoadState = load();
+
+if (state.status === 'ready') {
+  console.log(state.value);
 } else {
-  console.log(result.error); // TypeScript knows error exists
-}
-
-// WRONG: Truthy check may not narrow properly
-if (result.success) {
-  console.log(result.data);
-} else {
-  console.log(result.error); // May cause type error
+  console.log(state.error);
 }
 ```
 
----
-
-## Type Guards
-
-Create type guards for runtime type checking:
-
-```typescript
-// Type guard function
-function isUser(value: unknown): value is User {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'id' in value &&
-    'email' in value &&
-    typeof (value as User).id === 'string' &&
-    typeof (value as User).email === 'string'
-  );
-}
-
-// Usage
-const data: unknown = JSON.parse(response);
-if (isUser(data)) {
-  console.log(data.email); // TypeScript knows it's a User
-}
-
-// With Zod (simpler)
-const parseResult = userSchema.safeParse(data);
-if (parseResult.success) {
-  console.log(parseResult.data.email); // Type-safe
-}
-```
-
----
-
-## Generics
-
-Use generics for reusable type-safe functions:
-
-```typescript
-// Generic function
-function first<T>(items: T[]): T | undefined {
-  return items[0];
-}
-
-// Generic with constraints
-function getProperty<T, K extends keyof T>(obj: T, key: K): T[K] {
-  return obj[key];
-}
-
-// Generic type
-type Result<T> = { success: true; data: T } | { success: false; error: string };
-
-function createResult<T>(data: T): Result<T> {
-  return { success: true, data };
-}
-```
-
----
-
-## Utility Types
-
-Use built-in utility types:
-
-```typescript
-// Partial - all properties optional
-type PartialUser = Partial<User>;
-
-// Required - all properties required
-type RequiredUser = Required<User>;
-
-// Pick - select specific properties
-type UserName = Pick<User, 'name' | 'email'>;
-
-// Omit - exclude specific properties
-type UserWithoutId = Omit<User, 'id'>;
-
-// Record - key-value mapping
-type UserMap = Record<string, User>;
-
-// ReturnType - extract function return type
-type CreateResult = ReturnType<typeof createUser>;
-```
-
----
-
-## Avoid Common Pitfalls
-
-### Don't use `any`
+## Unknown over any
 
 ```typescript
 // BAD
-function process(data: any) { ... }
+function parse(input: any) {}
 
 // GOOD
-function process(data: unknown) { ... }
-function process(data: ProcessInput) { ... }
+function parse(input: unknown): ParsedValue | undefined {}
 ```
 
-### Don't use non-null assertion
+Use `unknown` plus a type guard or a schema parse. Do not add `// @ts-ignore` or `@ts-expect-error` to pass a broken call site.
 
-```typescript
-// BAD
-const name = user!.name;
+## Optional and undefined
 
-// GOOD
-if (user) {
-  const name = user.name;
-}
-```
+`exactOptionalPropertyTypes` is on, so `{ value?: string }` does not accept an explicit `undefined`. Write the type you mean and omit absent properties instead of assigning `undefined`.
 
-### Don't ignore TypeScript errors
+## Imports across packages
 
-```typescript
-// BAD
-// @ts-ignore
-doSomething(invalidArg);
+- `packages/contracts` is browser-safe. It must not import Node built-ins, Electron, AJV or semver.
+- Renderer code imports `@pet/contracts` and the frozen preload bridge only.
+- Main-process and plugin code import `@pet/host-kernel` and `@pet/plugin-sdk` as needed.
+- Do not create path aliases that bypass the package exports map.
 
-// GOOD - Fix the type issue
-doSomething(validArg);
-```
+## Browser safety
 
----
+`packages/contracts` is loaded by the renderer. Even a type-only import can pull a value into the bundle, so keep runtime code out of it and use `import type` for types.
 
 ## Summary
 
-| Practice              | Reason                      |
-| --------------------- | --------------------------- |
-| Explicit return types | Documentation, catch errors |
-| `import type`         | Clear separation            |
-| Zod for validation    | Runtime type safety         |
-| `=== true` for unions | Proper narrowing            |
-| Type guards           | Runtime checks              |
-| Generics              | Reusability                 |
-| Utility types         | DRY types                   |
-| Avoid `any`           | Type safety                 |
+| Practice                              | Reason                               |
+| ------------------------------------- | ------------------------------------ |
+| Explicit return types on exports      | stable package contract              |
+| `import type`                         | required by `verbatimModuleSyntax`   |
+| JSON Schema + AJV at boundaries       | one runtime validation mechanism     |
+| Discriminant narrowing                | correct union handling               |
+| `unknown`, not `any`                  | forces an explicit decision          |
+| No relaxation of the base tsconfig    | one strictness level across packages |

@@ -50,23 +50,23 @@ rg "pattern_description" --type ts
 
 Check each layer for semantic dependencies:
 
-- [ ] **Database Schema**: Does the schema enforce the old semantics?
-- [ ] **Main Process**: Which handlers assume old semantics?
-- [ ] **Renderer**: Which components render based on old logic?
-- [ ] **Shared Types**: Which type definitions assume old semantics?
-- [ ] **Tests**: Which tests assert old behavior?
+- [ ] **Durable state**: does the stored representation or state provider enforce the old semantics?
+- [ ] **Contracts**: which JSON Schema or exported type describes the old meaning?
+- [ ] **Host and plugins**: which handlers assume the old semantics?
+- [ ] **Renderer**: which components render based on the old logic?
+- [ ] **Tests and evidence**: which tests or recorded fixtures assert the old behavior?
 
 #### 1.3 Plan the Migration
 
-| Step | Description                         | Backward Compatible? |
+| Step | Description                         | Backward compatible? |
 | ---- | ----------------------------------- | -------------------- |
-| 1    | Add new type/field                  | Yes                  |
-| 2    | Update writers to use new semantics | Partial              |
+| 1    | Add the new type/field              | Yes                  |
+| 2    | Update writers to the new semantics | Partial              |
 | 3    | Update readers to handle both       | Yes                  |
-| 4    | Migrate existing data               | N/A                  |
-| 5    | Remove old semantics support        | No                   |
+| 4    | Migrate existing saved data         | N/A                  |
+| 5    | Remove support for the old meaning  | No                   |
 
-**Decision**: Can you do a clean break (delete DB) or need backward compatibility?
+**Decision**: choose an explicit migration or a clean break. Do not leave both interpretations alive "just in case".
 
 ---
 
@@ -76,17 +76,17 @@ Check each layer for semantic dependencies:
 
 Ensure all code that **creates/modifies** data uses new semantics:
 
-- [ ] Database insert operations
-- [ ] IPC handlers that create data
-- [ ] Initialization functions
+- [ ] Durable-state write paths
+- [ ] IPC/host request handlers that create data
+- [ ] Initialization and migration functions
 - [ ] Import/export functions
 
 #### 2.2 Update All Readers
 
 Ensure all code that **reads/interprets** data uses new semantics:
 
-- [ ] Database queries with WHERE clauses on the field
-- [ ] IPC response formatters
+- [ ] Queries filtered by the field
+- [ ] IPC response and event formatters
 - [ ] UI rendering logic
 - [ ] Utility functions (isDirectory, isValid, etc.)
 
@@ -170,7 +170,7 @@ Test the complete flow, not just individual functions:
 
 - `field ?? defaultValue` vs `field || defaultValue` behave differently
 - JSON serialization drops `undefined` but keeps `null`
-- Database NOT NULL constraints
+- Durable-state constraints from the schema or state provider
 
 **Pattern**: Be explicit about the semantic difference in types.
 

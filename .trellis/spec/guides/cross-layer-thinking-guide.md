@@ -1,393 +1,196 @@
-# Cross-Layer Thinking Guide
+# Cross-layer thinking guide
 
-> **Purpose**: Pre-implementation checklist for features that span multiple layers.
+> **Purpose**: pre-implementation checklist for features that span multiple processes or packages.
 >
-> **Core Principle**: 30 minutes of thinking saves 3 hours of debugging.
+> **Core principle**: thirty minutes of thinking saves three hours of debugging.
 
----
+## When to use this guide
 
-## When to Use This Guide
+Use it when a feature:
 
-Use this guide when your feature:
+- touches renderer, preload, Electron main, `host-kernel` and a plugin;
+- crosses the browser-safe `packages/contracts` boundary;
+- is read or written by both a desktop client and the companion service;
+- receives data from external sources (network, files, another process);
+- has event-driven or streaming components.
 
-- Touches 3+ layers (UI, State, IPC, Main Process, Database)
-- Involves data transformation between layers
-- Has real-time or event-driven components
-- Receives data from external sources (files, APIs, other processes)
+## Pre-implementation checklist
 
----
+### 1. Layer identification
 
-## Pre-Implementation Checklist
+- [ ] Renderer (React 19 components, hooks, console or pet bubble)
+- [ ] Frozen preload bridge (`packages/contracts` types only)
+- [ ] Electron main / desktop host (`PluginManager`, `TaskSupervisor`, `ConfigService`)
+- [ ] Plugin SDK capability ports (`packages/plugin-sdk`)
+- [ ] Plugin implementation (desktop, local plugin host or companion service)
+- [ ] Durable state (`FileConfigStore`, credential broker, `node:sqlite` state provider)
+- [ ] File system or external process
 
-Before writing code, answer these questions:
-
-### 1. Layer Identification
-
-**Which layers does this feature touch?**
-
-- [ ] UI Layer (React components, routes)
-- [ ] State Layer (hooks, context, stores)
-- [ ] IPC Layer (preload scripts, contextBridge)
-- [ ] Main Process (Electron main, handlers)
-- [ ] Database (SQLite queries, ORM)
-- [ ] File System (reading/writing files)
-- [ ] External (APIs, other processes)
-
-### 2. Data Flow Direction
-
-**How does data flow?**
+### 2. Data flow direction
 
 ```
-Read Flow:  DB -> Main Process -> IPC -> Renderer -> Component -> UI
-Write Flow: UI -> Component -> IPC -> Main Process -> DB
+Read Flow:  durable state -> host -> preload -> renderer -> component -> UI
+Write Flow: UI -> component -> preload -> host -> plugin -> durable state
+Event Flow: plugin/host event -> main -> preload subscription -> renderer projection
 ```
 
-- [ ] Read-only (data flows from DB to UI)
-- [ ] Write-only (data flows from UI to DB)
-- [ ] Bidirectional (both directions)
-- [ ] Event-driven (push from Main to Renderer)
+- [ ] Read-only
+- [ ] Write-only
+- [ ] Bidirectional
+- [ ] Event-driven
 
-### 3. Data Format at Each Layer
+### 3. Data format at each boundary
 
-**What format is the data at each boundary?**
+| Layer                | Format                        | Example                                  |
+| -------------------- | ----------------------------- | ---------------------------------------- |
+| Durable state        | SQLite columns                | `TEXT`, `INTEGER`, Unix milliseconds      |
+| Host/plugin          | TypeScript objects            | `{ id: string; createdAt: number }`      |
+| Preload/IPC          | Serializable structured clone | `{ id: 'abc', createdAt: 1234567890 }`  |
+| Renderer state       | React state and projections   | component props, hook state              |
+| UI                   | Rendered output               | HTML and `@pet/ui-kit` components        |
 
-| Layer        | Format            | Example                                |
-| ------------ | ----------------- | -------------------------------------- |
-| Database     | SQL types         | `TEXT`, `INTEGER`, timestamps          |
-| ORM          | TypeScript types  | `string`, `number`, `Date`             |
-| Main Process | JS objects        | `{ id: string, createdAt: Date }`      |
-| IPC          | Serializable JSON | `{ id: "abc", createdAt: 1234567890 }` |
-| Renderer     | React state       | Component props, hooks                 |
-| UI           | Rendered output   | HTML, custom components                |
+### 3.1 Timestamp convention
 
-### 3.1 Timestamp Format Convention (CRITICAL!)
-
-**Design Principle**: Backend uses Unix milliseconds (number) everywhere. Frontend formats for display.
+Backend and contracts use Unix milliseconds as `number`; the renderer formats for display.
 
 | Layer          | Format           | Code                            |
 | -------------- | ---------------- | ------------------------------- |
-| DB Schema      | `INTEGER`        | Store as Unix milliseconds      |
-| Main Process   | Unix ms (number) | `date.getTime()`                |
-| IPC Response   | Unix ms (number) | `date.getTime()`                |
-| Renderer State | Unix ms (number) | Pass through                    |
-| UI Display     | Formatted string | `new Date(ms).toLocaleString()` |
-
-**Forbidden in IPC responses**:
+| Durable state  | `INTEGER`        | stored Unix milliseconds        |
+| Host           | Unix ms number   | `date.getTime()`                |
+| IPC response   | Unix ms number   | `date.getTime()`                |
+| Renderer state | Unix ms number   | pass through                    |
+| UI display     | formatted string | `new Date(ms).toLocaleString()` |
 
 ```typescript
-// BAD - returns ISO string, adds unnecessary parsing
+// BAD: an ISO string over IPC adds parsing and timezone ambiguity
 createdAt: entity.createdAt.toISOString();
 
-// GOOD - returns Unix milliseconds, consistent format
+// GOOD: one number representation
 createdAt: entity.createdAt.getTime();
 ```
 
-**Why Unix milliseconds?**
+### 4. Transformation points
 
-1. **Serializable** - Numbers serialize cleanly across IPC
-2. **No parsing** - No timezone issues, no string parsing
-3. **Math-friendly** - Easy to compare, sort, calculate durations
-4. **Consistent** - Same format everywhere reduces bugs
+| From           | To               | Owner                         | Location                        |
+| -------------- | ---------------- | ----------------------------- | ------------------------------- |
+| Stored integer | Unix ms          | state provider / host handler | `apps/companion-service` / main |
+| Unix ms        | display string   | renderer component            | UI components                   |
+| User input     | validated object | host request boundary         | main / service request handler  |
 
-### 4. Data Transformation Points
+### 5. Boundary questions
 
-**Where does format change? Who is responsible?**
+**Preload ↔ Main:**
 
-| From         | To             | Transformer     | Location              |
-| ------------ | -------------- | --------------- | --------------------- |
-| DB timestamp | Unix ms        | ORM/Handler     | Main process handlers |
-| Unix ms      | Display string | React component | UI components         |
-| User input   | Validated data | Form handler    | Renderer              |
+- Which exact bridge methods are exposed, and are their arguments frozen?
+- Does Main check the current trusted frame URL and owner/generation?
+- Is the payload structured-clone safe (no functions, no class instances)?
+- What does the renderer do when the response is stale or fails?
 
-### 5. Boundary Questions (Critical!)
+**Host ↔ Plugin:**
 
-For each layer boundary, ask:
+- Which owner and task does the request belong to?
+- Does the plugin receive only declared capabilities?
+- Can the plugin be disabled while a request is in flight?
 
-**IPC Boundary (Main <-> Renderer):**
+**Service ↔ Client:**
 
-- What format does the main process return?
-- How does the renderer parse it?
-- What happens if the format is unexpected?
-- Is the data serializable? (no functions, no circular refs)
+- Is this a snapshot, a delta or a command?
+- Which side owns the saved revision, and what happens on CAS conflict?
+- Does a reconnect replay an already committed effect?
 
-**Database <-> Main Process:**
+### 6. Edge cases
 
-- Are timestamps in seconds or milliseconds?
-- Are IDs strings or numbers?
-- What about null vs undefined?
-- Does the ORM transform types automatically?
+- [ ] Empty or null data.
+- [ ] The durable write fails.
+- [ ] The bridge request times out or the window closes mid-operation.
+- [ ] The plugin or service is disabled or restarted mid-operation.
+- [ ] A referenced entity was deleted by another client.
 
-**State <-> UI:**
+### 7. Third-party library boundaries
 
-- Does the component handle loading states?
-- What if the data is stale?
-- How are errors propagated?
+- [ ] What does it export, and which process can load it?
+- [ ] Does it require a DOM, Electron or Node-only API?
+- [ ] Does it have defaults that silently change behavior when an option is omitted?
+- [ ] How does it report errors, and does it swallow them?
+- [ ] Does it need bundling or must it stay external?
 
-### 6. Edge Cases
+## Common patterns
 
-- [ ] What if the data is empty/null?
-- [ ] What if the database operation fails?
-- [ ] What if the IPC call times out?
-- [ ] What if a referenced entity doesn't exist?
-- [ ] What if the user closes the window mid-operation?
+### Pattern A: Read flow
 
-### 7. Third-Party Library Boundaries
+Layers: UI -> preload -> main -> host/service -> durable state.
 
-When using external libraries:
+1. Component calls a frozen bridge method.
+2. Main resolves owner and generation, then calls the host.
+3. Host reads the canonical state.
+4. Main returns serialized JSON.
+5. Component updates its projection and renders.
 
-**Before using a third-party library, ask:**
+Watch for stale responses after navigation, large pages that need a cursor limit, and dates that arrive as numbers.
 
-- [ ] **What does it export?** Check `.d.ts` files
-- [ ] **Does it work in both processes?** Main vs Renderer
-- [ ] **Does it require a Context Provider?** When is the context available?
-- [ ] **What are the default behaviors?** (e.g., default values, fallbacks)
-- [ ] **How does it handle errors?**
+### Pattern B: Write flow
 
-**Common Third-Party Library Issues:**
+Layers: UI -> draft/validation -> preload -> main -> host -> durable state.
 
-| Issue                     | Root Cause                                            | Solution                             |
-| ------------------------- | ----------------------------------------------------- | ------------------------------------ |
-| `useContext` returns null | Hook called before Provider mounts                    | Use `isMounted` pattern              |
-| Duplicate UI elements     | Library has default behavior you're also implementing | Check defaults, use `disable*` props |
-| Import errors             | Assumed API that doesn't exist                        | Always verify exports in `.d.ts`     |
-| Type mismatches           | Library types don't match your types                  | Create adapter functions             |
+1. User edits a draft.
+2. Renderer validates for UX only.
+3. Main validates again and checks the expected revision.
+4. Host commits through the single owner.
+5. The result preserves the real saved/conflict state.
 
----
+Never trust renderer validation, and never let a failed save look applied.
 
-## Common Patterns
+### Pattern C: Event-driven updates
 
-### Pattern A: Data Read Flow
+Layers: plugin/service event -> main -> preload subscription -> renderer.
 
-**Layers**: UI -> IPC -> Main Process -> Database
+1. The owner publishes an event.
+2. Main filters it to the authorized owner and generation.
+3. Preload forwards it through a disposable subscription.
+4. Renderer deduplicates by cursor and updates.
 
-**Data Flow**:
+Watch for events arriving after unmount, out-of-order delivery and listeners that are never removed.
 
-```
-1. Component: Calls IPC method via preload
-2. IPC: Sends message to main process
-3. Main: Queries database
-4. Main: Transforms data (timestamps, relations)
-5. IPC: Returns serialized JSON
-6. Component: Updates state, renders
-```
+### Pattern D: File and media operations
 
-**Common Issues**:
+Layers: UI -> preload -> main -> file system or native bridge.
 
-- **Date serialization**: Dates become strings over IPC, need to parse
-- **Large data**: Consider pagination for large result sets
-- **Stale data**: Component may unmount before IPC returns
+Watch for path separation on Windows, explicit size bounds, permission decisions and cleanup of temporary files.
 
-### Pattern B: Data Write Flow
+### Pattern E: Streaming responses
 
-**Layers**: UI -> Validation -> IPC -> Main Process -> Database
+Layers: model/plugin -> service or main -> event stream -> renderer.
 
-**Data Flow**:
+Watch for interrupted streams, partial output that must not be committed as complete, and UI that must show a real streaming state.
 
-```
-1. User: Fills form, clicks submit
-2. Component: Validates input
-3. IPC: Sends write request
-4. Main: Validates again (never trust renderer)
-5. Main: Writes to database
-6. Main: Returns result
-7. Component: Updates UI, shows success/error
-```
+## Lessons from common bugs
 
-**Common Issues**:
+| Bug                        | Root cause                                      | Prevention                              |
+| -------------------------- | ----------------------------------------------- | --------------------------------------- |
+| `Invalid Date` in UI       | seconds vs milliseconds mismatch                | use milliseconds everywhere             |
+| Data not updating          | stale snapshot, no invalidation                 | version the projection, refetch on move |
+| Listener leak              | preload subscription not disposed               | return and call the unsubscribe         |
+| Type error after IPC       | assumed shape that the contract does not define | validate at the host, import the type   |
+| Duplicate operation        | button clicked twice                            | disable while the intent is active      |
+| Path errors on Windows     | `/` instead of `path.join()`                    | use the `path` module                   |
+| Config appears saved       | draft written to local state only               | read back the committed revision        |
 
-- **Double validation**: Always validate in main process, renderer validation is UX only
-- **Optimistic updates**: May need to rollback if write fails
-- **Race conditions**: Multiple writes to same entity
+## Review mindset
 
-### Pattern C: Event-Driven Updates
+Review the system state, not only the diff:
 
-**Layers**: Database Change -> Main Process -> IPC Event -> Renderer
+- Has every data outlet been checked: response, event, file write, log?
+- Does the existing code match the documented contract, not just "the change looks right"?
+- Could the checklist itself be missing a layer?
 
-**Data Flow**:
+## When things go wrong
 
-```
-1. Database: Data changes (insert/update/delete)
-2. Main: Detects change
-3. IPC: Sends event to renderer (webContents.send)
-4. Renderer: Receives event (ipcRenderer.on)
-5. Component: Updates state, re-renders
-```
+1. Identify the boundary where the value changes.
+2. Log at both sides of that boundary.
+3. Compare the expected and actual format, owner and revision.
+4. Reproduce in isolation with a focused test.
+5. Add the durable lesson to the relevant spec.
 
-**Common Issues**:
+## Language
 
-- **Event ordering**: Events may arrive out of order
-- **Memory leaks**: Listeners not removed on unmount
-- **Missing events**: Renderer not ready when event sent
-
-### Pattern D: File Operations
-
-**Layers**: UI -> IPC -> Main Process -> File System
-
-**Data Flow**:
-
-```
-1. User: Selects file or triggers save
-2. IPC: Sends file operation request
-3. Main: Performs file I/O
-4. Main: Returns result
-5. Component: Updates UI
-```
-
-**Common Issues**:
-
-- **Path handling**: Use `path.join()`, handle different OS path separators
-- **Permissions**: May not have read/write access
-- **Large files**: Consider streaming for large files
-
-### Pattern E: AI/Streaming Responses
-
-**Layers**: AI Provider -> Main Process -> IPC Stream -> Renderer
-
-**Data Flow**:
-
-```
-1. User: Sends prompt
-2. IPC: Sends request to main
-3. Main: Calls AI API with streaming
-4. Main: Streams chunks via IPC events
-5. Renderer: Accumulates chunks, updates UI
-6. Main: Sends completion event
-```
-
-**CRITICAL: Streaming can be interrupted at any point!**
-
-**Common Issues**:
-
-- **Incomplete data**: Stream may stop mid-response
-- **Error handling**: Need to handle partial results
-- **State management**: UI must handle streaming state
-
-**Checklist for streaming**:
-
-- [ ] Do you handle stream interruption gracefully?
-- [ ] Do you filter out incomplete data before saving?
-- [ ] Do you show loading/streaming state in UI?
-- [ ] Do you handle errors during streaming?
-
----
-
-## Lessons from Common Bugs
-
-| Bug                       | Root Cause                                          | Prevention                               |
-| ------------------------- | --------------------------------------------------- | ---------------------------------------- |
-| `Invalid Date` in UI      | Timestamp format mismatch (seconds vs milliseconds) | Always use milliseconds, validate format |
-| Data not updating         | IPC returns stale data, component doesn't re-fetch  | Use proper cache invalidation            |
-| Memory leak               | IPC listener not removed on unmount                 | Always remove listeners in cleanup       |
-| Type error after IPC      | Assumed type that doesn't match actual data         | Validate/parse IPC responses             |
-| Duplicate operations      | User clicks button multiple times                   | Disable button during operation          |
-| `useContext` returns null | Hook called before Provider mounts                  | Use `isMounted` pattern                  |
-| Path errors on Windows    | Using `/` instead of `path.join()`                  | Always use `path` module                 |
-
----
-
-## Checklist Template
-
-Copy this for your feature:
-
-```markdown
-## Feature: [Name]
-
-### Layers Involved
-
-- [ ] UI Layer
-- [ ] State Layer
-- [ ] IPC Layer
-- [ ] Main Process
-- [ ] Database
-- [ ] File System
-- [ ] External
-
-### Data Flow
-
-[Describe the flow]
-
-### Format at Each Layer
-
-| Layer | Format |
-| ----- | ------ |
-| ...   | ...    |
-
-### Transformation Points
-
-| From | To  | Who |
-| ---- | --- | --- |
-| ...  | ... | ... |
-
-### Edge Cases Considered
-
-- [ ] Empty/null data
-- [ ] Invalid format
-- [ ] Operation failure
-- [ ] User cancellation
-```
-
----
-
-## Cross-Layer Review Mindset
-
-### The Comparison Trap
-
-**Wrong thinking**: "This line wasn't changed, so it must be correct."
-
-```
-Comparison thinking (surface level):
-  Before: toISOString() -> After: toISOString() -> "No change, must be fine"
-
-Global thinking (design level):
-  Design intent: Unix milliseconds everywhere -> Current: ISO string -> "This is a bug"
-```
-
-**Key insight**: Review validates "system state is correct", not just "change is correct".
-
-### Data Outlet Checklist
-
-Every review must cover ALL data outlets:
-
-```
-Data Outlets:
-|-- IPC Response (main -> renderer)
-|-- IPC Events (pushed to renderer)
-|-- File writes
-|-- Log output
-|-- Any external interface
-```
-
-Ask: **"Is the format correct at EACH outlet?"**
-
-### Review Three Questions
-
-Before finishing any cross-layer review:
-
-1. **Outlet Question**: Have I checked ALL data outlets, not just the "core" one?
-2. **Design Question**: Does existing code match design principles? (Not "is the change correct?")
-3. **Checklist Question**: Could my checklist itself be wrong?
-
-### Validation vs Verification
-
-| Approach        | Focus                        | Risk                                 |
-| --------------- | ---------------------------- | ------------------------------------ |
-| **Incremental** | "Is this change correct?"    | Misses pre-existing bugs             |
-| **Global**      | "Is the system correct now?" | More thorough, catches legacy issues |
-
-Always prefer global verification for cross-layer features.
-
----
-
-## When Things Go Wrong
-
-If you encounter a cross-layer bug:
-
-1. **Identify the boundary** - Where exactly does it fail?
-2. **Log at boundaries** - Add logging before and after each transformation
-3. **Check assumptions** - What format did you expect vs what you got?
-4. **Test in isolation** - Can you reproduce with a simple test case?
-5. **Document the fix** - Add to "Lessons from Common Bugs" table
-
----
-
-**Language**: All documentation should be written in **English**.
+All documentation in this directory is written in English.

@@ -67,7 +67,7 @@ Normal startup regression: isolated --demo-acceptance checks do not cover an exi
 
 ### 1. Scope / trigger
 
-The Start model card crosses trusted Electron UI, configuration CAS, runtime capability selection, credential leases and browser OAuth. Contracts live in [model-connection](../../../packages/contracts/src/model-connection.ts), fixed endpoint facts in [model-services](../../../packages/contracts/src/model-services.ts); runtime methods are ordinary llm.responses@1 providers.
+The Start model card crosses trusted Electron UI, configuration CAS, runtime capability selection, credential leases and browser OAuth. Contracts live in `packages/contracts`; runtime methods are ordinary llm.responses@1 providers.
 
 ### 2. Signatures
 
@@ -110,9 +110,9 @@ Base: no Key, source-pinned page/Core startup and scripted interactions remain u
 
 ### 6. Tests required
 
-[Model workflow probe](../../../qa/probes/start-model-e2e.mjs) uses actual host/Core/approvals/media/config and a scripted model. Assert all18 API-key endpoints, denial/cancellation, exact CAS, no Key leakage, post-probe conflict, explicit deny and four new Host lifecycles with preserved user disable state. Its headless emulatedCipher is not DPAPI or an OS process-restart proof.
+The model workflow probe under `qa/probes/` uses actual host/Core/approvals/media/config and a scripted model. Assert all18 API-key endpoints, denial/cancellation, exact CAS, no Key leakage, post-probe conflict, explicit deny and four new Host lifecycles with preserved user disable state. Its headless emulatedCipher is not DPAPI or an OS process-restart proof.
 
-[OAuth tests](../../../apps/desktop/src/main/model-oauth.test.ts) exercise a real loopback callback with signed fixture identity, bad nonce/plan denial/cancel, same encrypted authority and renewal. [Broker tests](../../../packages/host-kernel/src/credentials/credential-broker.test.ts) assert concurrent renewal and that a newer manual replacement wins without storing runtime generation. [Protocol tests](../../../plugins/llm-provider/src/native-protocols.test.ts) assert actual requests, tool replay and unknown usage; browser-plan tests preserve complete streaming receipts and granted-model selection. No paid services or real account login in automated verification.
+The OAuth tests exercise a real loopback callback with signed fixture identity, bad nonce/plan denial/cancel, same encrypted authority and renewal. [Broker tests](../../../packages/host-kernel/src/credentials/credential-broker.test.ts) assert concurrent renewal and that a newer manual replacement wins without storing runtime generation. Protocol tests assert actual requests, tool replay and unknown usage; browser-plan tests preserve complete streaming receipts and granted-model selection. No paid services or real account login in automated verification.
 
 ### 7. Wrong vs correct
 
@@ -130,7 +130,7 @@ The reference theme editor changes persisted UI state from a mode string to a sc
 
 ### 2. Signatures
 
-[Theme owner](../../../apps/desktop/src/renderer/console/theme.ts): readThemeState(), writeThemeState(next):ThemeWriteResult, subscribeTheme(listener), previewPalette(palette), resetPreview(), selectScheme(state,id):StoredTheme|null, saveSchemeAs(state,{name,palette,appearance}):{state,id}, saveCurrentScheme(state,{name,palette,appearance,schemeId}):StoredTheme|null, removeScheme(state,id):StoredTheme|null. These scheme operations are pure state changes; ThemeEditor persists the result through writeThemeState. Keep old mode-facing API for the sidebar. [ThemeEditor](../../../apps/desktop/src/renderer/console/theme-editor.tsx) accepts optional title/description and renders the complete section.
+[Theme owner](../../../apps/desktop/src/renderer/console/theme.ts): readThemeState(), writeThemeState(next):ThemeWriteResult, subscribeTheme(listener), previewPalette(palette), resetPreview(), selectScheme(state,id):StoredTheme|null, saveSchemeAs(state,{name,palette,appearance}):{state,id}, saveCurrentScheme(state,{name,palette,appearance,schemeId}):StoredTheme|null, removeScheme(state,id):StoredTheme|null. These scheme operations are pure state changes; the theme editor persists the result through writeThemeState. Keep old mode-facing API for the sidebar. The editor accepts optional title/description and renders the complete section.
 
 ### 3. Contracts
 
@@ -161,7 +161,7 @@ Base: a bare dark preference still opens dark mint. Good: clone a builtin, edit/
 
 ### 6. Tests required
 
-Theme unit cases cover migration, legal palette/variant operations, storage failure and delete semantics. [Real UI acceptance](../../../qa/probes/coopanion-start-ui-e2e.mjs) must exercise actual controls in the built Electron app at1200×800 and880×600: no horizontal overflow,248/72 rail,15 vendor groups, actual denied network save,36 colors/variant persistence/4000ms delete/leave undo, pause, native visibility, visible preview reaction/chat and two clean app lifecycles. Component/server rendering alone does not prove effect/focus/painting behavior.
+Theme unit cases cover migration, legal palette/variant operations, storage failure and delete semantics. Real UI acceptance must exercise actual controls in the built Electron app at1200×800 and880×600: no horizontal overflow,248/72 rail,15 vendor groups, actual denied network save,36 colors/variant persistence/4000ms delete/leave undo, pause, native visibility, visible preview reaction/chat and two clean app lifecycles. Component/server rendering alone does not prove effect/focus/painting behavior.
 
 ### 7. Wrong vs correct
 
@@ -200,7 +200,7 @@ The current module ownership, speech.output contract, hidden capture-owner lifet
 3. **Contracts:** desiredActive is Entry.desired, not a new store. Enable sets the target true; disable sets it false. Availability remains state and may be unready or failed while the target is true. Card navigation matches all three owner fields (pluginId, instanceId, generation) against current contributed pages, otherwise opening the existing schema editor under the dirty-draft guard.
 4. **Validation / errors:** existing actionsFor, pending and host rules still gate actions. Protected plugins cannot be stopped or removed; protected unready/failed plugins whose target is already enabled retain an explicit repair retry through the existing enable action. Rejected plugins cannot be enabled; activating/deactivating/pending_restart cannot accept lifecycle actions. Operation errors retain their actual returned snapshot. Removing the config button never deletes saved config.
 5. **Cases:** base disabled/false enables; good unready/true still has an on switch that can request disable; bad active-only inference would falsely display an off switch after a failed activation. Nested switch, uninstall and permission actions must not navigate.
-6. **Tests:** [target regression](../../../packages/contract-tests/src/plugin-target.test.ts) covers disabled → unready → disabled → active → failed → disabled with target assertions. Plugin page tests cover controlled callbacks, pending/protected states and removed copy. [Serial native probe](../../../qa/probes/plugin-list-cleanup-native.mjs) checks actual receipts, card whitespace/keyboard navigation, icon uninstall, theme persistence and minimum-window containment.
+6. **Tests:** [target regression](../../../packages/contract-tests/src/plugin-target.test.ts) covers disabled → unready → disabled → active → failed → disabled with target assertions. Plugin page tests cover controlled callbacks, pending/protected states and removed copy. Native desktop probes under `qa/probes/` check actual receipts and minimum-window containment.
 7. **Wrong vs correct:** do not use checked={state === 'active'} or an optimistic local enabled cache. Read checked={plugin.desiredActive}, request disable when true and enable when false, and render the next authoritative snapshot.
 
 ## User-selected desktop permission and bubble defaults

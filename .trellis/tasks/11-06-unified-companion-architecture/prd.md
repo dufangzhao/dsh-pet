@@ -2,6 +2,8 @@
 
 Status: **Ongoing parent roadmap and research record**. Created 2026-11-06 (Asia/Hong_Kong). Initial discovery is complete; implementation is authorized and validated per scoped child task. This parent record does not authorize the entire remaining roadmap at once.
 
+All eight scoped child tasks are completed and archived under `.trellis/tasks/archive/2026-11/`; the child status table below records them. The Windows Agent MVP `0.1.0-agent-mvp.20261128.13` is delivered (see [the MVP handoff](../archive/2026-11/11-28-windows-pet-agent-mvp/progress.md)). The active feature follow-up is [QQ client onboarding](../11-18-qq-client-onboarding/prd.md).
+
 ## Goal
 
 Develop one persistent assistant identity that can interact through a desktop pet, DSH, QQ, Bilibili and future platform plugins, with coherent personality, shared memory and context, and responsive full-duplex interaction. First establish the product boundary, inspect current and upstream implementations, and discuss a technically credible migration path with the user.
@@ -36,17 +38,34 @@ Develop one persistent assistant identity that can interact through a desktop pe
 
 - R24 (user decision, 2026-11-12): QQ is the first external platform. Reference AstrBot's official QQ and OneBot integrations, with this product's QQ capability implemented as a replaceable plugin module. The user then selected both official QQ WebSocket and OneBot v11 for the first release. The initial audience is whitelisted multiple private-chat users plus selected groups. Subsequent choices confirm restricted member tools/own work, person/group visibility with public facts, configurable wake/proactive rules and model judgment, all four media types, Web-first management, administrator-only long-term fact writes and mandatory text with optional voice. Exact decisions and the technical review are maintained in [the QQ planning child](../archive/2026-11/11-12-qq-platform-entry/prd.md); reference access is not authorization to reuse account secrets, log in or send real messages.
 
-- R25 (user deployment clarification and request, 2026-11-13): Actual user testing takes place on the user's local machine. SnowLuma and this product's QQ adapter plugins should be locally hosted, while the continuing Agent, persona/memory, State and cloud work remain on the server. The user explicitly requested completing the missing local-plugin-host/remote-Agent bridge before testing together. The completed M6 server-side adapters and readonly desktop entry are reusable evidence, not proof of that distributed deployment. This follow-up is owned by [the local host/QQ bridge child](../11-13-local-plugin-host-qq-bridge/prd.md); the user then selected an independent local host that continues QQ after the desktop GUI exits (2026-11-14), while the initial versioned local-delivery proposal remains subject to final plan review. No real-account or paid-model trial is included in the implementation request.
+- R25 (user deployment clarification and request, 2026-11-13): Actual user testing takes place on the user's local machine. SnowLuma and this product's QQ adapter plugins should be locally hosted, while the continuing Agent, persona/memory, State and cloud work remain on the server. The user explicitly requested completing the missing local-plugin-host/remote-Agent bridge before testing together. The completed M6 server-side adapters and readonly desktop entry are reusable evidence, not proof of that distributed deployment. This follow-up is owned by [the local host/QQ bridge child](../archive/2026-11/11-13-local-plugin-host-qq-bridge/prd.md); the user then selected an independent local host that continues QQ after the desktop GUI exits (2026-11-14), while the initial versioned local-delivery proposal remains subject to final plan review. No real-account or paid-model trial is included in the implementation request.
 
 - R26 (user clarification, 2026-11-19): The desktop pet is the primary application entry. Its application core hosts a common plugin model. The built-in Agent service plugin defaults to deploying and supervising a local Agent. Quitting the application stops that instance. In remote mode the same plugin attaches to an Agent already deployed on a server, and quitting only disconnects the desktop. R14's independent operation applies to the server deployment. See [ADR-0017](../../spec/shared/adr/0017-pet-entry-and-agent-lifecycle.md).
 - R27 (user clarification, 2026-11-19): Settings → Plugins is the entry to enable QQ, deploy or attach the selected protocol service, and open that instance’s management page. The QQ plugin owns its workflow. The replaceable bubble plugin provides the presentation and interaction contract for QQ and other plugins. The [QQ onboarding task](../11-18-qq-client-onboarding/prd.md) owns the user flow and delivery checks.
+
+## Child task status
+
+8/8 scoped child tasks are completed and archived:
+
+| # | Child task | Archived record |
+| - | ---------- | --------------- |
+| 1 | Text-first continuous Agent foundation | [11-07-text-agent-foundation](../archive/2026-11/11-07-text-agent-foundation/prd.md) |
+| 2 | Replaceable model connection and useful text | [11-08-companion-model-text-loop](../archive/2026-11/11-08-companion-model-text-loop/prd.md) |
+| 3 | Shared desktop Agent entry | [11-08-shared-desktop-agent-entry](../archive/2026-11/11-08-shared-desktop-agent-entry/prd.md) |
+| 4 | Controlled persona and memory | [11-08-controlled-persona-memory](../archive/2026-11/11-08-controlled-persona-memory/prd.md) |
+| 5 | Shared voice input | [11-09-shared-voice-input](../archive/2026-11/11-09-shared-voice-input/prd.md) |
+| 6 | Shared Magpie speech output | [11-11-shared-speech-output](../archive/2026-11/11-11-shared-speech-output/prd.md) |
+| 7 | QQ platform entry | [11-12-qq-platform-entry](../archive/2026-11/11-12-qq-platform-entry/prd.md) |
+| 8 | Local plugin host and remote Agent bridge | [11-13-local-plugin-host-qq-bridge](../archive/2026-11/11-13-local-plugin-host-qq-bridge/prd.md) |
+
+The Windows Agent MVP `0.1.0-agent-mvp.20261128.13` is the delivered desktop build from this roadmap; its acceptance and handoff record is [the MVP task](../archive/2026-11/11-28-windows-pet-agent-mvp/progress.md). The active feature task is [QQ client onboarding](../11-18-qq-client-onboarding/prd.md); this parent stays open as the roadmap record.
 
 ## Existing evidence and constraints
 
 - Repository baseline: `500aeba`, initially clean working tree. Actual stack is Electron/React/TypeScript, pnpm workspace, project-owned plugin kernel and Cortico 0.2.7.
 - The original baseline was an Electron application with Cortico-owned agent/session/event flow. The completed child tasks now provide the independent continuing-Agent service, shared web/desktop consumers and bounded voice input. ADR-0002 and ADR-0014 remain historical evidence; [ADR-0015](../../spec/shared/adr/0015-independent-continuous-agent-runtime.md) governs current ownership and the Session-free user model. Existing data remains under its current single writer until an approved migration.
 - Existing project conventions require one plugin model and clear authority at host / preload / renderer boundaries. See `.trellis/spec/shared/project-baseline.md` and `.trellis/spec/shared/plugin-application-contracts.md`.
-- Existing tasks remain independent: `00-bootstrap-guidelines` and `11-01-minimal-settings-migration`. This discovery does not approve or complete their work.
+- The bootstrap and minimal-settings tasks were archived as completed on 2026-11-29 under `.trellis/tasks/archive/2026-11/`; they no longer constrain this roadmap.
 - Environment has Python 3 and project Trellis scripts; no `python` alias or global `trellis` executable. Use native session subagents and task-local research artifacts; do not claim a Trellis channel or conversation-memory query ran.
 
 ## This discovery scope

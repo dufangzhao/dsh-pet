@@ -78,7 +78,7 @@ A `text-document` explanation is not its body. Read actual UTF-8 material bytes 
 
 ## 6. Required evidence
 
-- [Independent UI canary](../../../qa/companion-qq-review-ui-5519.test.mjs): real React writable-key rendering, coupled CAS, independent editing domains, stale-source completion, typed-secret retarget and bounded streaming. It is a targeted regression, not real QQ acceptance.
+- [QQ form regressions](../../../plugins/text-client/tests/qq-form.test.mjs) and [policy-edit CAS](../../../plugins/text-client/tests/qq-policy-edit.test.mjs): real React writable-key rendering, coupled CAS, independent editing domains, stale-source completion and typed-secret retarget. These are targeted regressions, not real QQ acceptance.
 - [Real service DOM](../../../plugins/text-client/tests/browser/qq-service.browser.mjs): actual save/refetch/conflict/recovery, complete source controls and public/private same-key facts.
 - [Real material DOM](../../../plugins/text-client/tests/browser/qq-materials.browser.mjs): use an actual service-issued owner grant fixture, click full text and compare it with the stored body rather than the notice; compare downloaded binary SHA.
 - [Pet/Settings setup](../../../apps/desktop/src/main/qq-setup.test.ts) exercises both trusted frames, no launch on selection or deferral, stale-choice rejection and a fresh controller reading the same disk record. [Host composition](../../../apps/desktop/src/local-host/composition.test.ts) verifies the shared source projection, secret version checks, permission ordering and official credential refusal.

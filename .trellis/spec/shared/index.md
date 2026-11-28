@@ -1,61 +1,59 @@
-# Shared Development Guidelines
+# Shared development guidelines
 
-> Read [Project baseline](./project-baseline.md) first for the desktop-pet stack and its documentation conventions. Architecture decisions are in [ADR](./adr/).
+> Read [the project baseline](./project-baseline.md) first. Architecture decisions are in [the ADR directory](./adr/) and executable desktop contracts are in [plugin-application-contracts.md](./plugin-application-contracts.md).
 
----
+## Documentation files
 
-## Documentation Files
+| File                                                         | Description                                         | When to read                  |
+| ------------------------------------------------------------ | --------------------------------------------------- | ----------------------------- |
+| [project-baseline.md](./project-baseline.md)                 | Real repository boundaries, stack and conventions   | Always, before any code       |
+| [code-quality.md](./code-quality.md)                         | Formatting, linting, type and error rules           | Always                        |
+| [typescript.md](./typescript.md)                             | TypeScript 6 conventions for this workspace         | Type-related decisions        |
+| [git-conventions.md](./git-conventions.md)                   | Conventional Commits, scopes and verification gates | Before committing             |
+| [plugin-application-contracts.md](./plugin-application-contracts.md) | Executable plugin, bridge, profile and IPC contracts | Plugin or desktop IPC changes |
+| [adr/](./adr/)                                               | Accepted architecture decisions                     | Before changing architecture  |
 
-| File                                               | Description                       | When to Read           |
-| -------------------------------------------------- | --------------------------------- | ---------------------- |
-| [code-quality.md](./code-quality.md)               | Code quality mandatory rules      | Always                 |
-| [typescript.md](./typescript.md)                   | TypeScript best practices         | Type-related decisions |
-| [git-conventions.md](./git-conventions.md)         | Git commit and branch conventions | Before committing      |
-| [timestamp.md](./timestamp.md)                     | Timestamp format specification    | Date/time handling     |
-| [pnpm-electron-setup.md](./pnpm-electron-setup.md) | pnpm + Electron project setup     | Project initialization |
+## Quick navigation
 
----
+| Task                          | File                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------- |
+| Real stack and boundaries     | [project-baseline.md](./project-baseline.md)                            |
+| Format and lint               | [code-quality.md](./code-quality.md)                                    |
+| Type annotations and strictness | [typescript.md](./typescript.md)                                      |
+| Commit message format         | [git-conventions.md](./git-conventions.md)                              |
+| Plugin and IPC contracts      | [plugin-application-contracts.md](./plugin-application-contracts.md)    |
+| Architecture decisions        | [adr/](./adr/)                                                          |
 
-## Quick Navigation
+## Core rules
 
-| Task                  | File                                       |
-| --------------------- | ------------------------------------------ |
-| Code quality rules    | [code-quality.md](./code-quality.md)       |
-| Type annotations      | [typescript.md](./typescript.md)           |
-| Commit message format | [git-conventions.md](./git-conventions.md) |
-| Branch naming         | [git-conventions.md](./git-conventions.md) |
-| Timestamp handling    | [timestamp.md](./timestamp.md)             |
+| Rule                                                            | File                                                                |
+| --------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `pnpm` is the only package manager                              | [code-quality.md](./code-quality.md)                                |
+| ESLint and Prettier are the format gate                         | [code-quality.md](./code-quality.md)                                |
+| Strict TypeScript; no silent `any`                              | [typescript.md](./typescript.md)                                    |
+| Validate external data with JSON Schema + AJV                   | [typescript.md](./typescript.md)                                    |
+| Use `Result<T>` / `KernelError` at boundaries                   | [code-quality.md](./code-quality.md)                                |
+| Single owner per durable fact; CAS saves                        | [project-baseline.md](./project-baseline.md)                        |
+| Conventional Commits                                            | [git-conventions.md](./git-conventions.md)                          |
 
----
+## Before every commit
 
-## Core Rules (MANDATORY)
+```sh
+pnpm typecheck
+pnpm lint
+pnpm format:check
+```
 
-| Rule                                 | File                                       |
-| ------------------------------------ | ------------------------------------------ |
-| No non-null assertions (`!`)         | [code-quality.md](./code-quality.md)       |
-| Use explicit type annotations        | [typescript.md](./typescript.md)           |
-| Follow commit message format         | [git-conventions.md](./git-conventions.md) |
-| Use Unix milliseconds for timestamps | [timestamp.md](./timestamp.md)             |
+Run the affected package tests as well; the full gates differ between Linux and Windows and are listed in [project-baseline.md](./project-baseline.md#verification).
 
----
+## Code review checklist
 
-## Before Every Commit
+- [ ] The change respects owner, preload and renderer authority.
+- [ ] External data is validated at the boundary, not in every caller.
+- [ ] Errors are reported, not swallowed or turned into fake success.
+- [ ] No duplicate type, schema, config writer or utility was introduced.
+- [ ] The verification actually run is reported honestly.
 
-- [ ] `npm run lint` - 0 errors
-- [ ] `npm run typecheck` - 0 errors
-- [ ] No non-null assertions (`!`)
-- [ ] Commit message follows format
-- [ ] Tests pass (if applicable)
+## Language
 
----
-
-## Code Review Checklist
-
-- [ ] Types are explicit, not `any`
-- [ ] Error handling is proper
-- [ ] Naming follows conventions
-- [ ] No duplicate code
-
----
-
-**Language**: All documentation must be written in **English**.
+All documentation in this directory is written in English.

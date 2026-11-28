@@ -34,7 +34,7 @@ Before adding any constant or config value:
 
 - [ ] **Magic number?** Is this a hardcoded value that could change?
   - If yes -> Extract to named constant with comment explaining why
-  - Example: `MAX_BATCH_SIZE: 100  // SQLite query limit for performance`
+  - Example: `MAX_BATCH_SIZE: 100  // state-provider page bound`
 
 ### 2. Logic & Patterns
 

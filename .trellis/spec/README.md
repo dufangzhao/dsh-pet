@@ -1,88 +1,81 @@
-# Electron Development Guidelines
+# dsh-pet development specs
 
-Universal development guidelines extracted from production Electron projects.
+These are the project-specific guidelines loaded by Trellis workers before coding in this repository. They describe the real `dsh-pet` stack — not a generic Electron template.
 
-## Structure
+## Stack
 
-### [Frontend](./frontend/index.md)
+| Area            | Reality                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| Desktop         | Electron 45, React 19, Vite 8, TypeScript 6                                                   |
+| Workspace       | pnpm 11 workspace monorepo; Node 26.13+ for the companion service                              |
+| Agent runtime   | Project-owned `packages/host-kernel` + `packages/plugin-sdk`; Cortico 0.2.7 behind the harness plugin |
+| Model gateway   | Magpie through the `model-connection-magpie` plugin                                            |
+| Durable state   | `ConfigService` + `FileConfigStore` and a `node:sqlite` state provider; no ORM                 |
+| Contract schema | JSON Schema validated with AJV in `packages/contracts`                                         |
+| Quality         | ESLint 10 + Prettier 3 + Vitest; Conventional Commits                                          |
 
-React + TypeScript frontend development patterns:
+## Start here
 
-- [Directory Structure](./frontend/directory-structure.md)
-- [Components](./frontend/components.md)
-- [State Management](./frontend/state-management.md)
-- [Hooks](./frontend/hooks.md)
-- [IPC Communication](./frontend/ipc-electron.md)
-- [CSS Design](./frontend/css-design.md)
-- [Type Safety](./frontend/type-safety.md)
-- [React Pitfalls](./frontend/react-pitfalls.md)
-- [Electron Browser API Restrictions](./frontend/electron-browser-api-restrictions.md)
+1. [Project baseline](./shared/project-baseline.md) — architecture, real boundaries, documentation and verification conventions.
+2. [Shared guidelines](./shared/index.md) — code quality, TypeScript, Git and the executable desktop contracts.
+3. The layer index for the area you are changing:
+   - [Backend](./backend/index.md) — desktop host, local plugin host and companion service.
+   - [Frontend](./frontend/index.md) — console and pet renderer.
+4. [Thinking guides](./guides/index.md) — cross-layer, reuse, semantic-change and bug analysis.
 
-### [Backend](./backend/index.md)
-
-Electron main process development patterns:
-
-- [Directory Structure](./backend/directory-structure.md)
-- [API Module](./backend/api-module.md)
-- [API Patterns](./backend/api-patterns.md)
-- [Database](./backend/database.md)
-- [Logging](./backend/logging.md)
-- [Error Handling](./backend/error-handling.md)
-- [Pagination](./backend/pagination.md)
-- [Environment](./backend/environment.md)
-- [Type Safety](./backend/type-safety.md)
-- [macOS Permissions](./backend/macos-permissions.md)
-- [Text Input](./backend/text-input.md)
+## Layout
 
 ### [Shared](./shared/index.md)
 
-Cross-cutting concerns:
+Cross-cutting rules and executable desktop contracts:
 
-- [TypeScript Conventions](./shared/typescript.md)
-- [Code Quality](./shared/code-quality.md)
-- [Git Conventions](./shared/git-conventions.md)
-- [Timestamp Handling](./shared/timestamp.md)
-- [pnpm + Electron Setup](./shared/pnpm-electron-setup.md)
+- [Project baseline](./shared/project-baseline.md)
+- [Code quality](./shared/code-quality.md)
+- [TypeScript](./shared/typescript.md)
+- [Git conventions](./shared/git-conventions.md)
+- [Plugin and application contracts](./shared/plugin-application-contracts.md)
+- [Architecture decisions](./shared/adr/) — 17 accepted ADRs
+
+### [Backend](./backend/index.md)
+
+Host and service contracts:
+
+- [Companion service](./backend/companion-service.md)
+- [Desktop companion](./backend/desktop-companion.md)
+- [Local plugin host](./backend/local-plugin-host.md)
+- [Model connections](./backend/model-connections.md)
+- [Persona and memory](./backend/persona-memory.md)
+- [QQ platform entry](./backend/qq-platform-entry.md)
+- [Shared speech output](./backend/shared-speech-output.md)
+- [Shared voice input](./backend/shared-voice-input.md)
+
+### [Frontend](./frontend/index.md)
+
+Renderer contracts:
+
+- [Project patterns](./frontend/project-patterns.md)
+- [Model settings](./frontend/model-settings.md)
+- [Persona and memory](./frontend/persona-memory.md)
+- [QQ management](./frontend/qq-management.md)
+- [Shared desktop entry](./frontend/shared-desktop-entry.md)
 
 ### [Guides](./guides/index.md)
 
-Development thinking guides:
+Thinking guides:
 
-- [Pre-Implementation Checklist](./guides/pre-implementation-checklist.md)
-- [Cross-Layer Thinking Guide](./guides/cross-layer-thinking-guide.md)
-- [Code Reuse Thinking Guide](./guides/code-reuse-thinking-guide.md)
-- [Bug Root Cause Thinking Guide](./guides/bug-root-cause-thinking-guide.md)
-- [DB Schema Change Guide](./guides/db-schema-change-guide.md)
-- [Transaction Consistency Guide](./guides/transaction-consistency-guide.md)
-- [Semantic Change Checklist](./guides/semantic-change-checklist.md)
-
-### [Big Questions / Pitfalls](./big-question/index.md)
-
-Common issues and solutions:
-
-- [Native Module Packaging](./big-question/native-module-packaging.md)
-- [Native Module Complex Dependencies](./big-question/native-module-complex-deps.md)
-- [IPC Handler Registration](./big-question/ipc-handler-registration.md)
-- [Network Stack Differences](./big-question/network-stack-differences.md)
-- [Transaction Silent Failure](./big-question/transaction-silent-failure.md)
-- [React useState Function](./big-question/react-usestate-function.md)
-- [CSS Flex Centering](./big-question/css-flex-centering.md)
-- [Timestamp Precision](./big-question/timestamp-precision.md)
-- [Bluetooth HID Device](./big-question/bluetooth-hid-device.md)
-- [Global Keyboard Hooks](./big-question/global-keyboard-hooks.md)
-
-## Tech Stack
-
-- **Frontend**: React 18, TypeScript, TanStack Query, Tailwind CSS
-- **Backend**: Electron (Main Process), better-sqlite3, TypeScript
-- **IPC**: Type-safe contextBridge pattern
-- **Build**: Vite, electron-builder
+- [Cross-layer thinking](./guides/cross-layer-thinking-guide.md)
+- [Pre-implementation checklist](./guides/pre-implementation-checklist.md)
+- [Code reuse thinking](./guides/code-reuse-thinking-guide.md)
+- [Bug root-cause analysis](./guides/bug-root-cause-thinking-guide.md)
+- [Semantic change checklist](./guides/semantic-change-checklist.md)
 
 ## Usage
 
-These guidelines can be used as:
+- Read the project baseline and the layer index before writing code.
+- Load the specific contract document for the feature you touch; task manifests usually name it.
+- Run the verification listed in the baseline; report only what actually passed.
+- Add a durable rule here only after the behavior is real. Task-specific findings belong in the task directory.
 
-1. **New Project Template** - Copy the entire structure for new Electron projects
-2. **Reference Documentation** - Consult specific guides when implementing features
-3. **Code Review Checklist** - Verify implementations against established patterns
-4. **Onboarding Material** - Help new developers understand project conventions
+## Language
+
+All documentation under `.trellis/spec/` is written in English, except accepted ADRs that were recorded in Chinese.
