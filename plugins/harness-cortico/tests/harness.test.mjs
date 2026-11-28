@@ -401,8 +401,9 @@ test('native say attachments preserve text-only identity and distinguish selecte
       )
       .every((item) => item.output.includes('tool failed')),
   );
-  second.complete();
+  second.complete([message('These are the replies I just sent.')]);
   await state.wait(() => state.terminals.length === 1);
+  assert.equal(state.outputs.length, 3);
 });
 
 test('work-result say binds the delivered input, task and selected artifact without model IDs', async (t) => {
@@ -428,7 +429,7 @@ test('work-result say binds the delivered input, task and selected artifact with
     call('say', { text, attachments }, 'result-attachment'),
   ]);
   const second = await client.next(2);
-  second.complete();
+  second.complete([message('The job is complete and the file is attached.')]);
   await state.wait(() => state.terminals.length === 1);
   assert.deepEqual(
     state.outputs.map(({ inputIds, taskId, text, attachments }) => ({
@@ -453,6 +454,44 @@ test('work-result say binds the delivered input, task and selected artifact with
     receipts
       .filter((item) => item.call_id !== 'result-attachment')
       .every((item) => item.output.includes('tool failed')),
+  );
+});
+
+test('work-result plain text remains available after say fails to publish', async (t) => {
+  const client = controlledClient();
+  const { state, harness } = await setup(t, 'model', client);
+  const publish = state.ports.publish;
+  state.ports.publish = async (output) => {
+    if (output.attachments?.length) throw new Error('Fixture artifact is unavailable');
+    await publish(output);
+  };
+  await harness.accept({
+    id: 'failed-attachment-result',
+    kind: 'work-result',
+    taskId: 'task-A',
+    text: 'A verified task result is ready.',
+  });
+  const first = await client.next(1);
+  first.complete([
+    call('say', {
+      text: 'The file is attached.',
+      attachments: [{ kind: 'artifact', id: 'missing' }],
+    }),
+  ]);
+  const second = await client.next(2);
+  const receipt = second.request.input.find((item) => item.type === 'function_call_output');
+  assert.match(receipt.output, /Fixture artifact is unavailable/);
+  const text = 'The job is complete and its attachment is unavailable.';
+  second.complete([message(text)]);
+  await state.wait(() => state.terminals.length === 1);
+  assert.deepEqual(
+    state.outputs.map(({ inputIds, taskId, text, attachments }) => ({
+      inputIds,
+      taskId,
+      text,
+      attachments,
+    })),
+    [{ inputIds: ['failed-attachment-result'], taskId: 'task-A', text, attachments: undefined }],
   );
 });
 

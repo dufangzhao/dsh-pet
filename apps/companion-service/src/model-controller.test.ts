@@ -575,11 +575,18 @@ describe('owned Magpie catalog over HTTP', () => {
         { timeout: 10_000 },
       );
       expect(replyReceipt).toMatchObject({ output: expect.stringContaining('Reply committed.') });
-      const snapshot = await readSnapshot();
-      const reply = snapshot.messages.find((message) => message.text === replyText);
+      await f.service().runtime.whenWorkSettled();
+      await vi.waitFor(async () => expect((await readSnapshot()).agent.status).toBe('ready'));
+      const taskReplies = ({ messages }: CompanionSnapshot) =>
+        messages.filter(
+          (message) => message.role === 'assistant' && message.taskId === completed.id,
+        );
+      const replies = taskReplies(await readSnapshot());
+      expect(replies).toHaveLength(1);
+      const [reply] = replies;
       const inputId = `work-event-${completed.executionId}`;
       expect(reply).toMatchObject({
-        role: 'assistant',
+        text: replyText,
         taskId: completed.id,
         inputId,
         audience: { kind: 'owner-private' },
@@ -610,17 +617,19 @@ describe('owned Magpie catalog over HTTP', () => {
       expect(attachment.status).toBe(200);
       expect(attachment.headers.get('Content-Type')).toBe('application/octet-stream');
       expect(await attachment.text()).toBe(content);
-      await f.service().runtime.whenWorkSettled();
-      await vi.waitFor(async () => expect((await readSnapshot()).agent.status).toBe('ready'));
 
       await submitWork('保留名校验', 'NUL.md', 'document-invalid-name');
       const failed = await awaitTask('保留名校验', 'failed');
       expect(failed).toMatchObject({ error: { code: 'invalid-input' }, artifacts: [] });
+      await f.service().runtime.whenWorkSettled();
+      await vi.waitFor(async () => expect((await readSnapshot()).agent.status).toBe('ready'));
 
+      const modelRequests = f.calls.length;
       await f.restart();
       const restarted = await readSnapshot();
       expect(restarted.tasks).toContainEqual(completed);
-      expect(restarted.messages).toContainEqual(reply);
+      expect(taskReplies(restarted)).toEqual([reply]);
+      expect(f.calls).toHaveLength(modelRequests);
       expect(await (await download(route)).text()).toBe(content);
       expect(await (await download(materialRoute)).text()).toBe(content);
       expect(await f.view()).toMatchObject({ desired: { mode: 'model' }, enabled: true });

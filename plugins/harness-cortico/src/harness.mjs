@@ -242,6 +242,7 @@ export async function createCorticoHarness(rawOptions, ports) {
       publications: new Set(),
       round: null,
       delivered: false,
+      sayCommitted: false,
       error: null,
       outcome: null,
       finished: false,
@@ -454,6 +455,7 @@ export async function createCorticoHarness(rawOptions, ports) {
               throw new TypeError('This operation requires a current user input');
             if (name === 'say') {
               await publish(g, args.text, args.attachments);
+              g.sayCommitted = true;
               return { text: 'Reply committed.' };
             }
             if (name === 'list_work') {
@@ -618,7 +620,8 @@ export async function createCorticoHarness(rawOptions, ports) {
             onEvent() {},
             externalizes: () => false,
             onRoundEnd() {
-              if (!g.active || !g.round?.text || !g.delivered) return;
+              // Plain model text is the fallback for an input with no committed say.
+              if (g.sayCommitted || !g.active || !g.round?.text || !g.delivered) return;
               const text = g.round.text;
               const publication = track(g, () => publish(g, text));
               g.publications.add(publication);
