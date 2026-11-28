@@ -12,6 +12,7 @@ import { createAuthorizedAsrTransport } from './voice-client.js';
 import { createMagpieAsrPlugin, parseMagpieAsrSettings } from '@pet/asr-magpie';
 import {
   SPEECH_SERVICE_PLUGIN_ID,
+  VOICE_ASR_TIMEOUT_MS,
   VOICE_FEATURE_PLUGIN_ID,
   type VoiceView,
   type VoiceTicket,
@@ -429,6 +430,71 @@ it('tests the saved ASR model with bundled speech and fences a replaced binding'
   expect((await f.service.runtime.snapshot()).messages).toEqual(before.messages);
   expect(f.service.host.permissions.diagnostics().leases).toBe(0);
 });
+
+it.each([
+  ['deadline', 'timeout'],
+  ['user', 'cancelled'],
+] as const)(
+  'reports ASR task %s as %s and permits retry on the saved binding',
+  async (reason, code) => {
+    const uploaded = deferred();
+    const disconnected = deferred();
+    let respond = false;
+    const f = await fixture((_request, response) => {
+      if (respond) {
+        response.setHeader('Content-Type', 'application/json');
+        response.end(JSON.stringify({ choices: [{ message: { content: 'fixture transcript' } }] }));
+      } else {
+        response.once('close', () => disconnected.resolve());
+        uploaded.resolve();
+      }
+    });
+    const saved = await f.configure();
+    const bindingId = saved.providers[0]?.bindingId;
+    if (!bindingId) throw new Error('No saved ASR binding');
+    const input = {
+      providerRef: ref,
+      bindingId,
+      expectedFeatureRevision: saved.feature.configRevision,
+    };
+    const transport = { baseUrl: f.service.url, token };
+    const runFor = f.service.host.runFor.bind(f.service.host);
+    let recognition: ReturnType<typeof runFor> | undefined;
+    vi.spyOn(f.service.host, 'runFor').mockImplementation((pluginId, work, options) => {
+      const task = runFor(pluginId, work, options);
+      if (pluginId === VOICE_FEATURE_PLUGIN_ID && options?.timeoutMs === VOICE_ASR_TIMEOUT_MS)
+        recognition = task;
+      return task;
+    });
+
+    const pending = testAsrConnection(transport, input);
+    await uploaded.promise;
+    // The deadline case fires the same cancellation as the production 40-second timer.
+    expect(recognition?.cancel(reason)).toBe(true);
+    expect(await recognition?.result).toMatchObject({ ok: false, error: { code } });
+    await disconnected.promise;
+    expect(await pending).toMatchObject({
+      ok: true,
+      value: {
+        connectionCheck: {
+          bindingId,
+          status: 'failed',
+          error: { code, messageKey: `errors.${code}` },
+        },
+      },
+    });
+    expect(f.requests).toHaveLength(1);
+    expect(f.service.host.permissions.diagnostics().leases).toBe(0);
+
+    respond = true;
+    expect(await testAsrConnection(transport, input)).toMatchObject({
+      ok: true,
+      value: { connectionCheck: { bindingId, status: 'passed', error: null } },
+    });
+    expect(f.requests).toHaveLength(2);
+  },
+  15000,
+);
 
 it('an ASR gateway-key rotation aborts a running test and rejects the old binding', async () => {
   const started = deferred();

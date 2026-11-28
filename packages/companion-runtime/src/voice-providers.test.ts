@@ -223,7 +223,7 @@ it('revocation and disable fence immediately but join raw native work before a r
   expect(disabled).toBe(false);
   expect(f.providers.binding(ref)).toBeNull();
   release.resolve({ kind: 'final', text: 'late' });
-  await running;
+  expect(await running).toMatchObject({ error: { code: 'stale-owner' } });
   await disabling;
   expect(disabled).toBe(true);
   expect(f.host.permissions.diagnostics().leases).toBe(0);

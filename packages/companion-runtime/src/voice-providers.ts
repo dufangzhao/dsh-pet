@@ -245,7 +245,7 @@ export class VoiceProviders {
         this.host,
         consumer,
         [{ kind: 'capability-use', capability: VOICE_ASR_CAPABILITY }],
-        (consumerSignal) =>
+        (consumerSignal, { taskId, owner: consumerOwner }) =>
           withSourceAuthority(
             this.host,
             b.owner.pluginId,
@@ -257,7 +257,16 @@ export class VoiceProviders {
               return value;
             },
             { signal: consumerSignal, timeoutMs },
-          ),
+          ).catch((error: unknown) => {
+            // The consumer deadline reaches the provider as cancellation while it drains.
+            if (
+              error instanceof KernelFault &&
+              error.error.code === 'cancelled' &&
+              this.host.tasks.get(taskId, consumerOwner)?.state === 'timed-out'
+            )
+              throw new KernelFault('timeout');
+            throw error;
+          }),
         { signal: AbortSignal.any([signal, b.abort.signal]), timeoutMs },
       );
     })();
