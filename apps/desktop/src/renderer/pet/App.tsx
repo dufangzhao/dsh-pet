@@ -43,6 +43,7 @@ import { SharedSpeechPlaybackMount } from '../speech-output/shared-playback-owne
 import { usePetSpeechStatus } from './use-pet-speech.js';
 import { useConsoleVoice, type ConsoleVoice } from '../console/use-console-voice.js';
 import { bubbleLifetime } from './bubble-lifetime.js';
+import { invitationAllowed } from './bubble-invitation.js';
 import { useBubblePresence, useReducedMotion } from './use-bubble-motion.js';
 import { petPresentationStyle, usePetSettings } from './use-pet-settings.js';
 import { PET_COPY } from './copy.js';
@@ -483,24 +484,24 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const messageKey =
     message === null ? null : notice !== null ? `error:${notice}` : `reply:${reply?.id}:${message}`;
   const showMessage = messageKey !== null && messageKey !== closedBubble;
-  const visibleInvitation =
-    showFirstRun &&
-    shownPrompt === null &&
-    !deployment.loading &&
-    deployment.saving === null &&
-    !deployment.pendingLocalModel &&
-    !deployment.pendingLocalVoice &&
+  const visibleInvitation = invitationAllowed({
+    firstRun: showFirstRun && shownPrompt === null,
     // 部署方式还没答（或没读到）时，插件邀请不能顶替首次引导的问题。
-    (deployment.mode === 'local' || deployment.mode === 'remote') &&
-    (inviteAfterFirstRun ||
-      (saidBubble &&
-        !showMessage &&
-        !chatPresence.present &&
-        !speech.stoppable &&
-        state !== 'listening' &&
-        state !== 'thinking'))
-      ? invitation
-      : null;
+    deploymentReady:
+      !deployment.loading &&
+      deployment.saving === null &&
+      !deployment.pendingLocalModel &&
+      !deployment.pendingLocalVoice &&
+      (deployment.mode === 'local' || deployment.mode === 'remote'),
+    afterFirstRun: inviteAfterFirstRun,
+    saidBubble,
+    showMessage,
+    chatting: chatPresence.present,
+    speaking: speech.stoppable,
+    state,
+  })
+    ? invitation
+    : null;
   const bubbleText = visibleInvitation?.text ?? (showMessage ? message : null);
   // 附件只挂在**这一条回复**的气泡上：出错提示、插件邀请都不带附件，也不从正文猜文件名。
   // key 用回复 id + 连接代次：换一条回复或换一个连接就整块重挂，上一份的「已保存/失败」不会落到新回复上。
