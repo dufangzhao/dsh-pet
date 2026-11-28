@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -18,7 +18,10 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { cloneWorkspace, sourceFiles, sourceModulesState } from './scripts/package-layout.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -397,8 +400,37 @@ export async function packagePortable({
     // Electron treats its stock executable name as a development application.
     const executable = target === 'win32-x64' ? 'Pet.exe' : 'pet-desktop';
     await rename(path.join(output, runtime.executable), path.join(output, executable));
-    if (target === 'win32-x64')
+    if (target === 'win32-x64') {
       await rename(path.join(output, 'electron_wer.dll'), path.join(output, 'Pet_wer.dll'));
+      if (process.platform === 'win32') {
+        // An inherited Low integrity label can make the assembled executable unable to write user data.
+        const database = path.join(temporary, 'windows-profile-probe.sqlite');
+        try {
+          await execFileAsync(
+            path.join(output, executable),
+            [
+              '--eval',
+              "const db = new (require('node:sqlite').DatabaseSync)(process.argv[1]); db.exec('BEGIN IMMEDIATE'); db.close();",
+              database,
+            ],
+            {
+              cwd: output,
+              env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
+              timeout: 15000,
+              windowsHide: true,
+            },
+          );
+          assert.ok((await lstat(database)).isFile());
+          report.windowsProfileWrite = true;
+        } catch (error) {
+          throw new Error(
+            'Packaged Pet.exe could not write to a fresh Windows profile. Use a new output directory with normal integrity, such as one under %TEMP%.\n' +
+              (error instanceof Error ? error.message : String(error)),
+            { cause: error },
+          );
+        }
+      }
+    }
     report.runtime = { ...runtime, executable };
     if (linuxLibraries) {
       assert.equal(target, 'linux-x64');

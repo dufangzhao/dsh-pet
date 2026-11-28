@@ -10,7 +10,12 @@ import {
   type DeploymentTarget,
 } from '../shared/use-deployment-choice.js';
 import { PET_COPY } from './copy.js';
-import { firstRunView, type FirstRunStep, type RemoteReceipt } from './first-run.js';
+import {
+  firstRunDismissible,
+  firstRunView,
+  type FirstRunStep,
+  type RemoteReceipt,
+} from './first-run.js';
 import type { PetBubbleChoice } from './PetBubble.js';
 
 export interface FirstRunForm {
@@ -39,10 +44,12 @@ interface FirstRunPrompt {
     readonly switchRemote: () => void;
   } | null;
   readonly voice: {
-    readonly onContinue: () => void;
-    readonly onSkip: () => void;
+    readonly onContinue: () => Promise<boolean>;
+    readonly onSkip: () => Promise<boolean>;
   } | null;
   readonly dismiss: () => void;
+  /** False on the deployment question: closing it would leave the user without an Agent. */
+  readonly dismissible: boolean;
 }
 
 interface RemoteDraft {
@@ -80,15 +87,21 @@ export function useFirstRun({
 
   const state = companion.state;
   const mode = deployment.mode;
-  const pendingModel = deployment.pendingLocalModel || modelConnection !== null;
+  const liveLocal = isLiveLocalAgent(state) ? (state?.connectionId ?? null) : null;
+  // 模型步骤的完成标记只属于提交它的那条连接，换绑定后旧连接不能替新连接推进引导。
+  const bound = modelConnection === liveLocal ? modelConnection : null;
+  const pendingModel = deployment.pendingLocalModel || bound !== null;
+  // 重启后内存里的模型连接已经不在了，但待补的语音步骤仍然欠着。
+  const owedVoice = deployment.pendingLocalVoice || bound !== null;
   const step =
     choiceFrom ??
-    ((started || pendingModel) && (mode === 'local' || mode === 'remote')
+    ((started || pendingModel || owedVoice) && (mode === 'local' || mode === 'remote')
       ? mode === 'local'
-        ? 'voice'
+        ? deployment.pendingLocalModel
+          ? 'local'
+          : 'voice'
         : 'remote'
       : 'ask');
-  const liveLocal = isLiveLocalAgent(state) ? (state?.connectionId ?? null) : null;
 
   useEffect(() => {
     if (!started || dismissed || mode !== 'remote') {
@@ -226,6 +239,10 @@ export function useFirstRun({
         result.value.mode === (proof ? 'local' : 'remote') &&
         result.value.pendingLocalModel !== true
       ) {
+        if (proof && liveLocal !== null) {
+          setModelConnection(liveLocal);
+          return true;
+        }
         advance();
         return true;
       }
@@ -240,27 +257,50 @@ export function useFirstRun({
     }
   };
 
-  if (dismissed || (!started && !pendingModel && !needsDeploymentChoice(deployment))) return null;
-  
-  if (
-    step === 'voice' &&
-    deployment.saving === null &&
-    liveLocal !== null &&
-    liveLocal === modelConnection
-  ) {
+  // 语音步骤的收尾：用进入这一步时捕获的本地连接，语音保存已在此之前完成。
+  const completeVoice = async (): Promise<boolean> => {
+    if (closed.current || inFlight.current || liveLocal === null) return false;
+    inFlight.current = true;
+    setCompleting(true);
+    setCompletionError(null);
+    try {
+      const result = await companion.completeLocalVoiceSetup(liveLocal);
+      if (closed.current) return false;
+      if (
+        result.ok &&
+        result.value.mode === 'local' &&
+        result.value.pendingLocalVoice !== true &&
+        result.value.pendingLocalModel !== true
+      ) {
+        advance();
+        return true;
+      }
+      setCompletionError(
+        PET_COPY.firstRunVoiceCompletionFailed + (result.ok ? '' : (errorText(result.error) ?? '')),
+      );
+      return false;
+    } finally {
+      inFlight.current = false;
+      setCompleting(false);
+    }
+  };
+
+  if (dismissed || (!started && !pendingModel && !owedVoice && !needsDeploymentChoice(deployment)))
+    return null;
+
+  // 重开时内存里的模型连接已经丢了，此时待补的语音步骤就认当前的本地连接。
+  if (step === 'voice' && deployment.saving === null && liveLocal !== null) {
     return {
       key: 'first-run:voice',
       text: PET_COPY.firstRunVoiceAsk,
       tone: 'info',
       choices: [],
-      error: null,
+      error: completionError,
       form: null,
       model: null,
-      voice: {
-        onContinue: () => advance(),
-        onSkip: () => advance(),
-      },
+      voice: { onContinue: completeVoice, onSkip: completeVoice },
       dismiss,
+      dismissible: true,
     };
   }
 
@@ -269,7 +309,7 @@ export function useFirstRun({
     mode === 'local' &&
     deployment.saving === null &&
     liveLocal !== null &&
-    liveLocal === modelConnection
+    bound !== null
   ) {
     return {
       key: 'first-run:model',
@@ -281,6 +321,7 @@ export function useFirstRun({
       model: { connectionId: liveLocal, complete, switchRemote: () => void pick('remote') },
       voice: null,
       dismiss,
+      dismissible: true,
     };
   }
 
@@ -346,5 +387,6 @@ export function useFirstRun({
     model: null,
     voice: null,
     dismiss,
+    dismissible: firstRunDismissible(step),
   };
 }

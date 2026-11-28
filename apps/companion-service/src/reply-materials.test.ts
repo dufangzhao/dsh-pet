@@ -6,6 +6,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   symlink,
   link,
@@ -13,7 +14,7 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 import type {
   CompanionInputOrigin,
@@ -33,6 +34,10 @@ import {
   CompanionPluginHost,
   companionHostDefinition,
   companionHostManifest,
+  DOCUMENT_EXECUTION_CAPABILITY,
+  documentExecutionDefinition,
+  documentExecutionManifest,
+  documentExecutionProvider,
   type CompanionRuntime,
   type RuntimeInputAccess,
 } from '@pet/companion-runtime';
@@ -49,7 +54,11 @@ function value<T>(result: Result<T>): T {
   if (!result.ok) throw new KernelFault(result.error.code);
   return result.value;
 }
-function origin(id: string, person: string, group?: string): CompanionInputOrigin {
+function origin(
+  id: string,
+  person: string,
+  group?: string,
+): Extract<CompanionInputOrigin, { kind: 'qq' }> {
   const account = {
     protocol: 'official' as const,
     sourcePluginId: 'pet.qq-official',
@@ -106,33 +115,35 @@ function png(): Buffer {
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
-async function fixture() {
+async function fixture(documents = false) {
   const directory = await mkdtemp(path.join(tmpdir(), 'reply-material-test-'));
-  const source: PluginManifest = {
-    schemaVersion: 1,
-    id: provider,
-    version: '0.1.0',
-    host: '^1.0.0',
-    license: 'MIT',
-    displayName: { en: 'Fixture artifacts' },
-    description: { en: 'No external operations' },
-    platforms: ['linux-x64'],
-    entries: { runtime: 'index.mjs' },
-    permissions: [{ kind: 'files', scope: 'plugin-data', access: 'read' }],
-  };
+  const source: PluginManifest = documents
+    ? { ...documentExecutionManifest, platforms: companionHostManifest.platforms }
+    : {
+        schemaVersion: 1,
+        id: provider,
+        version: '0.1.0',
+        host: '^1.0.0',
+        license: 'MIT',
+        displayName: { en: 'Fixture artifacts' },
+        description: { en: 'No external operations' },
+        platforms: companionHostManifest.platforms,
+        entries: { runtime: 'index.mjs' },
+        permissions: [{ kind: 'files', scope: 'plugin-data', access: 'read' }],
+      };
+  const plugins = [
+    { manifest: companionHostManifest, definition: companionHostDefinition },
+    {
+      manifest: source,
+      definition: documents ? documentExecutionDefinition : definePlugin({ activate() {} }),
+    },
+  ];
   const registrations = await Promise.all(
-    [companionHostManifest, source].map(async (manifest) => {
+    plugins.map(async ({ manifest, definition }) => {
       const location = path.join(directory, manifest.id);
       await mkdir(location);
       await writeFile(path.join(location, 'plugin.json'), JSON.stringify(manifest));
-      return {
-        manifest,
-        directory: location,
-        enabled: true,
-        preset: 'allow' as const,
-        definition:
-          manifest.id === provider ? definePlugin({ activate() {} }) : companionHostDefinition,
-      };
+      return { manifest, definition, directory: location, enabled: true, preset: 'allow' as const };
     }),
   );
   const host = await CompanionPluginHost.create({
@@ -155,9 +166,10 @@ async function fixture() {
   const data = path.join(directory, 'data');
   await mkdir(data);
   const materials = await createMaterialStore({ directory: data, host, state: runtime });
-  const root = path.join(directory, 'host', 'plugin-data', provider, 'jobs');
+  const providerRoot = path.join(directory, 'host', 'plugin-data', source.id);
+  const root = documents ? providerRoot : path.join(providerRoot, 'jobs');
   await mkdir(root, { recursive: true });
-  const options = { host, runtime, materials, artifactRoots: new Map([[provider, root]]) };
+  const options = { host, runtime, materials, artifactRoots: new Map([[source.id, root]]) };
   const resolve = createReplyMaterialResolver(options);
   cleanups.push(async () => {
     await materials.close();
@@ -205,18 +217,13 @@ async function fixture() {
       },
     };
   }
-  async function artifact(
-    a: ReturnType<typeof admission>,
-    bytes: Buffer = Buffer.from('real retained output'),
-    mediaType = 'application/octet-stream',
-    name = 'output.bin',
-  ) {
-    const accepted = value(
+  function task(a: ReturnType<typeof admission>, executionId = `execution-${counter + 1}`) {
+    return value(
       sqlite.createTask({
         commandId: `work-${++counter}`,
         title: 'Fixture completed work',
         code: 'fixture()',
-        executionId: `execution-${counter}`,
+        executionId,
         origin: {
           inputId: a.origin.inputId,
           principalId: a.origin.principalId ?? '',
@@ -226,10 +233,18 @@ async function fixture() {
           materialIds: [],
         },
       }),
-    );
+    ).task;
+  }
+  async function artifact(
+    a: ReturnType<typeof admission>,
+    bytes: Buffer = Buffer.from('real retained output'),
+    mediaType = 'application/octet-stream',
+    name = 'output.bin',
+  ) {
+    const accepted = task(a);
     const record: StoredArtifact = {
       id: `artifact-${counter}`,
-      taskId: accepted.task.id,
+      taskId: accepted.id,
       name,
       mediaType,
       sizeBytes: bytes.length,
@@ -241,7 +256,7 @@ async function fixture() {
     await writeFile(target, bytes);
     value(
       sqlite.updateTask({
-        taskId: accepted.task.id,
+        taskId: accepted.id,
         status: 'completed',
         exitCode: 0,
         artifacts: [record],
@@ -266,6 +281,7 @@ async function fixture() {
     sqlite,
     resolve,
     admission,
+    task,
     artifact,
     collect,
   };
@@ -295,6 +311,115 @@ it('copies a scoped completed artifact into canonical material with deterministi
   expect(f.host.tasks.diagnostics().pendingWork).toBe(0);
   expect(f.host.permissions.diagnostics().leases).toBe(0);
 });
+
+it.each([
+  ['交付清单.md', 'text/markdown', '# 交付清单\n\n- 核对版本\n'],
+  ['Release checklist.txt', 'text/plain', 'Check the version\n'],
+])(
+  'copies a completed document selected by its own work result (%s)',
+  async (name, mediaType, content) => {
+    const f = await fixture(true);
+    const a = f.admission();
+    const executionId = `exec-${randomBytes(24).toString('hex')}`;
+    const task = f.task(a, executionId);
+    const bytes = Buffer.from(content);
+    const record: StoredArtifact = {
+      id: 'document-artifact',
+      taskId: task.id,
+      name,
+      mediaType,
+      sizeBytes: bytes.length,
+      provider: documentExecutionManifest.id,
+      relativePath: `${executionId}/${name}`,
+    };
+    f.host.bind(
+      DOCUMENT_EXECUTION_CAPABILITY,
+      documentExecutionManifest.id,
+      documentExecutionProvider,
+    );
+    expect(
+      await f.host.call(DOCUMENT_EXECUTION_CAPABILITY, 'execute', {
+        executionId,
+        document: { path: name, content },
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        jobId: executionId,
+        exitCode: 0,
+        artifacts: [
+          { path: name, relativePath: record.relativePath, mediaType, sizeBytes: bytes.length },
+        ],
+      },
+    });
+    value(
+      f.sqlite.updateTask({
+        taskId: task.id,
+        status: 'completed',
+        exitCode: 0,
+        artifacts: [record],
+      }),
+    );
+    const origin: CompanionInputOrigin = {
+      kind: 'work-result',
+      inputId: `work-event-${executionId}`,
+      principalId: a.origin.principalId,
+      audience: a.origin.audience,
+      route: a.origin.route,
+      taskId: task.id,
+      initiatingInputId: a.origin.inputId,
+      policyRevision: a.origin.policyRevision,
+    };
+    const otherTask = f.task(a);
+    const otherOrigin = { ...origin, inputId: 'other-work-event', taskId: otherTask.id };
+    for (const captured of [origin, otherOrigin]) {
+      value(
+        f.sqlite.createInput({
+          id: captured.inputId,
+          commandId: `input-${captured.inputId}`,
+          origin: captured,
+          evidence: {},
+          materialIds: [],
+        }),
+      );
+    }
+    const selection = { kind: 'artifact' as const, id: record.id };
+    await expect(f.resolve(selection, otherOrigin, a.access)).rejects.toMatchObject({
+      error: { code: 'permission-denied' },
+    });
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const put = f.materials.put.bind(f.materials);
+    vi.spyOn(f.materials, 'put').mockImplementation((request, source, access) =>
+      put(
+        request,
+        (async function* () {
+          const received = createHash('sha256');
+          for await (const chunk of source) {
+            received.update(chunk);
+            yield chunk;
+          }
+          expect(received.digest('hex')).toBe(sha256);
+        })(),
+        access,
+      ),
+    );
+    const reference = await f.resolve(selection, origin, a.access);
+    expect(reference).toMatchObject({
+      kind: 'file',
+      name,
+      sizeBytes: bytes.length,
+      sha256,
+      originInputIds: [origin.inputId],
+    });
+    expect(value(f.sqlite.getMaterial({ id: reference.id, scope: a.access.scope }))).toMatchObject({
+      phase: 'ready',
+      reference: { sha256 },
+    });
+    const persisted = await f.materials.withMaterial(reference.id, a.access, f.collect);
+    expect(persisted).toEqual(bytes);
+    expect(createHash('sha256').update(persisted).digest('hex')).toBe(sha256);
+  },
+);
 
 it('validates image bytes and MIME; ordinary audio remains a file, never fabricated voice', async () => {
   const f = await fixture(),
@@ -516,43 +641,37 @@ it('refuses unsafe retained paths, inconsistent names/tasks and incomplete execu
   }
 });
 
-it('reuses the owned-file policy to reject leaf symlinks, hardlinks, symlink ancestors and size changes', async () => {
+it.each([
+  'hardlink',
+  'linked ancestor',
+  'size change',
+  ...(process.platform === 'win32' ? [] : ['file symlink']),
+])('reuses the owned-file policy to reject a %s', async (mode) => {
   const f = await fixture(),
-    a = f.admission();
-  for (const mode of ['symlink', 'hardlink', 'ancestor', 'size']) {
-    const item = await f.artifact(
-      a,
-      Buffer.from('protected'),
-      'application/octet-stream',
-      mode === 'ancestor' ? 'nested/file.bin' : 'output.bin',
-    );
-    if (mode === 'size') await writeFile(item.target, 'changed-size');
-    else if (mode === 'ancestor') {
-      const linkAt = path.dirname(item.target);
-      if (
-        !linkAt.startsWith(f.root + path.sep) ||
-        (await realpath(linkAt)) !== linkAt ||
-        path.dirname(linkAt) !== path.join(path.dirname(path.dirname(linkAt)), 'artifacts')
-      )
-        throw new Error('unexpected retained parent');
-      await rm(linkAt, { recursive: true });
-      await symlink(f.directory, linkAt);
-    } else {
-      const outside = path.join(f.directory, `${mode}.bin`);
-      await writeFile(outside, item.bytes);
-      if (
-        !item.target.startsWith(f.root + path.sep) ||
-        (await realpath(item.target)) !== item.target
-      )
-        throw new Error('unexpected file');
-      await unlink(item.target);
-      if (mode === 'symlink') await symlink(outside, item.target);
-      else await link(outside, item.target);
-    }
-    await expect(
-      f.resolve({ kind: 'artifact', id: item.record.id }, a.origin, a.access),
-    ).rejects.toBeDefined();
+    a = f.admission(),
+    item = await f.artifact(a);
+  if (!item.target.startsWith(f.root + path.sep) || (await realpath(item.target)) !== item.target)
+    throw new Error('unexpected retained file');
+  if (mode === 'size change') await writeFile(item.target, 'changed-size');
+  else if (mode === 'linked ancestor') {
+    const parent = path.dirname(item.target);
+    const outside = path.join(f.directory, 'linked-artifacts');
+    await mkdir(outside);
+    await writeFile(path.join(outside, path.basename(item.target)), item.bytes);
+    await rename(parent, parent + '-old');
+    await symlink(outside, parent, process.platform === 'win32' ? 'junction' : 'dir');
+  } else {
+    const outside = path.join(f.directory, 'linked-file');
+    await writeFile(outside, item.bytes);
+    await unlink(item.target);
+    if (mode === 'file symlink') await symlink(outside, item.target, 'file');
+    else await link(outside, item.target);
   }
+  await expect(
+    f.resolve({ kind: 'artifact', id: item.record.id }, a.origin, a.access),
+  ).rejects.toMatchObject({
+    error: { code: mode === 'size change' ? 'conflict' : 'permission-denied' },
+  });
 });
 
 it('requires active source file permission and rejects a pre-cancelled access before copying', async () => {

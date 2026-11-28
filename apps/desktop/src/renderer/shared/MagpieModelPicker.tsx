@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import {
   COMPANION_MAGPIE_CONNECTOR_ID,
+  isCompanionMagpieSource,
   type CompanionMagpieCatalog,
+  type CompanionMagpieSelection,
+  type CompanionMagpieSource,
   type CompanionModelSaveCommand,
 } from '@pet/contracts';
 import { newCommandId } from './commands.js';
@@ -9,6 +12,7 @@ import { errorText } from './companion-state.js';
 import {
   appliedMagpieBinding,
   magpieConnector,
+  magpieSource,
   sameModelBinding,
   verifiesMagpieModel,
   type MagpieModelProof,
@@ -16,8 +20,7 @@ import {
 import { isUnknownOutcome, type CompanionView } from './use-companion.js';
 
 interface Draft {
-  readonly modelId: string;
-  readonly catalogRevision: string;
+  readonly selection: CompanionMagpieSelection & { readonly source: CompanionMagpieSource };
   readonly profileRevision: number;
   readonly configRevision: number;
 }
@@ -28,7 +31,13 @@ interface TestAttempt {
   readonly accepted: boolean;
 }
 
-type Operation = 'read' | 'save' | 'test' | 'continue';
+type Operation = 'save' | 'test' | 'continue';
+type CatalogRead = CompanionMagpieCatalog | 'loading' | 'failed' | null;
+
+const sourceLabels = {
+  'local-gateway': '本机 Magpie',
+  handoff: 'Pet Agent 专属目录',
+} satisfies Record<CompanionMagpieSource, string>;
 
 export function MagpieModelPicker({
   companion,
@@ -39,20 +48,22 @@ export function MagpieModelPicker({
   onContinue?: (proof: MagpieModelProof) => Promise<boolean>;
   onSwitchRemote?: () => void;
 }): JSX.Element {
-  const [catalog, setCatalog] = useState<CompanionMagpieCatalog | null>(null);
-  const [readFailed, setReadFailed] = useState(false);
+  const [selectedSource, setSelectedSource] = useState<CompanionMagpieSource | null>(null);
+  const [catalog, setCatalog] = useState<CatalogRead>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [savedRevisions, setSavedRevisions] = useState<Pick<
     Draft,
     'profileRevision' | 'configRevision'
   > | null>(null);
   const [attempt, setAttempt] = useState<TestAttempt | null>(null);
-  const [busy, setBusy] = useState<Operation | null>(null);
+  const [operation, setOperation] = useState<Operation | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const mounted = useRef(false);
   const inFlight = useRef(false);
+  const catalogRequest = useRef<AbortController | null>(null);
   const unconfirmedSave = useRef<CompanionModelSaveCommand | null>(null);
-  const select = useRef<HTMLSelectElement>(null);
+  const sourceSelect = useRef<HTMLSelectElement>(null);
+  const modelSelect = useRef<HTMLSelectElement>(null);
   const readFromOwner = companion.readMagpieCatalog;
   const onboarding = onContinue !== undefined;
   const view = companion.state?.snapshot?.model;
@@ -63,13 +74,23 @@ export function MagpieModelPicker({
     view.desired.connectorId === COMPANION_MAGPIE_CONNECTOR_ID
       ? connector.model
       : null;
-  const chosen = draft?.modelId ?? activeModel ?? '';
-  const saved = chosen !== '' && activeModel === chosen;
-  const choices = catalog?.status === 'ready' && catalog.revision !== null ? catalog : null;
+  const savedSource = connector?.magpie ? magpieSource(connector.magpie) : null;
+  const source = draft?.selection.source ?? selectedSource ?? savedSource;
+  const savedModel = source !== null && source === savedSource ? activeModel : null;
+  const chosen = draft?.selection.modelId ?? savedModel ?? '';
+  const saved = chosen !== '' && chosen === savedModel;
+  const busy = operation ?? (source !== null && catalog === 'loading' ? 'read' : null);
+  // A returned directory only authorizes actions for its own source.
+  const currentCatalog =
+    catalog !== null && typeof catalog !== 'string' && magpieSource(catalog) === source
+      ? catalog
+      : null;
+  const choices =
+    currentCatalog?.status === 'ready' && currentCatalog.revision !== null ? currentCatalog : null;
   const listed = choices?.models.some(({ id }) => id === chosen) === true;
   const unavailable = saved && connector?.magpie?.available === false;
   const needsSave = !saved || unavailable;
-  const binding = listed ? appliedMagpieBinding(view, chosen) : null;
+  const binding = saved && listed ? appliedMagpieBinding(view, chosen) : null;
   const waitingForSave =
     savedRevisions !== null &&
     view !== undefined &&
@@ -81,7 +102,7 @@ export function MagpieModelPicker({
     draft !== null &&
     listed &&
     !waitingForSave &&
-    (draft.catalogRevision !== choices?.revision ||
+    (draft.selection.catalogRevision !== choices?.revision ||
       draft.profileRevision !== view?.profileRevision ||
       draft.configRevision !== connector?.configRevision);
   const canSave =
@@ -108,59 +129,78 @@ export function MagpieModelPicker({
       unconfirmedSave.current = null;
       setDraft(null);
     }
+    if (selectedSource !== null && selectedSource === savedSource) setSelectedSource(null);
     if (savedRevisions !== null && !waitingForSave) setSavedRevisions(null);
-  }, [draft, needsSave, savedRevisions, waitingForSave]);
+  }, [draft, needsSave, savedRevisions, waitingForSave, selectedSource, savedSource]);
 
-  const readCatalog = useCallback(
-    async (signal?: AbortSignal) => {
-      if (inFlight.current) return;
-      inFlight.current = true;
-      setBusy('read');
-      setReadFailed(false);
-      setFailure(null);
-      // A refresh must not authorize a save from the previous directory.
-      setCatalog(null);
-      try {
-        const result = await readFromOwner();
-        if (mounted.current && !signal?.aborted) {
-          if (result.ok) setCatalog(result.value);
-          else setReadFailed(true);
-        }
-      } finally {
-        if (!signal?.aborted) inFlight.current = false;
-        if (mounted.current && !signal?.aborted) setBusy(null);
-      }
-    },
-    [readFromOwner],
-  );
+  const readCatalog = useCallback(async () => {
+    if (source === null) return;
+    catalogRequest.current?.abort();
+    const request = new AbortController();
+    catalogRequest.current = request;
+    setFailure(null);
+    // A refresh must not authorize a save from the previous directory.
+    setCatalog('loading');
+    try {
+      const result = await readFromOwner(source);
+      if (!request.signal.aborted)
+        setCatalog(result.ok && magpieSource(result.value) === source ? result.value : 'failed');
+    } finally {
+      if (!request.signal.aborted) catalogRequest.current = null;
+    }
+  }, [readFromOwner, source]);
 
   useEffect(() => {
     mounted.current = true;
-    const controller = new AbortController();
-    void readCatalog(controller.signal);
     return () => {
-      controller.abort();
       mounted.current = false;
-      inFlight.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    void readCatalog();
+    return () => {
+      catalogRequest.current?.abort();
+      catalogRequest.current = null;
     };
   }, [readCatalog]);
 
   useEffect(() => {
     if (
       onboarding &&
+      busy === null &&
       document.hasFocus() &&
-      choices &&
-      !inFlight.current &&
       document.activeElement === document.body
     )
-      select.current?.focus();
-  }, [choices, onboarding]);
+      (choices ? modelSelect : sourceSelect).current?.focus();
+  }, [busy, choices, onboarding]);
+
+  function chooseSource(value: string) {
+    if (!isCompanionMagpieSource(value) || value === source || inFlight.current || waitingForSave)
+      return;
+    // A source change invalidates even a pending read for the same model ID.
+    catalogRequest.current?.abort();
+    setSelectedSource(value === savedSource ? null : value);
+    setCatalog('loading');
+    setDraft(null);
+    unconfirmedSave.current = null;
+    setSavedRevisions(null);
+    setAttempt(null);
+    setFailure(null);
+  }
 
   function choose(modelId: string) {
-    if (inFlight.current || !view || !connector || !choices?.revision) return;
+    if (
+      source === null ||
+      inFlight.current ||
+      catalogRequest.current ||
+      !view ||
+      !connector ||
+      !choices?.revision
+    )
+      return;
     setDraft({
-      modelId,
-      catalogRevision: choices.revision,
+      selection: { source, modelId, catalogRevision: choices.revision },
       profileRevision: view.profileRevision,
       configRevision: connector.configRevision,
     });
@@ -171,15 +211,15 @@ export function MagpieModelPicker({
   }
 
   async function run(operation: Operation, action: () => Promise<void>) {
-    if (inFlight.current) return;
+    if (inFlight.current || catalogRequest.current) return;
     inFlight.current = true;
-    setBusy(operation);
+    setOperation(operation);
     setFailure(null);
     try {
       await action();
     } finally {
       inFlight.current = false;
-      if (mounted.current) setBusy(null);
+      if (mounted.current) setOperation(null);
     }
   }
 
@@ -192,7 +232,7 @@ export function MagpieModelPicker({
         connectorId: COMPANION_MAGPIE_CONNECTOR_ID,
         expectedConfigRevision: draft.configRevision,
         mode: 'model',
-        magpie: { catalogRevision: draft.catalogRevision, modelId: draft.modelId },
+        magpie: draft.selection,
       };
       unconfirmedSave.current = input;
       setAttempt(null);
@@ -263,12 +303,18 @@ export function MagpieModelPicker({
 
   let catalogMessage: string | undefined;
   if (busy === 'read') catalogMessage = '正在读取 Magpie 模型目录…';
-  else if (readFailed) catalogMessage = '读取 Magpie 模型目录失败，请刷新重试。';
-  else if (catalog?.status === 'unlinked')
-    catalogMessage = '请在 Magpie 中连接桌宠 Agent，然后刷新目录。';
-  else if (catalog?.status === 'empty') catalogMessage = 'Magpie 模型目录为空。添加模型后请刷新。';
-  else if (catalog && choices === null) catalogMessage = 'Magpie 模型目录无效。更新目录后请刷新。';
-  else if (catalog === null) catalogMessage = '请刷新 Magpie 模型目录。';
+  else if (source !== null && catalog === 'failed')
+    catalogMessage = '读取 Magpie 模型目录失败，请刷新重试。';
+  else if (currentCatalog?.status === 'unlinked')
+    catalogMessage =
+      source === 'local-gateway'
+        ? '请启动本机 Magpie，然后刷新目录。'
+        : '请在 Magpie 中连接桌宠 Agent，然后刷新目录。';
+  else if (currentCatalog?.status === 'empty')
+    catalogMessage = 'Magpie 模型目录为空。添加模型后请刷新。';
+  else if (currentCatalog && choices === null)
+    catalogMessage = 'Magpie 模型目录无效。更新目录后请刷新。';
+  else if (source !== null && currentCatalog === null) catalogMessage = '请刷新 Magpie 模型目录。';
 
   const missing = chosen !== '' && choices !== null && !listed;
   const visibleCheck = onboarding ? ownCheck : matchingCheck;
@@ -292,6 +338,10 @@ export function MagpieModelPicker({
   const statusClass = onboarding ? 'pet-bubble__magpie-status' : 'magpie-model__status';
   const buttonClass = onboarding ? 'pet-bubble__submit' : 'pk-button pk-button--small';
   const errorClass = onboarding ? 'pet-bubble__action-error' : 'magpie-model__error';
+  const fieldClass = onboarding ? 'pet-bubble__field' : 'magpie-model__field';
+  const labelClass = onboarding ? 'pet-bubble__field-label' : 'field__label';
+  const selectClass = onboarding ? 'pet-bubble__input' : 'magpie-model__select';
+  const selectStyle = onboarding ? { paddingInline: 4 } : undefined;
 
   return (
     <section
@@ -299,32 +349,57 @@ export function MagpieModelPicker({
       aria-label="Magpie 模型"
       data-testid="magpie-model-picker"
     >
-      <label className={onboarding ? 'pet-bubble__field' : 'magpie-model__field'}>
-        <span className={onboarding ? 'pet-bubble__field-label' : 'field__label'}>
-          选择 Magpie 模型
-        </span>
-        <select
-          ref={select}
-          className={onboarding ? 'pet-bubble__input' : 'magpie-model__select'}
-          value={listed && (!unavailable || draft !== null) ? chosen : ''}
-          disabled={!choices || busy !== null || !connector || waitingForSave}
-          onChange={(event) => choose(event.target.value)}
-        >
-          <option value="" disabled>
-            请选择模型
-          </option>
-          {choices?.models.map(({ id, label }) => (
-            <option key={id} value={id}>
-              {label || id}
+      <div
+        className={onboarding ? undefined : 'magpie-model'}
+        style={
+          onboarding
+            ? { display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: 8 }
+            : undefined
+        }
+      >
+        <label className={fieldClass}>
+          <span className={labelClass}>Magpie 模型来源</span>
+          <select
+            ref={sourceSelect}
+            className={selectClass}
+            style={selectStyle}
+            value={source ?? ''}
+            disabled={operation !== null || waitingForSave}
+            onChange={(event) => chooseSource(event.target.value)}
+          >
+            <option value="" disabled>
+              请选择来源
             </option>
-          ))}
-        </select>
-      </label>
-      {listed && (onboarding || connector?.model !== chosen) && (
-        <p className={statusClass}>{chosen}</p>
-      )}
-      {!onboarding && connector?.magpie && connector.model && (
-        <p className={statusClass}>已保存模型：{connector.model}</p>
+            <option value="local-gateway">{sourceLabels['local-gateway']}</option>
+            <option value="handoff">{sourceLabels.handoff}</option>
+          </select>
+        </label>
+        <label className={fieldClass}>
+          <span className={labelClass}>文本模型</span>
+          <select
+            ref={modelSelect}
+            className={selectClass}
+            style={selectStyle}
+            value={listed && (!unavailable || draft !== null) ? chosen : ''}
+            disabled={!choices || busy !== null || !connector || waitingForSave}
+            onChange={(event) => choose(event.target.value)}
+          >
+            <option value="" disabled>
+              请选择
+            </option>
+            {choices?.models.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label || id}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {listed && (onboarding || !saved) && <p className={statusClass}>{chosen}</p>}
+      {!onboarding && savedSource !== null && connector?.model && (
+        <p className={statusClass}>
+          已保存模型：{connector.model}（{sourceLabels[savedSource]}）
+        </p>
       )}
       <div role="status" className={statusClass}>
         {catalogMessage && <p>{catalogMessage}</p>}
@@ -352,7 +427,7 @@ export function MagpieModelPicker({
           type="button"
           className={buttonClass}
           onClick={() => void readCatalog()}
-          disabled={busy !== null}
+          disabled={busy !== null || source === null}
         >
           刷新目录
         </button>

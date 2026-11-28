@@ -10,6 +10,7 @@ import {
   SPEECH_PLAN_TIMEOUT_MS,
   SPEECH_ATTACH_TIMEOUT_MS,
   SPEECH_NEXT_SEGMENT_GRACE_MS,
+  VOICE_CONNECTION_TEST_TIMEOUT_MS,
   type Result,
   type CompanionMessage,
   type CompanionInputOrigin,
@@ -26,6 +27,7 @@ import {
   getSpeechUtterance,
   reserveSpeechSegment,
   saveSpeechProvider,
+  testTtsConnection,
   writeSpeechCredential,
 } from '@pet/text-client/protocol';
 import { createCompanionService, type CompanionService } from './service.js';
@@ -233,6 +235,137 @@ async function setup(options: Record<string, unknown> = {}) {
   };
   return { peer, service: active, transport, configure, begin, prepare, document, reserve };
 }
+
+it('tests the saved TTS model over native streaming and requires valid, nonempty audio', async () => {
+  const text = 'Hello, this is a voice test.';
+  const f = await setup({ expectedText: text, responseModes: ['stop', 'zero-audio', 'auth'] });
+  const saved = await f.configure();
+  const bindingId = saved.providers[0]?.bindingId;
+  if (!bindingId) throw new Error('No saved TTS binding');
+  const input = {
+    providerRef: SPEECH_TTS_PROVIDER,
+    bindingId,
+    expectedFeatureRevision: saved.feature.configRevision,
+  };
+  const before = await f.service.runtime.snapshot();
+  const baselineTasks = f.service.host.tasks.diagnostics().pendingWork;
+  const baselineLeases = f.service.host.permissions.diagnostics().leases;
+  expect(unwrap(await testTtsConnection(f.transport, input)).connectionCheck).toEqual({
+    providerRef: SPEECH_TTS_PROVIDER,
+    bindingId,
+    featureRevision: saved.feature.configRevision,
+    status: 'passed',
+    error: null,
+  });
+  expect(f.peer.snapshot.requests[0]).toMatchObject({
+    textSha256: createHash('sha256').update(text).digest('hex'),
+    pcmBytesWritten: 19200,
+  });
+  expect(unwrap(await getSpeech(f.transport)).connectionCheck).toBeUndefined();
+  expect(unwrap(await testTtsConnection(f.transport, input)).connectionCheck).toMatchObject({
+    status: 'failed',
+    error: { code: 'audio-format' },
+  });
+  expect(unwrap(await testTtsConnection(f.transport, input)).connectionCheck).toMatchObject({
+    status: 'failed',
+    error: { code: 'auth-failed' },
+  });
+  const replacement = await f.configure('');
+  expect(replacement.providers[0]?.bindingId).not.toBe(bindingId);
+  expect(await testTtsConnection(f.transport, input)).toMatchObject({
+    ok: false,
+    error: { code: 'conflict' },
+  });
+  expect(f.peer.snapshot.requestCount).toBe(3);
+  expect(f.peer.snapshot.catalogCount).toBe(0);
+  expect(f.peer.snapshot.rejectedCount).toBe(0);
+  expect((await f.service.runtime.snapshot()).messages).toEqual(before.messages);
+  expect(f.service.host.tasks.diagnostics().pendingWork).toBe(baselineTasks);
+  expect(f.service.host.permissions.diagnostics().leases).toBe(baselineLeases);
+}, 15000);
+
+it.each(['stalled gateway', 'delayed provider cleanup'] as const)(
+  'returns a TTS connection timeout for %s while tracking cleanup',
+  async (scenario) => {
+    const text = 'Hello, this is a voice test.';
+    const f = await setup({ expectedText: text, holdTerminal: true });
+    const cleaning = deferred();
+    const release = deferred();
+    if (scenario === 'delayed provider cleanup') {
+      const actual = f.service.speech.providers.portsFor.bind(f.service.speech.providers);
+      vi.spyOn(f.service.speech.providers, 'portsFor').mockImplementation((context) => {
+        const ports = actual(context);
+        return {
+          ...ports,
+          bind: (provider) =>
+            ports.bind({
+              ...provider,
+              async synthesize(input, signal) {
+                try {
+                  return await provider.synthesize(input, signal);
+                } finally {
+                  cleaning.resolve();
+                  await release.promise;
+                }
+              },
+            }),
+        };
+      });
+    }
+    const saved = await f.configure();
+    const bindingId = saved.providers[0]?.bindingId;
+    if (!bindingId) throw new Error('No saved TTS binding');
+    const baselineTasks = f.service.host.tasks.diagnostics().pendingWork;
+    const baselineLeases = f.service.host.permissions.diagnostics().leases;
+    const deadline = new AbortController();
+    const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const budget = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) =>
+        ms === VOICE_CONNECTION_TEST_TIMEOUT_MS ? deadline.signal : originalTimeout(ms),
+      );
+    let reply: Awaited<ReturnType<typeof testTtsConnection>> | undefined;
+    const pending = testTtsConnection(f.transport, {
+      providerRef: SPEECH_TTS_PROVIDER,
+      bindingId,
+      expectedFeatureRevision: saved.feature.configRevision,
+    }).then((result) => (reply = result));
+    try {
+      await f.peer.beforeTerminal;
+      expect(budget).toHaveBeenCalledWith(45_000);
+      expect(f.service.host.permissions.diagnostics().leases).toBeGreaterThan(baselineLeases);
+      deadline.abort(new DOMException('Fixture deadline', 'TimeoutError'));
+      await f.peer.firstResponseAborted;
+      if (scenario === 'delayed provider cleanup') await cleaning.promise;
+      await vi.waitFor(() => expect(reply).toBeDefined(), { timeout: 1500 });
+      expect(unwrap(await pending).connectionCheck).toMatchObject({
+        providerRef: SPEECH_TTS_PROVIDER,
+        bindingId,
+        featureRevision: saved.feature.configRevision,
+        status: 'failed',
+        error: { code: 'timeout' },
+      });
+      if (scenario === 'delayed provider cleanup') {
+        expect(f.service.host.tasks.diagnostics().pendingWork).toBeGreaterThan(baselineTasks);
+        // Aborting the task revokes its authority while the provider still cleans up.
+        expect(f.service.host.permissions.diagnostics().leases).toBe(baselineLeases);
+      }
+    } finally {
+      deadline.abort();
+      f.peer.releaseTerminal();
+      release.resolve();
+      await pending;
+    }
+    await vi.waitFor(() => {
+      expect(f.service.host.tasks.diagnostics().pendingWork).toBe(baselineTasks);
+      expect(f.service.host.permissions.diagnostics().leases).toBe(baselineLeases);
+      expect(f.peer.snapshot.pendingHandlers).toBe(0);
+    });
+    expect(f.peer.snapshot.requestCount).toBe(1);
+    expect(unwrap(await getSpeech(f.transport)).connectionCheck).toBeUndefined();
+  },
+  15000,
+);
 
 it.each(['plan', 'attach', 'next-segment'] as const)(
   'releases orphan %s native lifetime tasks and both leases without a status/cancel request',

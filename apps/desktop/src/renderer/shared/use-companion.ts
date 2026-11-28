@@ -14,6 +14,7 @@
  */
 import type {
   CompanionMagpieCatalog,
+  CompanionMagpieSource,
   CompanionModelSaveCommand,
   CompanionModelTestCommand,
   CompanionModelView,
@@ -28,10 +29,15 @@ import type {
   DeploymentChoice,
   DesktopCompanionBridge,
   DesktopCompanionState,
+  DesktopSpeechBridge,
   DesktopVoiceBridge,
   Result,
+  SpeechCatalog,
+  SpeechProviderCommand,
+  SpeechView,
   VoiceAsrSettings,
   VoiceCatalog,
+  VoiceConnectionTest,
   VoiceProviderCommand,
   VoiceSettingsCommand,
   VoiceView,
@@ -85,6 +91,15 @@ function readVoiceBridge(): DesktopVoiceBridge | null {
     : null;
 }
 
+/** 语音输出桥：与语音输入桥在同一层，缺失同样是真实状态。 */
+function readSpeechBridge(): DesktopSpeechBridge | null {
+  if (typeof window === 'undefined') return null;
+  const candidate = (window as { petSharedSpeech?: DesktopSpeechBridge }).petSharedSpeech;
+  return typeof candidate === 'object' && candidate !== null && candidate.version === 1
+    ? candidate
+    : null;
+}
+
 function readBridge(): DesktopCompanionBridge | null {
   if (typeof window === 'undefined') return null;
   const candidate = (window as { petCompanion?: DesktopCompanionBridge }).petCompanion;
@@ -131,13 +146,15 @@ export interface CompanionView {
   forgetFact(command: CompanionMemoryForgetCommand): Promise<Result<CompanionMemoryMutationResult>>;
   readTask(taskId: string): Promise<Result<CompanionTask>>;
   saveArtifact(artifactId: string): Promise<Result<DesktopArtifactSave>>;
-  readMagpieCatalog(): Promise<Result<CompanionMagpieCatalog>>;
+  readMagpieCatalog(source?: CompanionMagpieSource): Promise<Result<CompanionMagpieCatalog>>;
   saveModel(command: CompanionModelSaveCommand): Promise<Result<CompanionModelView>>;
   testModel(
     command: CompanionModelTestCommand,
     proof?: MagpieModelProof,
   ): Promise<Result<CompanionModelView>>;
   completeAgentSetup(proof?: MagpieModelProof): Promise<Result<DeploymentChoice>>;
+  /** 语音步骤收尾：`connectionId` 是进入语音步骤时捕获的那个本地连接，不是此刻的连接。 */
+  completeLocalVoiceSetup(connectionId: string): Promise<Result<DeploymentChoice>>;
   /** 语音设置：与文字模型分开的一份，保存它不改连接也不重建 Core。 */
   readVoice(): Promise<Result<VoiceView>>;
   saveVoiceSettings(command: VoiceSettingsCommand): Promise<Result<VoiceView>>;
@@ -148,6 +165,18 @@ export interface CompanionView {
   }): Promise<Result<VoiceView>>;
   /** 只读已保存绑定的 ASR 目录；同样受 connectionId 栅栏。 */
   readAsrCatalog(input: { providerRef: string; bindingId: string }): Promise<Result<VoiceCatalog>>;
+  /** 语音输出：与 ASR 对称的一套读写。 */
+  readSpeech(): Promise<Result<SpeechView>>;
+  saveTtsProvider(command: SpeechProviderCommand): Promise<Result<SpeechView>>;
+  readTtsCatalog(input: { providerRef: string; bindingId: string }): Promise<Result<SpeechCatalog>>;
+  /** 开关与连接测试；测试结果是否算通过由调用方按 connectionCheck 判定。 */
+  setVoiceEnabled(enabled: boolean): Promise<Result<VoiceView>>;
+  setSpeechEnabled(enabled: boolean): Promise<Result<SpeechView>>;
+  testAsrConnection(input: VoiceConnectionTest): Promise<Result<VoiceView>>;
+  testTtsConnection(input: VoiceConnectionTest): Promise<Result<SpeechView>>;
+  /** 跟随桥的变更信号重读；返回退订。 */
+  onVoiceChanged(listener: () => void): () => void;
+  onSpeechChanged(listener: () => void): () => void;
   /** 清掉当前回执；页面切换时用。 */
   clearNotice(): void;
 }
@@ -473,19 +502,25 @@ export function useCompanion(): CompanionView {
       readWith((bridge, connectionId) => bridge.saveArtifact({ connectionId, artifactId })),
     [readWith, state],
   );
-  const readMagpieCatalog = useCallback(async (): Promise<Result<CompanionMagpieCatalog>> => {
-    if (!isLiveLocalAgent(latest.current)) return { ok: false, error: makeError('not-ready') };
-    const result = await readWith(async (bridge, target) => {
-      try {
-        return await bridge.readMagpieCatalog({ connectionId: target });
-      } catch {
-        return { ok: false, error: makeError('network') };
-      }
-    });
-    return isLiveLocalAgent(latest.current)
-      ? result
-      : { ok: false, error: makeError('stale-owner') };
-  }, [readWith]);
+  const readMagpieCatalog = useCallback(
+    async (source?: CompanionMagpieSource): Promise<Result<CompanionMagpieCatalog>> => {
+      if (!isLiveLocalAgent(latest.current)) return { ok: false, error: makeError('not-ready') };
+      const result = await readWith(async (bridge, target) => {
+        try {
+          return await bridge.readMagpieCatalog({
+            connectionId: target,
+            ...(source === undefined ? {} : { source }),
+          });
+        } catch {
+          return { ok: false, error: makeError('network') };
+        }
+      });
+      return isLiveLocalAgent(latest.current)
+        ? result
+        : { ok: false, error: makeError('stale-owner') };
+    },
+    [readWith],
+  );
   const saveModel = useCallback(
     (command: CompanionModelSaveCommand) =>
       readWith(async (bridge, target): Promise<Result<CompanionModelView>> => {
@@ -553,13 +588,38 @@ export function useCompanion(): CompanionView {
   );
 
   /**
+   * 语音步骤收尾。目标取调用方捕获的那个连接：语音步骤可能跨过多次状态刷新，
+   * 用「此刻的连接」会把收尾写到另一个 Agent 上。
+   */
+  const completeLocalVoiceSetup = useCallback(
+    async (connectionId: string): Promise<Result<DeploymentChoice>> => {
+      const bridge = bridgeRef.current;
+      if (bridge === null || !isLiveLocalAgent(latest.current))
+        return { ok: false, error: makeError('stale-owner') };
+      if (settleTarget(latest.current, connectionId) === 'stale')
+        return { ok: false, error: makeError('stale-owner') };
+      let result: Result<DeploymentChoice>;
+      try {
+        result = await bridge.completeLocalVoiceSetup({ connectionId });
+      } catch {
+        result = { ok: false, error: makeError('network') };
+      }
+      if ((await settle(bridge, connectionId)) === 'stale')
+        return { ok: false, error: makeError('stale-owner') };
+      return result;
+    },
+    [settle],
+  );
+
+  /**
    * 语音读写的栅栏与其它读取一致：结果只对发起时那个 connectionId 成立，
    * 换连接后旧回执变成 stale-owner，界面不采纳。
    */
   const readVoice = useCallback(async (): Promise<Result<VoiceView>> => {
     const bridge = readVoiceBridge();
     const companion = bridgeRef.current;
-    const current = state;
+    // 读权威 ref，不把 state 放进依赖：同一连接的新快照不该换掉动作身份。
+    const current = latest.current;
     if (bridge === null || companion === null || current === null || current.connectionId === null)
       return { ok: false, error: makeError('not-ready', false) };
     const target = current.connectionId;
@@ -569,7 +629,7 @@ export function useCompanion(): CompanionView {
     if ((await settle(companion, target)) === 'stale')
       return { ok: false, error: makeError('stale-owner', false) };
     return result;
-  }, [settle, state]);
+  }, [settle]);
 
   const voiceWrite = useCallback(
     async <T>(
@@ -577,7 +637,7 @@ export function useCompanion(): CompanionView {
     ): Promise<Result<T>> => {
       const bridge = readVoiceBridge();
       const companion = bridgeRef.current;
-      const current = state;
+      const current = latest.current;
       if (
         bridge === null ||
         companion === null ||
@@ -593,7 +653,32 @@ export function useCompanion(): CompanionView {
         return { ok: false, error: makeError('stale-owner', false) };
       return result;
     },
-    [settle, state],
+    [settle],
+  );
+
+  const speechWrite = useCallback(
+    async <T>(
+      call: (bridge: DesktopSpeechBridge, connectionId: string) => Promise<Result<T>>,
+    ): Promise<Result<T>> => {
+      const bridge = readSpeechBridge();
+      const companion = bridgeRef.current;
+      const current = latest.current;
+      if (
+        bridge === null ||
+        companion === null ||
+        current === null ||
+        current.connectionId === null
+      )
+        return { ok: false, error: makeError('not-ready', false) };
+      const target = current.connectionId;
+      if (settleTarget(latest.current, target) === 'stale')
+        return { ok: false, error: makeError('stale-owner', false) };
+      const result = await call(bridge, target);
+      if ((await settle(companion, target)) === 'stale')
+        return { ok: false, error: makeError('stale-owner', false) };
+      return result;
+    },
+    [settle],
   );
 
   const saveVoiceSettings = useCallback(
@@ -610,6 +695,48 @@ export function useCompanion(): CompanionView {
     (input: { providerRef: string; bindingId: string }) =>
       voiceWrite((bridge, connectionId) => bridge.readAsrCatalog({ connectionId, ...input })),
     [voiceWrite],
+  );
+  const setVoiceEnabled = useCallback(
+    (enabled: boolean) =>
+      voiceWrite((bridge, connectionId) => bridge.setVoiceEnabled({ connectionId, enabled })),
+    [voiceWrite],
+  );
+  const testAsrConnection = useCallback(
+    (input: VoiceConnectionTest) =>
+      voiceWrite((bridge, connectionId) => bridge.testAsrConnection({ connectionId, ...input })),
+    [voiceWrite],
+  );
+  const readSpeech = useCallback(
+    () => speechWrite((bridge, connectionId) => bridge.readSpeech({ connectionId })),
+    [speechWrite],
+  );
+  const saveTtsProvider = useCallback(
+    (command: SpeechProviderCommand) =>
+      speechWrite((bridge, connectionId) => bridge.saveTtsProvider({ connectionId, command })),
+    [speechWrite],
+  );
+  const readTtsCatalog = useCallback(
+    (input: { providerRef: string; bindingId: string }) =>
+      speechWrite((bridge, connectionId) => bridge.readTtsCatalog({ connectionId, ...input })),
+    [speechWrite],
+  );
+  const setSpeechEnabled = useCallback(
+    (enabled: boolean) =>
+      speechWrite((bridge, connectionId) => bridge.setSpeechEnabled({ connectionId, enabled })),
+    [speechWrite],
+  );
+  const testTtsConnection = useCallback(
+    (input: VoiceConnectionTest) =>
+      speechWrite((bridge, connectionId) => bridge.testTtsConnection({ connectionId, ...input })),
+    [speechWrite],
+  );
+  const onVoiceChanged = useCallback(
+    (listener: () => void): (() => void) => readVoiceBridge()?.onChanged(listener) ?? (() => {}),
+    [],
+  );
+  const onSpeechChanged = useCallback(
+    (listener: () => void): (() => void) => readSpeechBridge()?.onChanged(listener) ?? (() => {}),
+    [],
   );
 
   const refresh = useCallback(() => void read(true), [read]);
@@ -641,10 +768,20 @@ export function useCompanion(): CompanionView {
     saveModel,
     testModel,
     completeAgentSetup,
+    completeLocalVoiceSetup,
     readVoice,
     saveVoiceSettings,
     saveAsrProvider,
     readAsrCatalog,
+    readSpeech,
+    saveTtsProvider,
+    readTtsCatalog,
+    setVoiceEnabled,
+    setSpeechEnabled,
+    testAsrConnection,
+    testTtsConnection,
+    onVoiceChanged,
+    onSpeechChanged,
     clearNotice,
   };
 }

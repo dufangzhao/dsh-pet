@@ -3,14 +3,22 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import {
+  beginVoiceCapture,
+  cancelVoiceCapture,
+  testAsrConnection,
+} from '@pet/text-client/protocol';
 import { createAuthorizedAsrTransport } from './voice-client.js';
 import { createMagpieAsrPlugin, parseMagpieAsrSettings } from '@pet/asr-magpie';
-import type {
-  VoiceView,
-  VoiceTicket,
-  VoiceCaptureResult,
-  Result,
-  PluginManifest,
+import {
+  SPEECH_SERVICE_PLUGIN_ID,
+  VOICE_FEATURE_PLUGIN_ID,
+  type VoiceView,
+  type VoiceTicket,
+  type VoiceCaptureResult,
+  type SpeechView,
+  type Result,
+  type PluginManifest,
 } from '@pet/contracts';
 import { createCompanionService, type CompanionService } from './service.js';
 
@@ -295,6 +303,170 @@ it('starts ordinary sources with empty-model catalog, own identity and no infere
   expect(view.feature.source).toBe('ready');
 });
 
+it('admits the first capture from the saved voice view without restarting the service', async () => {
+  const f = await fixture();
+  const provisional = await f.configure('');
+  const oldBindingId = provisional.providers[0]?.bindingId;
+  if (!oldBindingId) throw new Error('No provisional ASR binding');
+  const configured = await f.configure();
+  const saved = f.unwrap(
+    await f.call<VoiceView>('/api/voice/settings', {
+      expectedRevision: configured.feature.configRevision,
+      providerRef: configured.feature.providerRef,
+      finishMode: 'review',
+    }),
+  );
+  const bindingId = saved.providers.find(
+    (provider) => provider.providerRef === saved.feature.providerRef,
+  )?.bindingId;
+  if (!bindingId) throw new Error('No saved ASR binding');
+  const selection = {
+    providerRef: saved.feature.providerRef,
+    bindingId,
+    expectedFeatureRevision: saved.feature.configRevision,
+  };
+  const transport = { baseUrl: f.service.url, token };
+  expect(await testAsrConnection(transport, selection)).toMatchObject({
+    ok: true,
+    value: { connectionCheck: { status: 'passed' } },
+  });
+
+  const { agent } = await f.service.runtime.snapshot();
+  const input = {
+    ...selection,
+    captureId: 'capture-first-use',
+    clientId: 'client-a',
+    agentId: agent.id,
+    finishMode: saved.feature.finishMode,
+  };
+  for (const stale of [
+    { bindingId: oldBindingId },
+    { expectedFeatureRevision: configured.feature.configRevision },
+  ]) {
+    expect(await f.call('/api/voice/captures', { ...input, ...stale })).toMatchObject({
+      status: 409,
+      result: { ok: false, error: { code: 'conflict' } },
+    });
+  }
+  const admitted = await f.call<VoiceTicket>('/api/voice/captures', input);
+  expect(admitted.status).toBe(201);
+  const ticket = f.unwrap(admitted);
+  expect(ticket).toMatchObject({ bindingId, finishMode: 'review' });
+  expect(f.requests).toHaveLength(1);
+
+  expect(f.unwrap(await f.upload(ticket))).toMatchObject({
+    phase: 'final',
+    cleanup: 'settled',
+    outcome: { kind: 'final', text: 'fixture transcript' },
+  });
+  expect(f.requests).toHaveLength(2);
+});
+
+it('tests the saved ASR model with bundled speech and fences a replaced binding', async () => {
+  let reject = false;
+  const f = await fixture((_request, response) => {
+    response.setHeader('Content-Type', 'application/json');
+    if (reject) response.statusCode = 401;
+    response.end(
+      JSON.stringify(
+        reject
+          ? {}
+          : {
+              choices: [
+                { message: { content: 'Hello, this is a voice test.' }, finish_reason: 'stop' },
+              ],
+            },
+      ),
+    );
+  });
+  const saved = await f.configure();
+  const bindingId = saved.providers[0]?.bindingId;
+  if (!bindingId) throw new Error('No saved ASR binding');
+  const input = {
+    providerRef: ref,
+    bindingId,
+    expectedFeatureRevision: saved.feature.configRevision,
+  };
+  const transport = { baseUrl: f.service.url, token };
+  const before = await f.service.runtime.snapshot();
+  expect(await testAsrConnection(transport, input)).toMatchObject({
+    ok: true,
+    value: { connectionCheck: { providerRef: ref, bindingId, status: 'passed', error: null } },
+  });
+  expect(f.requests).toHaveLength(1);
+  const request = f.requests[0];
+  expect(request).toMatchObject({
+    path: '/v1/magpie/native/xiaomi/v1/chat/completions',
+    method: 'POST',
+    headers: { authorization: 'Bearer magpie-dsh-pet' },
+    body: { model: 'mimo-v2.5-asr' },
+  });
+  const messages = request?.body['messages'] as Array<{
+    content: Array<{ input_audio: { data: string } }>;
+  }>;
+  const data = messages[0]?.content[0]?.input_audio.data;
+  expect(data).toMatch(/^data:audio\/wav;base64,/);
+  const wav = Buffer.from(data?.split(',')[1] ?? '', 'base64');
+  expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(wav.readUInt32LE(24)).toBe(16000);
+  const sample = await readFile(new URL('./voice-connection-sample.pcm', import.meta.url));
+  expect(sample.byteLength).toBeGreaterThan(32000);
+  expect(wav.subarray(44)).toEqual(sample);
+  expect((await f.view()).connectionCheck).toBeUndefined();
+
+  reject = true;
+  expect(await testAsrConnection(transport, input)).toMatchObject({
+    ok: true,
+    value: { connectionCheck: { status: 'failed', error: { code: 'auth-failed' } } },
+  });
+  const replaced = await f.configure('xiaomi/mimo-asr');
+  expect(replaced.providers[0]?.bindingId).not.toBe(bindingId);
+  expect(await testAsrConnection(transport, input)).toMatchObject({
+    ok: false,
+    error: { code: 'conflict' },
+  });
+  expect(f.requests).toHaveLength(2);
+  expect((await f.service.runtime.snapshot()).messages).toEqual(before.messages);
+  expect(f.service.host.permissions.diagnostics().leases).toBe(0);
+});
+
+it('an ASR gateway-key rotation aborts a running test and rejects the old binding', async () => {
+  const started = deferred();
+  const closed = deferred();
+  const f = await fixture((_request, response) => {
+    response.once('close', () => closed.resolve());
+    started.resolve();
+  });
+  const configured = (await f.configure('xiaomi/mimo-v2.5-asr', 'gateway-key')).providers[0];
+  if (!configured) throw new Error('No configured ASR provider');
+  const writeKey = async (version: string, value: string) =>
+    f.unwrap(
+      await f.call<VoiceView>('/api/voice/credential', {
+        providerRef: ref,
+        expectedRevision: configured.configRevision,
+        expectedCredentialVersion: version,
+        value,
+      }),
+    );
+  const saved = await writeKey(configured.credential.version, 'fixture-asr-key-one');
+  const provider = saved.providers[0];
+  if (!provider?.bindingId) throw new Error('No saved ASR key binding');
+  const input = {
+    providerRef: ref,
+    bindingId: provider.bindingId,
+    expectedFeatureRevision: saved.feature.configRevision,
+  };
+  const pending = testAsrConnection({ baseUrl: f.service.url, token }, input);
+  await started.promise;
+  const replacement = await writeKey(provider.credential.version, 'fixture-asr-key-two');
+  await closed.promise;
+  expect(await pending).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(replacement.providers[0]?.bindingId).not.toBe(provider.bindingId);
+  expect(f.requests).toHaveLength(1);
+  expect(f.requests[0]?.headers.authorization).toBe('Bearer fixture-asr-key-one');
+  expect(f.service.host.permissions.diagnostics().leases).toBe(0);
+}, 15000);
+
 it('runs actual owned media and native MiMo bytes once, recovers retained results without writing messages', async () => {
   const f = await fixture();
   await f.configure();
@@ -459,6 +631,38 @@ it('ordinary feature/provider disable drains captures while same-Agent text rema
   expect(f.requests).toHaveLength(0);
 });
 
+it('persists independent ASR and TTS feature choices without calling a provider', async () => {
+  const f = await fixture();
+  const setEnabled = async (pluginId: string, enabled: boolean) => {
+    f.unwrap(
+      await f.call(`/api/plugins/${pluginId}`, { commandId: `${pluginId}-${enabled}`, enabled }),
+    );
+  };
+  const speech = async () => f.unwrap(await f.call<SpeechView>('/api/speech'));
+
+  await setEnabled(VOICE_FEATURE_PLUGIN_ID, false);
+  expect((await f.view()).feature.source).toBe('disabled');
+  expect((await speech()).feature.source).toBe('ready');
+  const asrDisabled = await f.service.runtime.profile();
+  expect(asrDisabled.data['disabledPlugins']).toContain(VOICE_FEATURE_PLUGIN_ID);
+  expect(asrDisabled.data['disabledPlugins']).not.toContain(SPEECH_SERVICE_PLUGIN_ID);
+
+  await setEnabled(SPEECH_SERVICE_PLUGIN_ID, false);
+  expect((await speech()).feature.source).toBe('disabled');
+  const bothDisabled = await f.service.runtime.profile();
+  expect(bothDisabled.data['disabledPlugins']).toEqual(
+    expect.arrayContaining([VOICE_FEATURE_PLUGIN_ID, SPEECH_SERVICE_PLUGIN_ID]),
+  );
+
+  await setEnabled(VOICE_FEATURE_PLUGIN_ID, true);
+  expect((await f.view()).feature.source).toBe('ready');
+  expect((await speech()).feature.source).toBe('disabled');
+  const ttsDisabled = await f.service.runtime.profile();
+  expect(ttsDisabled.data['disabledPlugins']).not.toContain(VOICE_FEATURE_PLUGIN_ID);
+  expect(ttsDisabled.data['disabledPlugins']).toContain(SPEECH_SERVICE_PLUGIN_ID);
+  expect(f.requests).toHaveLength(0);
+});
+
 it('rotates process-only credential CAS on target/auth change and preserves it for model-only saves', async () => {
   const f = await fixture();
   await f.configure('xiaomi/mimo-v2.5-asr', 'gateway-key');
@@ -524,6 +728,32 @@ it('rejects decoded quoted/backslash provider secret echoes', async () => {
     outcome: null,
     error: { code: 'permission-denied' },
   });
+});
+
+it('cancels a full client ticket before another capture from the same client', async () => {
+  const f = await fixture();
+  await f.configure();
+  const { input, ticket } = await f.begin();
+  const transport = { baseUrl: f.service.url, token };
+  const next = { ...input, captureId: 'capture-retry' };
+  expect(await beginVoiceCapture(transport, next)).toMatchObject({
+    ok: false,
+    error: { code: 'conflict' },
+  });
+
+  const cancelled = await cancelVoiceCapture(transport, ticket);
+  const first = f.unwrap(await f.result(ticket));
+  const retried = await beginVoiceCapture(transport, next);
+  expect({
+    cancelled: cancelled.ok ? cancelled.value.phase : cancelled.error.code,
+    previous: [first.phase, first.cleanup],
+    retried: retried.ok ? retried.value.captureId : retried.error.code,
+  }).toEqual({
+    cancelled: 'cancelled',
+    previous: ['cancelled', 'settled'],
+    retried: next.captureId,
+  });
+  expect(f.requests).toHaveLength(0);
 });
 
 it('admits one racing upload, isolates cancellation from another client and awaits the real HTTP socket close', async () => {

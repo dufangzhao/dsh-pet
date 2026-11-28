@@ -405,7 +405,7 @@ test('native say attachments preserve text-only identity and distinguish selecte
   await state.wait(() => state.terminals.length === 1);
 });
 
-test('reply-only result contexts can select artifacts through say without gaining work tools', async (t) => {
+test('work-result say binds the delivered input, task and selected artifact without model IDs', async (t) => {
   const client = controlledClient();
   const { state, harness } = await setup(t, 'model', client);
   await harness.accept({
@@ -419,22 +419,41 @@ test('reply-only result contexts can select artifacts through say without gainin
     first.request.tools.map((tool) => tool.name),
     ['say'],
   );
+  const text = 'The result file is attached.';
+  const attachments = [{ kind: 'artifact', id: 'artifact-A' }];
   first.complete([
-    call(
-      'say',
-      {
-        inputId: 'reply-result',
-        text: 'The result file is attached.',
-        attachments: [{ kind: 'artifact', id: 'artifact-A' }],
-      },
-      'result-attachment',
-    ),
+    call('say', { inputId: 'fixture-origin', text: 'Wrong input' }, 'initiating-input'),
+    call('say', { taskId: 'other-task', text: 'Wrong task' }, 'forged-task'),
+    call('say', { text: '', attachments }, 'empty-result'),
+    call('say', { text, attachments }, 'result-attachment'),
   ]);
-  (await client.next(2)).complete();
+  const second = await client.next(2);
+  second.complete();
   await state.wait(() => state.terminals.length === 1);
-  assert.equal(state.starts.length, 0);
-  assert.equal(state.outputs[0].taskId, 'task-A');
-  assert.deepEqual(state.outputs[0].attachments, [{ kind: 'artifact', id: 'artifact-A' }]);
+  assert.deepEqual(
+    state.outputs.map(({ inputIds, taskId, text, attachments }) => ({
+      inputIds,
+      taskId,
+      text,
+      attachments,
+    })),
+    [{ inputIds: ['reply-result'], taskId: 'task-A', text, attachments }],
+  );
+  const schema = first.request.tools[0].parameters;
+  assert.deepEqual(Object.keys(schema.properties).sort(), ['attachments', 'text']);
+  assert.deepEqual(schema.required, ['text']);
+  assert.equal(schema.additionalProperties, false);
+  const receipts = second.request.input.filter((item) => item.type === 'function_call_output');
+  assert.equal(receipts.length, 4);
+  assert.match(
+    receipts.find((item) => item.call_id === 'result-attachment').output,
+    /Reply committed/,
+  );
+  assert.ok(
+    receipts
+      .filter((item) => item.call_id !== 'result-attachment')
+      .every((item) => item.output.includes('tool failed')),
+  );
 });
 
 test('current material IDs and quoted notes have a data frame independent from empty history', async (t) => {
@@ -1312,6 +1331,7 @@ test('a host-bound proactive user-shaped input exposes reply-only tools', async 
     first.request.tools.map((tool) => tool.name),
     ['say'],
   );
+  assert.deepEqual(first.request.tools[0].parameters.required, ['inputId', 'text']);
   first.complete([
     call('start_work', { inputId: 'proactive', title: 'Forbidden', code: 'console.log(1)' }),
   ]);

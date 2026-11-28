@@ -5,7 +5,9 @@ import {
   VOICE_MAX_SAMPLES,
   VOICE_RESULT_MAX_BYTES,
   VOICE_VIEW_MAX_BYTES,
+  type SpeechView,
   type VoiceAsrSettings,
+  type VoiceConnectionTest,
   type VoiceCandidate,
   type VoiceCaptureResult,
   type VoiceCatalog,
@@ -148,6 +150,40 @@ export function parseVoiceView(value: unknown): VoiceView | null {
     },
     providers,
   };
+}
+export function parseVoiceConnectionTestView<T extends VoiceView | SpeechView>(
+  value: unknown,
+  target: VoiceConnectionTest,
+  parse: (value: unknown) => T | null,
+): T | null {
+  if (!record(value) || !record(value['connectionCheck'])) return null;
+  const view = parse(value);
+  const check = value['connectionCheck'];
+  const { providerRef, bindingId, expectedFeatureRevision: featureRevision } = target;
+  if (
+    !view ||
+    view.feature.source !== 'ready' ||
+    view.feature.providerRef !== providerRef ||
+    view.feature.configRevision !== featureRevision ||
+    !view.providers.some(
+      (provider) =>
+        provider.providerRef === providerRef &&
+        provider.bindingId === bindingId &&
+        provider.readiness === 'configured',
+    ) ||
+    check['providerRef'] !== providerRef ||
+    check['bindingId'] !== bindingId ||
+    check['featureRevision'] !== featureRevision
+  )
+    return null;
+  const identity = { providerRef, bindingId, featureRevision };
+  if (check['status'] === 'passed' && check['error'] === null)
+    return { ...view, connectionCheck: { ...identity, status: 'passed', error: null } };
+  if (check['status'] === 'failed') {
+    const error = parseKernelError(check['error']);
+    if (error) return { ...view, connectionCheck: { ...identity, status: 'failed', error } };
+  }
+  return null;
 }
 export function parseVoiceCatalog(value: unknown): VoiceCatalog | null {
   if (

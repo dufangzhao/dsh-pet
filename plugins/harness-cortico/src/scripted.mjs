@@ -97,7 +97,7 @@ export function createScriptedClient(native, scope) {
           const summary = task
             ? `${task.title}：${taskLabels[task.status] ?? '状态待核对'}。${task.artifacts.length ? '产物可在任务区下载。' : ''}`
             : '后台任务有新的结果，可在任务区查看。';
-          invoke('say', { inputId: input.id, text: `${label}${summary}` });
+          invoke('say', { text: `${label}${summary}` });
         } else if (preference || freePreference) {
           name = 'remember';
           args = {

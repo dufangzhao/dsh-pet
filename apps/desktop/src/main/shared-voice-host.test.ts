@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { build } from 'esbuild';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { PluginManifest } from '@pet/contracts';
+import { VOICE_CAPTURE_PLUGIN_ID, type PluginManifest } from '@pet/contracts';
+import { admittedApplicationSource } from './application-admission.js';
 import { DesktopHost } from './desktop-host.js';
 import { SharedVoiceCaptureHost } from './shared-voice-capture-host.js';
 import { mvpReadiness } from './mvp-readiness.js';
@@ -30,22 +31,33 @@ async function fixture(stopFor: () => Promise<void> = async () => {}) {
   const users = path.join(root, 'users');
   await mkdir(builtin);
   await mkdir(users);
-  for (const plugin of ['audio-capture', 'companion-client']) {
-    const manifest = JSON.parse(
-      await readFile(new URL(`../../../../plugins/${plugin}/plugin.json`, import.meta.url), 'utf8'),
-    ) as PluginManifest;
-    const directory = path.join(builtin, plugin);
-    await mkdir(directory);
-    await writeFile(
-      path.join(directory, 'plugin.json'),
-      JSON.stringify({ ...manifest, entries: { runtime: 'entry.mjs' } }),
-    );
-    const provider = plugin === 'audio-capture' ? 'renderer' : 'client';
-    await writeFile(
-      path.join(directory, 'entry.mjs'),
-      `export default {activate(ctx){ctx.provide('${provider}',{describe:async()=>null});return async()=>{};}};`,
-    );
-  }
+  const plugins = new URL('../../../../plugins/', import.meta.url);
+  const capture = path.join(builtin, 'audio-capture');
+  await mkdir(capture);
+  await copyFile(new URL('audio-capture/plugin.json', plugins), path.join(capture, 'plugin.json'));
+  await build({
+    absWorkingDir: fileURLToPath(new URL('../../', import.meta.url)),
+    entryPoints: [fileURLToPath(new URL('audio-capture/src/index.ts', plugins))],
+    outfile: path.join(capture, 'dist/index.mjs'),
+    platform: 'node',
+    format: 'esm',
+    bundle: true,
+    target: 'node24',
+    external: ['sherpa-onnx-node', 'cortico/*', 'tsx/*'],
+  });
+  const companion = path.join(builtin, 'companion-client');
+  const manifest = JSON.parse(
+    await readFile(new URL('companion-client/plugin.json', plugins), 'utf8'),
+  ) as PluginManifest;
+  await mkdir(companion);
+  await writeFile(
+    path.join(companion, 'plugin.json'),
+    JSON.stringify({ ...manifest, entries: { runtime: 'entry.mjs' } }),
+  );
+  await writeFile(
+    path.join(companion, 'entry.mjs'),
+    `export default {activate(ctx){ctx.provide('client',{describe:async()=>null});return async()=>{};}};`,
+  );
   const worker = path.join(root, 'worker.cjs');
   await build({
     entryPoints: [fileURLToPath(new URL('../runtime/worker.ts', import.meta.url))],
@@ -63,9 +75,13 @@ async function fixture(stopFor: () => Promise<void> = async () => {}) {
     userDirectory: users,
     sharedCompanion: true,
     adapters: mvpReadiness('/unused', true),
-    captureLifecycle: { sourcePluginId: 'pet.audio-capture', stopFor },
+    captureLifecycle: { sourcePluginId: VOICE_CAPTURE_PLUGIN_ID, stopFor },
   });
   cleanups.push(() => host.shutdown());
+  const id = { pluginId: VOICE_CAPTURE_PLUGIN_ID, instanceId: 'default' };
+  const entry = host.manager.get(id);
+  const source = entry && host.getPackage(entry.owner);
+  expect(source && admittedApplicationSource(source)).toBe(true);
   for (const entry of host.manager.list()) {
     const trust = host.describeTrust(entry.owner);
     if (!trust) throw new Error('No source trust');
@@ -84,7 +100,7 @@ async function fixture(stopFor: () => Promise<void> = async () => {}) {
   return {
     host,
     adapter: new SharedVoiceCaptureHost(host),
-    id: { pluginId: 'pet.audio-capture', instanceId: 'default' },
+    id,
   };
 }
 it('actual microphone permission/task remains physically pending after revoke until release; text source stays active', async () => {

@@ -46,14 +46,16 @@
           "enum": ["local-client-id", "gateway-key"],
           "default": "local-client-id"
         },
-        "magpieManaged": { "type": "boolean", "enum": [true] }
+        "magpieManaged": { "type": "boolean", "enum": [true] },
+        "magpieSource": { "type": "string", "enum": ["local-gateway"] }
       }
     },
     "apply": {
       "baseUrl": "reload",
       "model": "reload",
       "authMode": "reload",
-      "magpieManaged": "reload"
+      "magpieManaged": "reload",
+      "magpieSource": "reload"
     }
   }
 }

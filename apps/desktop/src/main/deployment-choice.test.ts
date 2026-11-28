@@ -88,6 +88,58 @@ describe('DeploymentChoiceController', () => {
     });
   });
 
+  it('reads an existing local record without opening another first-run step', async () => {
+    const dir = await profile();
+    const initial = await DeploymentChoiceController.create(dir, 'http://127.0.0.1:4317', hooks());
+    const options = hooks();
+    const reopened = await DeploymentChoiceController.create(dir, '', options);
+    const complete = { ok: true, value: { mode: 'local', timestamp: expect.any(Number) } };
+    expect(reopened.get()).toEqual(complete);
+    expect(reopened.get()).toEqual(initial.get());
+    expect(
+      await reopened.completeLocalVoiceSetup(async () => ({
+        ok: true,
+        value: new AbortController().signal,
+      })),
+    ).toEqual(complete);
+    expect(options.changed).not.toHaveBeenCalled();
+  });
+
+  it('retains pending local voice through remote completion and an out-of-date CAS', async () => {
+    const dir = await profile();
+    const options = hooks();
+    const choice = await DeploymentChoiceController.create(dir, '', options);
+    const completeAgent = () =>
+      choice.complete({ connectionId: 'active' }, async () => ({ ok: true, value: null }));
+    await choice.set('local');
+    expect(await completeAgent()).toMatchObject({ value: { pendingLocalVoice: true } });
+    const stale = await DeploymentChoiceController.create(dir, '', hooks());
+
+    await choice.set('remote');
+    expect(
+      await choice.completeLocalVoiceSetup(async () => ({
+        ok: true,
+        value: new AbortController().signal,
+      })),
+    ).toMatchObject({ ok: false, error: { code: 'stale-owner' } });
+    expect(await completeAgent()).toEqual({
+      ok: true,
+      value: { mode: 'remote', timestamp: expect.any(Number) },
+    });
+    expect(
+      await stale.completeLocalVoiceSetup(async () => ({
+        ok: true,
+        value: new AbortController().signal,
+      })),
+    ).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    const reopened = await DeploymentChoiceController.create(dir, '', hooks());
+    expect(reopened.get()).toEqual(choice.get());
+    expect(await reopened.set('local')).toEqual({
+      ok: true,
+      value: { mode: 'local', timestamp: expect.any(Number), pendingLocalVoice: true },
+    });
+  });
+
   it('saves quick successive answers in order without a conflict', async () => {
     const options = hooks();
     const choice = await DeploymentChoiceController.create(await profile(), '', options);
@@ -122,6 +174,25 @@ describe('handleDeploymentRequest', () => {
     expect(saved.ok).toBe(true);
     expect(choice.read()).toBe('remote');
     expect(options.apply).toHaveBeenCalledExactlyOnceWith('remote');
+  });
+
+  it('accepts only the original trusted frame and exact target for voice completion', async () => {
+    const choice = await DeploymentChoiceController.create(await profile(), '', hooks());
+    await choice.set('local');
+    const companion = { verifyAgentSetup: vi.fn(), verifyLocalVoiceSetup: vi.fn() };
+    const target = { connectionId: 'active' };
+    const submit = (source: typeof trusted, args: unknown[]) =>
+      handleDeploymentRequest(source, 'completeLocalVoiceSetup', args, choice, companion);
+    for (const args of [[], [target, 'extra'], [{ ...target, commandId: 'test' }]])
+      expect(await submit(trusted, args)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-input' },
+      });
+    expect(await submit({ ...trusted, mainFrame: false }, [target])).toMatchObject({
+      ok: false,
+      error: { code: 'permission-denied' },
+    });
+    expect(companion.verifyLocalVoiceSetup).not.toHaveBeenCalled();
   });
 
   it('refuses any other frame', async () => {

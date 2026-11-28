@@ -817,7 +817,12 @@ describe('发送意图的类型仍在', () => {
 
 describe('语音目录读取也走同一条栅栏', () => {
   /** 语音桥与 companion 桥是两条通道，所以这里要两份都装上。 */
-  function mountVoice(readAsrCatalog: (input: unknown) => Promise<Result<unknown>>): {
+  function mountVoice(
+    readAsrCatalog: (input: unknown) => Promise<Result<unknown>>,
+    reads: (Result<DesktopCompanionState> | (() => Promise<Result<DesktopCompanionState>>))[] = [
+      { ok: true, value: state(1, 'old') },
+    ],
+  ): {
     catalog: ReturnType<typeof vi.fn>;
     readVoice: ReturnType<typeof vi.fn>;
   } {
@@ -835,7 +840,7 @@ describe('语音目录读取也走同一条栅栏', () => {
         providers: [],
       },
     }));
-    const bridge = bridgeWith([{ ok: true, value: state(1, 'old') }]);
+    const bridge = bridgeWith(reads);
     vi.stubGlobal('window', {
       petCompanion: bridge,
       petVoice: {
@@ -958,5 +963,27 @@ describe('语音目录读取也走同一条栅栏', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe('stale-owner');
     expect(catalog).toHaveBeenCalledTimes(1);
+  });
+
+  it('同一连接的新快照不换掉语音动作身份：首次测试不会被重挂载打断', async () => {
+    mountVoice(
+      async () => ({
+        ok: true,
+        value: { providerRef: 'pet.asr-magpie/magpie', bindingId: 'binding-1', candidates: [] },
+      }),
+      [
+        { ok: true, value: state(1, 'c1') },
+        { ok: true, value: state(2, 'c1') },
+      ],
+    );
+    await flush();
+    const readVoice = view().readVoice;
+    const saveAsrProvider = view().saveAsrProvider;
+    expect((await view().readVoice()).ok).toBe(true);
+    await flush();
+    // 保存/测试后的对账读回同一连接的新快照，不能因此换掉动作身份。
+    expect(current()?.revision).toBe(2);
+    expect(view().readVoice).toBe(readVoice);
+    expect(view().saveAsrProvider).toBe(saveAsrProvider);
   });
 });

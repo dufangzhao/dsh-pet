@@ -21,6 +21,8 @@ import {
   type SpeechUtteranceReceipt,
   type SpeechUtteranceStatus,
   type SpeechView,
+  VOICE_CONNECTION_TEST_TIMEOUT_MS,
+  type VoiceConnectionTest,
 } from '@pet/contracts';
 import type { ClientTransport } from './protocol.js';
 import { requestJson, statusError } from './request.js';
@@ -34,6 +36,7 @@ import {
   sameSpeechSegment,
   sameSpeechUtterance,
 } from './speech-guards.js';
+import { parseVoiceConnectionTestView } from './voice-guards.js';
 
 const invalid = { ok: false, error: makeError('unavailable', false) } as const;
 const pathFor = (id: string): string => `/api/speech/utterances/${encodeURIComponent(id)}`;
@@ -94,6 +97,19 @@ export function writeSpeechCredential(
   signal?: AbortSignal,
 ): Promise<Result<SpeechView>> {
   return read(t, '/api/speech/credential', post(command, signal), parseSpeechView);
+}
+export function testTtsConnection(
+  transport: ClientTransport,
+  target: VoiceConnectionTest,
+  signal?: AbortSignal,
+): Promise<Result<SpeechView>> {
+  return read(
+    transport,
+    '/api/speech/test',
+    post(target, signal),
+    (value) => parseVoiceConnectionTestView(value, target, parseSpeechView),
+    VOICE_CONNECTION_TEST_TIMEOUT_MS + 1000,
+  );
 }
 export async function beginSpeechUtterance(
   t: ClientTransport,

@@ -11,14 +11,11 @@ import { exactKeys, record } from '@pet/host-kernel';
 import { isTrustedPetSource } from './ipc-request.js';
 import type { DemoRequestSource } from './demo-request.js';
 import type { DesktopCompanionController } from './companion-client-controller.js';
+import type { DeploymentAction } from './deployment-request.js';
+
 export type DesktopCompanionAction = Exclude<
   keyof DesktopCompanionBridge,
-  | 'version'
-  | 'onChanged'
-  | 'onDeploymentChoiceChanged'
-  | 'getDeploymentChoice'
-  | 'setDeploymentChoice'
-  | 'completeAgentSetup'
+  'version' | 'onChanged' | 'onDeploymentChoiceChanged' | DeploymentAction
 >;
 const id = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
@@ -252,7 +249,11 @@ export async function handleDesktopCompanionRequest(
     if (
       hasMagpie &&
       (!selection ||
-        !exactKeys(selection, ['catalogRevision', 'modelId', ...(hasMagpieSource ? ['source'] : [])]) ||
+        !exactKeys(selection, [
+          'catalogRevision',
+          'modelId',
+          ...(hasMagpieSource ? ['source'] : []),
+        ]) ||
         (hasMagpieSource && !isCompanionMagpieSource(magpieSource)) ||
         command['connectorId'] !== COMPANION_MAGPIE_CONNECTOR_ID ||
         command['mode'] !== 'model' ||

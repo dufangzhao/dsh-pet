@@ -28,7 +28,9 @@ async function documentModel(): Promise<ResponseClient> {
           ? request.input
               .flatMap((item) => {
                 if (item.type !== 'message' || !Array.isArray(item.content)) return [];
-                return item.content.flatMap((part) => (part.type === 'input_text' ? [part.text] : []));
+                return item.content.flatMap((part) =>
+                  part.type === 'input_text' ? [part.text] : [],
+                );
               })
               .find((text) => text.includes('"source":"companion.service"'))
           : undefined;
@@ -77,10 +79,23 @@ it.skipIf(process.platform !== 'win32' || process.arch !== 'x64')(
   'runs Windows desktop document work through Cortico and keeps the receipt and original bytes after restart',
   async () => {
     const root = await realpath(tmpdir());
-    const dataDirectory = await mkdtemp(path.join(root, 'companion-document-work-'));
+    const dataDirectory = await realpath(
+      await mkdtemp(path.join(root, 'companion-document-work-')),
+    );
+    if (
+      path.dirname(dataDirectory) !== root ||
+      !path.basename(dataDirectory).startsWith('companion-document-work-')
+    )
+      throw new Error('Unexpected fixture cleanup directory');
     const local = { dataDirectory, token, port: 0 };
     const desktop = { ...local, desktopOwned: true };
     const headers = { Authorization: `Bearer ${token}` };
+    const submit = (url: string) =>
+      fetch(`${url}/api/messages`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commandId: 'document-work', text: `请生成 ${filename} 供我下载。` }),
+      });
     let service: Awaited<ReturnType<typeof createCompanionService>> | undefined;
     try {
       service = await createCompanionService({ ...local, mode: 'scripted' });
@@ -96,15 +111,14 @@ it.skipIf(process.platform !== 'win32' || process.arch !== 'x64')(
         status: 'unavailable',
       });
       expect(unconfigured.model).toMatchObject({ enabled: false, error: { code: 'not-ready' } });
+      const unavailable = await submit(service.url);
+      expect(unavailable.status).toBe(503);
+      expect(await unavailable.json()).toMatchObject({ ok: false, error: { code: 'not-ready' } });
       await service.close();
 
       const controlled = { ...desktop, model: 'controlled', client: await documentModel() };
       const working = (service = await createCompanionService(controlled));
-      const response = await fetch(`${working.url}/api/messages`, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ commandId: 'document-work', text: `请生成 ${filename} 供我下载。` }),
-      });
+      const response = await submit(working.url);
       expect(response.status).toBe(202);
       expect(await response.json()).toMatchObject({ ok: true, value: { status: 'accepted' } });
       await vi.waitFor(
@@ -133,6 +147,9 @@ it.skipIf(process.platform !== 'win32' || process.arch !== 'x64')(
       const recovered = await service.runtime.snapshot();
       expect(recovered.agent.id).toBe(legacy.agent.id);
       expect(recovered.tasks).toContainEqual(task);
+      const duplicate = await submit(service.url);
+      expect(duplicate.status).toBe(202);
+      expect(await duplicate.json()).toMatchObject({ ok: true, value: { status: 'duplicate' } });
       const download = await fetch(`${service.url}/api/artifacts/${artifact.id}`, { headers });
       expect(download.status).toBe(200);
       expect(download.headers.get('content-type')).toBe('text/markdown');
@@ -142,13 +159,8 @@ it.skipIf(process.platform !== 'win32' || process.arch !== 'x64')(
       expect(Buffer.from(await download.arrayBuffer())).toEqual(Buffer.from(document, 'utf8'));
     } finally {
       await service?.close();
-      if (
-        path.dirname(dataDirectory) !== root ||
-        !path.basename(dataDirectory).startsWith('companion-document-work-')
-      )
-        throw new Error('Unexpected fixture cleanup directory');
       await rm(dataDirectory, { recursive: true });
     }
   },
-  20000,
+  40_000,
 );

@@ -34,6 +34,11 @@ import {
 } from '@pet/companion-runtime';
 import type { PluginContext } from '@pet/plugin-sdk';
 import { createAuthorizedAsrTransport } from './voice-client.js';
+import {
+  runVoiceConnectionTest,
+  voiceConnectionSample,
+  voiceConnectionTest,
+} from './voice-connection-test.js';
 
 const identity = (pluginId: string) => ({ pluginId, instanceId: 'default' });
 const revision = (v: unknown): v is number =>
@@ -532,6 +537,28 @@ export class VoiceController {
     if (view.feature.source !== 'ready' || view.feature.providerRef !== ref)
       throw new KernelFault('not-ready');
     return this.providers.catalog(VOICE_FEATURE_PLUGIN_ID, ref, bindingId, signal);
+  }
+  async testConnection(value: unknown, signal: AbortSignal): Promise<VoiceView> {
+    const input = voiceConnectionTest(value);
+    return runVoiceConnectionTest(
+      input,
+      signal,
+      () => this.view(),
+      (testSignal) =>
+        this.dispatch(async (_, sourceSignal) => {
+          const { samples, pcm } = await voiceConnectionSample(sourceSignal);
+          const result = await this.providers.recognize(
+            VOICE_FEATURE_PLUGIN_ID,
+            input.providerRef,
+            input.bindingId,
+            samples,
+            pcm,
+            sourceSignal,
+            VOICE_ASR_TIMEOUT_MS,
+          );
+          if (result.kind !== 'final' || !result.text.trim()) throw new KernelFault('asr-failed');
+        }, testSignal),
+    );
   }
   async view(): Promise<VoiceView> {
     const config = await this.featureConfig(),

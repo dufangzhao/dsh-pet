@@ -203,7 +203,8 @@ export async function createCompanionService(
     manifestSha256: String(codecLock['manifestSha256']),
   });
   const hostDataDirectory = path.join(data, 'plugin-data', COMPANION_HOST_ID);
-  const documentWork = options.desktopOwned === true && process.platform === 'win32' && process.arch === 'x64';
+  const documentWork =
+    options.desktopOwned === true && process.platform === 'win32' && process.arch === 'x64';
   const documentDataDirectory = path.join(data, 'plugin-data', documentExecutionManifest.id);
   const artifactRoots = new Map([
     [cloudManifest.id, path.join(data, 'plugin-data', cloudManifest.id, 'jobs')],
@@ -321,6 +322,9 @@ export async function createCompanionService(
   const corticoKey = `${harnessManifest.id}/cortico`;
   const fixtureKey = `${fixtureManifest.id}/fixture`;
   const profileOverrides: JsonObject = {};
+  if (options.desktopOwned && !savedProfile) {
+    profileOverrides['disabledPlugins'] = [voiceManifest.id, speechManifest.id];
+  }
   if (options.name !== undefined) profileOverrides['name'] = options.name;
   if (options.persona !== undefined) profileOverrides['persona'] = options.persona;
   if (!options.desktopOwned && options.mode !== undefined)
@@ -452,14 +456,16 @@ export async function createCompanionService(
       dataDirectory: path.join(data, 'plugin-data', cloudManifest.id),
     },
     ...(documentWork
-      ? [{
-          manifest: documentExecutionManifest,
-          directory: directories.runtime,
-          definition: documentExecutionDefinition,
-          preset: 'allow' as const,
-          enabled: !disabled.has(documentExecutionManifest.id),
-          dataDirectory: documentDataDirectory,
-        }]
+      ? [
+          {
+            manifest: documentExecutionManifest,
+            directory: directories.runtime,
+            definition: documentExecutionDefinition,
+            preset: 'allow' as const,
+            enabled: !disabled.has(documentExecutionManifest.id),
+            dataDirectory: documentDataDirectory,
+          },
+        ]
       : []),
     {
       manifest: harnessManifest,
@@ -616,7 +622,8 @@ export async function createCompanionService(
     const profile = await host.configs.get({ pluginId: COMPANION_HOST_ID, instanceId: 'default' });
     if (!profile.ok) throw new KernelFault(profile.error.code);
     runtime = new CompanionRuntime(host, {
-      mode: options.desktopOwned || profile.value.data['modelMode'] === 'model' ? 'model' : 'scripted',
+      mode:
+        options.desktopOwned || profile.value.data['modelMode'] === 'model' ? 'model' : 'scripted',
       statePluginId: stateManifest.id,
       stateProviderId: 'sqlite',
       executionPluginId: documentWork ? documentExecutionManifest.id : cloudManifest.id,

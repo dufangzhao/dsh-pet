@@ -6,7 +6,8 @@ import type { DeploymentChoiceController } from './deployment-choice.js';
 import { isTrustedPetSource } from './ipc-request.js';
 import type { DemoRequestSource } from './demo-request.js';
 
-export type DeploymentAction = 'getDeploymentChoice' | 'setDeploymentChoice' | 'completeAgentSetup';
+export type DeploymentAction =
+  'getDeploymentChoice' | 'setDeploymentChoice' | 'completeAgentSetup' | 'completeLocalVoiceSetup';
 const id = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 
@@ -19,7 +20,7 @@ export async function handleDeploymentRequest(
   action: DeploymentAction,
   args: readonly unknown[],
   controller: DeploymentChoiceController,
-  companion?: Pick<DesktopCompanionController, 'verifyAgentSetup'>,
+  companion?: Pick<DesktopCompanionController, 'verifyAgentSetup' | 'verifyLocalVoiceSetup'>,
 ): Promise<Result<unknown>> {
   if (!isTrustedPetSource(source))
     return { ok: false, error: makeError('permission-denied', false) };
@@ -31,20 +32,26 @@ export async function handleDeploymentRequest(
   if (args.length !== 1) return invalid;
   if (action === 'setDeploymentChoice')
     return args[0] === 'local' || args[0] === 'remote' ? controller.set(args[0]) : invalid;
-  if (action !== 'completeAgentSetup') return invalid;
+  if (action !== 'completeAgentSetup' && action !== 'completeLocalVoiceSetup') return invalid;
   const checked = jsonPreflight(args[0]);
   const body = checked.ok ? record(checked.value) : null;
   if (!body) return invalid;
   const { connectionId, commandId } = body;
+  if (!id(connectionId)) return invalid;
   if (
-    !id(connectionId) ||
+    !exactKeys(body, ['connectionId']) &&
     !(
-      exactKeys(body, ['connectionId']) ||
-      (exactKeys(body, ['connectionId', 'commandId']) && id(commandId))
+      action === 'completeAgentSetup' &&
+      exactKeys(body, ['connectionId', 'commandId']) &&
+      id(commandId)
     )
   )
     return invalid;
   if (!companion) return { ok: false, error: makeError('not-ready', false) };
+  if (action === 'completeLocalVoiceSetup')
+    return controller.completeLocalVoiceSetup(() =>
+      companion.verifyLocalVoiceSetup({ connectionId }),
+    );
   return controller.complete(
     { connectionId, ...(typeof commandId === 'string' ? { commandId } : {}) },
     (input, mode) => companion.verifyAgentSetup(input, mode),

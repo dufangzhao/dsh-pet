@@ -2,29 +2,51 @@ import { describe, expect, it } from 'vitest';
 
 import { needsDeploymentChoice, readDeploymentChoice } from './use-deployment-choice.js';
 
-function stored(mode: unknown, pendingLocalModel?: unknown): unknown {
-  return { ok: true, value: { mode, timestamp: 1, pendingLocalModel } };
+function stored(mode: unknown, pending: { model?: unknown; voice?: unknown } = {}): unknown {
+  const value: Record<string, unknown> = { mode, timestamp: 1 };
+  if ('model' in pending) value['pendingLocalModel'] = pending.model;
+  if ('voice' in pending) value['pendingLocalVoice'] = pending.voice;
+  return { ok: true, value };
 }
 
 describe('readDeploymentChoice', () => {
-  it('recognizes a pending model only for explicitly marked local profiles', () => {
-    expect(readDeploymentChoice(stored('local', true))).toEqual({
+  it('recognizes pending work only for explicitly marked local profiles', () => {
+    expect(readDeploymentChoice(stored('local', { model: true }))).toEqual({
       mode: 'local',
       pendingLocalModel: true,
+      pendingLocalVoice: false,
+    });
+    expect(readDeploymentChoice(stored('local', { model: true, voice: true }))).toEqual({
+      mode: 'local',
+      pendingLocalModel: true,
+      pendingLocalVoice: true,
     });
     expect(readDeploymentChoice(stored('local'))).toEqual({
       mode: 'local',
       pendingLocalModel: false,
+      pendingLocalVoice: false,
     });
-    expect(readDeploymentChoice(stored('local', 'true'))?.pendingLocalModel).toBe(false);
-    expect(readDeploymentChoice(stored('remote', true))).toEqual({
+    expect(readDeploymentChoice(stored('local', { model: 'true' }))?.pendingLocalModel).toBe(false);
+    expect(readDeploymentChoice(stored('remote', { model: true, voice: true }))).toEqual({
       mode: 'remote',
       pendingLocalModel: false,
+      pendingLocalVoice: false,
     });
-    expect(readDeploymentChoice(stored('unset', true))).toEqual({
+    expect(readDeploymentChoice(stored('unset', { model: true, voice: true }))).toEqual({
       mode: 'unset',
       pendingLocalModel: false,
+      pendingLocalVoice: false,
     });
+  });
+
+  it('keeps the voice step pending after the model is proven', () => {
+    // A restart reads the same profile: the model marker is gone, voice is still owed.
+    expect(readDeploymentChoice(stored('local', { voice: true }))).toEqual({
+      mode: 'local',
+      pendingLocalModel: false,
+      pendingLocalVoice: true,
+    });
+    expect(readDeploymentChoice(stored('local', { voice: 'true' }))?.pendingLocalVoice).toBe(false);
   });
 
   it('treats failures, bare values and unknown modes as unreadable', () => {

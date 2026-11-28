@@ -116,6 +116,10 @@ function companion(over: Partial<CompanionView> = {}): CompanionView {
       ok: false,
       error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
     }),
+    completeLocalVoiceSetup: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
     readVoice: async () => ({
       ok: false,
       error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
@@ -132,6 +136,36 @@ function companion(over: Partial<CompanionView> = {}): CompanionView {
       ok: false,
       error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
     }),
+    readSpeech: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
+    saveTtsProvider: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
+    readTtsCatalog: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
+    setVoiceEnabled: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
+    setSpeechEnabled: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
+    testAsrConnection: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
+    testTtsConnection: async () => ({
+      ok: false,
+      error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+    }),
+    onVoiceChanged: () => noop,
+    onSpeechChanged: () => noop,
     clearNotice: noop,
     ...over,
   };

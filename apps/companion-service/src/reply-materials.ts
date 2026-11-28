@@ -11,6 +11,8 @@ import {
 } from '@pet/contracts';
 import { KernelFault } from '@pet/host-kernel';
 import {
+  documentExecutionManifest,
+  isDocumentExecutionArtifactPath,
   withSourceAuthority,
   type CompanionPluginHost,
   type CompanionRuntime,
@@ -33,6 +35,18 @@ export interface ReplyMaterialOptions {
   readonly runtime: Pick<CompanionRuntime, 'state'>;
   readonly materials: Pick<HostMaterialStore, 'put' | 'withMaterial'>;
   readonly artifactRoots: ReadonlyMap<string, string>;
+}
+
+function isJobArtifactPath(relativePath: string, name: string): boolean {
+  const parts = relativePath.split('/');
+  return (
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(parts[0] ?? '') &&
+    parts[1] === 'artifacts' &&
+    parts.slice(2).join('/') === name &&
+    name.length > 0 &&
+    name.length <= 240 &&
+    name.split('/').every((part) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(part))
+  );
 }
 
 /** Selected canonical IDs only; participant authority and source leases stay host-private. */
@@ -126,16 +140,12 @@ export function createReplyMaterialResolver(options: ReplyMaterialOptions): Repl
       throw new KernelFault('not-ready');
     const root = roots.get(artifact.provider);
     if (!root || !path.isAbsolute(root)) throw new KernelFault('unavailable');
-    const parts = artifact.relativePath.split('/');
+    const allowedPath =
+      artifact.provider === documentExecutionManifest.id
+        ? isDocumentExecutionArtifactPath(task.executionId, artifact.name, artifact.relativePath)
+        : isJobArtifactPath(artifact.relativePath, artifact.name);
     if (
-      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
-        parts[0] ?? '',
-      ) ||
-      parts[1] !== 'artifacts' ||
-      parts.slice(2).join('/') !== artifact.name ||
-      !artifact.name ||
-      artifact.name.length > 240 ||
-      !artifact.name.split('/').every((part) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(part)) ||
+      !allowedPath ||
       !Number.isSafeInteger(artifact.sizeBytes) ||
       artifact.sizeBytes < 0 ||
       artifact.sizeBytes > COMPANION_MATERIAL_FILE_MAX_BYTES

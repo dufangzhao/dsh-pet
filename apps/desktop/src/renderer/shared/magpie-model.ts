@@ -1,5 +1,6 @@
 import {
   COMPANION_MAGPIE_CONNECTOR_ID,
+  type CompanionMagpieSource,
   type CompanionModelBindingView,
   type CompanionModelView,
   type DesktopCompanionState,
@@ -17,6 +18,12 @@ export function isLiveLocalAgent(state: DesktopCompanionState | null): boolean {
 
 export function magpieConnector(view: CompanionModelView | undefined) {
   return view?.connectors.find(({ id }) => id === COMPANION_MAGPIE_CONNECTOR_ID);
+}
+
+export function magpieSource(entry: {
+  readonly source?: CompanionMagpieSource;
+}): CompanionMagpieSource {
+  return entry.source ?? 'handoff';
 }
 
 export function appliedMagpieBinding(

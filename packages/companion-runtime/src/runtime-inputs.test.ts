@@ -142,7 +142,7 @@ async function setup(
     license: 'MIT',
     displayName: { en: 'Controlled execution' },
     description: { en: 'Authority fixture' },
-    platforms: ['linux-x64'],
+    platforms: fixtureManifest.platforms,
     entries: { runtime: 'fixture.mjs' },
     provides: [
       {

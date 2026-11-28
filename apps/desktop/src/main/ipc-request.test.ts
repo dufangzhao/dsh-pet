@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PET_IPC, type PetSnapshot, type PetState } from '@pet/contracts';
-import { handlePetRequest, type PetActions, type PetRequestSource } from './ipc-request.js';
+import {
+  handlePetRequest,
+  isTrustedPetSource,
+  readPetRequestSource,
+  type PetActions,
+  type PetRequestSource,
+} from './ipc-request.js';
 const source: PetRequestSource = {
   senderId: 1,
   expectedId: 1,
@@ -8,6 +14,67 @@ const source: PetRequestSource = {
   frameUrl: 'file:///pet/index.html',
   expectedUrl: 'file:///pet/index.html',
 };
+describe('Electron IPC source', () => {
+  const frame = { url: source.expectedUrl };
+  const sender = { id: source.senderId, isDestroyed: () => false, mainFrame: frame };
+  const target = { isDestroyed: () => false, webContents: sender };
+
+  it('returns the same trusted main frame read from the invoke event', () => {
+    const senderFrame = vi.fn(() => frame);
+    const request = readPetRequestSource(
+      {
+        sender,
+        get senderFrame() {
+          return senderFrame();
+        },
+      },
+      target,
+      source.expectedUrl,
+    );
+    expect(request.source).toEqual(source);
+    expect(request.frame).toBe(frame);
+    expect(senderFrame).toHaveBeenCalledTimes(1);
+    expect(
+      isTrustedPetSource(
+        readPetRequestSource({ sender, senderFrame: { ...frame } }, target, source.expectedUrl)
+          .source,
+      ),
+    ).toBe(false);
+  });
+
+  it('denies a queued request when reading its WebContents throws during shutdown', () => {
+    const closing = {
+      ...target,
+      get webContents(): typeof sender {
+        throw new TypeError('Object has been destroyed');
+      },
+    };
+    const request = readPetRequestSource(
+      { sender, senderFrame: frame },
+      closing,
+      source.expectedUrl,
+    );
+    expect(isTrustedPetSource(request.source)).toBe(false);
+    expect(request.frame).toBeNull();
+  });
+
+  it('denies a request when its matching frame is disposed before the URL is read', () => {
+    const disposedFrame = {
+      get url(): string {
+        throw new Error('Render frame was disposed before WebFrameMain could be accessed');
+      },
+    };
+    const contents = { ...sender, mainFrame: disposedFrame };
+    const request = readPetRequestSource(
+      { sender: contents, senderFrame: disposedFrame },
+      { ...target, webContents: contents },
+      source.expectedUrl,
+    );
+    expect(isTrustedPetSource(request.source)).toBe(false);
+    expect(request.frame).toBeNull();
+  });
+});
+
 const snapshot: PetSnapshot = {
   state: 'idle',
   bounds: { x: 0, y: 0, width: 380, height: 420 },

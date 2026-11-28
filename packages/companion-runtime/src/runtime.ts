@@ -674,11 +674,14 @@ export class CompanionRuntime {
   }
 
   async reconcileExecution(): Promise<void> {
-    if (this.options.documentWork) return;
     let cursor: string | null = null;
     do {
       const page: CloudReconcileResult = payload(
-        await this.host.call(EXECUTION_CAPABILITY, 'reconcile', cursor ? { after: cursor } : {}),
+        await this.host.call(
+          this.executionCapability,
+          'reconcile',
+          cursor ? { after: cursor } : {},
+        ),
       );
       for (const receipt of page.receipts) {
         let task: CompanionTask;

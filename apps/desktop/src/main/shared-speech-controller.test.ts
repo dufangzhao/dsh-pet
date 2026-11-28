@@ -178,6 +178,8 @@ async function fixture(
     }),
     saveProvider: vi.fn(),
     catalog: vi.fn(),
+    setEnabled: vi.fn(),
+    testConnection: vi.fn(),
     begin: vi.fn<CompanionSpeechSession['begin']>(async (input) => {
       begin = input;
       return {

@@ -1,3 +1,4 @@
+import type { VoiceConnectionCheck } from './companion-voice.js';
 import type { KernelError } from './errors.js';
 import type { OwnerRef } from './ids.js';
 import { LOCAL_ID_PATTERN, PLUGIN_ID_PATTERN } from './patterns.js';
@@ -113,6 +114,7 @@ export interface SpeechProviderView {
 }
 export interface SpeechView {
   readonly version: 1;
+  readonly connectionCheck?: VoiceConnectionCheck | null;
   readonly feature: SpeechFeatureConfig & {
     readonly sourcePluginId: string;
     readonly instanceId: string;

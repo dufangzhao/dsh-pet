@@ -143,9 +143,10 @@ describe('SqliteState', () => {
     expect(snapshot.cursor).toBe(2);
   });
 
-  it('deduplicates appended replies by stable message identity without losing correlation', () => {
+  it('deduplicates appended replies while preserving event correlation and audience', () => {
     const { state } = open();
     const work = task(state);
+    const { cursor, epoch } = value(state.snapshot());
     const input = {
       id: 'reply',
       role: 'assistant' as const,
@@ -159,8 +160,22 @@ describe('SqliteState', () => {
       ok: false,
       error: makeError('conflict'),
     });
-    expect(value(state.snapshot()).cursor).toBe(2);
-    expect(value(state.snapshot()).messages).toEqual([message]);
+    const snapshot = value(state.snapshot());
+    expect(snapshot.cursor).toBe(cursor + 1);
+    expect(snapshot.messages).toEqual([message]);
+    expect(value(state.events({ after: cursor, epoch })).events).toMatchObject([
+      {
+        sequence: snapshot.cursor,
+        kind: 'message',
+        data: {
+          messageId: message.id,
+          inputId: input.inputId,
+          taskId: work.id,
+          role: 'assistant',
+          audience: { kind: 'owner-private' },
+        },
+      },
+    ]);
   });
 
   it('reads exact canonical message/event pairs beyond cropped snapshots without writing', () => {
@@ -180,9 +195,23 @@ describe('SqliteState', () => {
     expect(value(state.getMessage({ id: user.id, eventSequence: 4 }))).toEqual(user);
     expect(value(state.snapshot({ messageLimit: 1 }))).toEqual(before);
     state.close();
-    expect(value(open(directory).state.getMessage({ id: reply.id, eventSequence: 2 }))).toEqual(
-      reply,
-    );
+    // Recreate the event body written before appendMessage included the audience.
+    const db = new DatabaseSync(join(directory, 'state.sqlite'));
+    try {
+      db.exec("UPDATE events SET body=json_remove(body,'$.data.audience') WHERE sequence=2");
+    } finally {
+      db.close();
+    }
+    const { state: reopened } = open(directory);
+    expect(value(reopened.getMessage({ id: reply.id, eventSequence: 2 }))).toEqual(reply);
+    const history = value(reopened.events({ after: 1, epoch: before.epoch, limit: 1 }));
+    expect(history.events[0]?.data).toEqual({
+      messageId: reply.id,
+      inputId: null,
+      taskId: null,
+      role: 'assistant',
+    });
+    expect(value(reopened.snapshot({ messageLimit: 1 }))).toEqual(before);
   });
 
   it('rejects wrong message/event references and exact-shape boundary violations', () => {

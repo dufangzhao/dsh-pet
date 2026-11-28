@@ -739,6 +739,10 @@ export class SqliteState {
         inputId: message.inputId,
         taskId: message.taskId,
         role: message.role,
+        audience:
+          audience.kind === 'qq-group'
+            ? { ...audience, account: { ...audience.account } }
+            : audience,
       },
       message.createdAt,
       audience,

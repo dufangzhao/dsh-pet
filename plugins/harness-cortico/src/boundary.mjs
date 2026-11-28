@@ -26,22 +26,22 @@ const relativePath = {
   pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,79})*$',
 };
 
+const sayProperties = {
+  text: text(COMPANION_MAX_TEXT),
+  attachments: {
+    type: 'array',
+    maxItems: COMPANION_INPUT_MATERIAL_MAX,
+    uniqueItems: true,
+    description:
+      'Image/file/text material IDs or completed own-task artifact IDs to include with this text.',
+    items: object({ kind: { enum: ['material', 'artifact'] }, id }),
+  },
+};
+
+export const workResultSaySchema = object(sayProperties, ['text']);
+
 export const toolSchemas = {
-  say: object(
-    {
-      inputId: id,
-      text: text(COMPANION_MAX_TEXT),
-      attachments: {
-        type: 'array',
-        maxItems: COMPANION_INPUT_MATERIAL_MAX,
-        uniqueItems: true,
-        description:
-          'Image/file/text material IDs or completed own-task artifact IDs to include with this text.',
-        items: object({ kind: { enum: ['material', 'artifact'] }, id }),
-      },
-    },
-    ['inputId', 'text'],
-  ),
+  say: object({ inputId: id, ...sayProperties }, ['inputId', 'text']),
   start_work: object(
     {
       inputId: id,
@@ -114,6 +114,7 @@ export const documentWorkSchema = object({
 
 const ajv = new Ajv({ strict: true });
 const validateDocumentWork = ajv.compile(documentWorkSchema);
+const validateWorkResultSay = ajv.compile(workResultSaySchema);
 const validators = Object.fromEntries(
   Object.entries(toolSchemas).map(([name, schema]) => [name, ajv.compile(schema)]),
 );
@@ -181,8 +182,10 @@ export function parseOptions(value) {
   return { ...options, client };
 }
 
-export function parseTool(name, value, documentWork) {
-  const validator = name === 'start_work' && documentWork ? validateDocumentWork : validators[name];
+export function parseTool(name, value, { documentWork, workResult }) {
+  let validator = validators[name];
+  if (name === 'start_work' && documentWork) validator = validateDocumentWork;
+  else if (name === 'say' && workResult) validator = validateWorkResultSay;
   if (!validator) throw new TypeError('Unknown Harness tool');
   const parsed = check(validator, value, 'tool arguments');
   if (name === 'start_work' && parsed.materials) {

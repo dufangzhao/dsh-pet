@@ -110,7 +110,9 @@ export class ModelConnectionController {
     readonly runtime: CompanionRuntime,
     registrations: readonly ModelConnectionRegistration[],
     participationTransport?: (owner: OwnerRef, baseUrl: string) => AuthorizedResponseTransport,
-    private readonly magpiePaths: Readonly<Partial<Record<CompanionMagpieSource, string | undefined>>> = {},
+    private readonly magpiePaths: Readonly<
+      Partial<Record<CompanionMagpieSource, string | undefined>>
+    > = {},
     private readonly desktopOwned = false,
   ) {
     this.connections = new ModelConnections(
@@ -181,7 +183,9 @@ export class ModelConnectionController {
     return available;
   }
 
-  async readMagpieCatalog(source: CompanionMagpieSource = 'handoff'): Promise<CompanionMagpieCatalog> {
+  async readMagpieCatalog(
+    source: CompanionMagpieSource = 'handoff',
+  ): Promise<CompanionMagpieCatalog> {
     const current = await this.configured(MAGPIE_CONNECTION);
     const feed = await this.magpieFeed(source, true);
     if (current.config['magpieManaged'] === true && savedMagpieSource(current.config) === source)
@@ -539,7 +543,10 @@ export class ModelConnectionController {
           const { catalogRevision, modelId, source = 'handoff' } = command.magpie;
           const feed = await this.magpieFeed(source, true);
           const { baseUrl, catalog } = feed;
-          if (current.config['magpieManaged'] === true && savedMagpieSource(current.config) === source)
+          if (
+            current.config['magpieManaged'] === true &&
+            savedMagpieSource(current.config) === source
+          )
             await this.magpieAvailable(current.config, current.revision, feed);
           if (
             catalog.revision !== catalogRevision ||

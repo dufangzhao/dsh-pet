@@ -6,6 +6,11 @@ import type { DeploymentTarget } from '../shared/use-deployment-choice.js';
 import { PET_COPY } from './copy.js';
 
 export type FirstRunStep = 'ask' | DeploymentTarget | 'voice';
+
+/** The deployment question cannot be skipped: without an answer there is no Agent to talk to. */
+export function firstRunDismissible(step: FirstRunStep): boolean {
+  return step !== 'ask';
+}
 export type FirstRunAction = DeploymentTarget | 'continue';
 export type RemoteReceipt = Pick<
   DesktopCompanionState,
@@ -70,19 +75,8 @@ export function firstRunView(input: FirstRunInput): FirstRunView {
   if (input.saving !== null) {
     return { key, text: PET_COPY.firstRunSaving, tone: 'info', choices: [] };
   }
-  if (input.step === 'voice') {
-    return voiceView(key);
-  }
-  return input.step === 'local' ? localView(key, input) : remoteView(key, input);
-}
-
-function voiceView(key: string): FirstRunView {
-  return {
-    key,
-    text: PET_COPY.firstRunVoiceAsk,
-    tone: 'info',
-    choices: [CONTINUE],
-  };
+  // 语音步骤只在本地连接就绪时才出表单；没就绪时它欠的正是本地启动或失败那一步。
+  return input.step === 'remote' ? remoteView(key, input) : localView(key, input);
 }
 
 function localView(key: string, { state, saveError }: FirstRunInput): FirstRunView {

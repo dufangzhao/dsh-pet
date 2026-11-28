@@ -733,3 +733,34 @@ describe('紧凑视口保留实际控件与可滚动内容', () => {
     expect(declaration('.pet-tool:focus-visible', 'outline')).toContain('var(--pet-focus)');
   });
 });
+
+/**
+ * 回归：日常气泡引入 @pet/ui-kit 的语音控件后，ui-kit 的 theme.css 会在 :root 上
+ * 设不透明底色与 16px/1.5 排版。桌宠是透明窗口，若不覆盖，整窗会变成白板、
+ * 气泡文字被行高撑开。这里盯住 pet.css 自己的 :root 声明，别让覆盖被删掉。
+ */
+describe('透明窗口不被共享 UI 主题刷成白底', () => {
+  it(':root 明确声明透明底色，压过 @pet/ui-kit 的 --pk-bg', () => {
+    const roots = rulesFor(':root').filter((rule) => !rule.conditions.some((c) => c !== ''));
+    const background = roots
+      .map((rule) => rule.declarations['background-color'] ?? rule.declarations['background'])
+      .filter((value) => value !== undefined);
+    expect(background, ':root 必须自己声明透明底色').toContain('transparent');
+    expect(declaration(':root', 'background-color')).toBe('transparent');
+  });
+
+  it('语音控件里的可见文字不小于 12px', () => {
+    for (const selector of [
+      '.pet-composer__voice .tc-voice__hint',
+      '.pet-composer__voice .tc-voice__note',
+      '.pet-composer__voice .tc-voice__state',
+      '.pet-composer__voice .pk-field__label',
+      '.pet-composer__voice .pk-field__hint',
+      '.pet-composer__voice .pk-button',
+      '.pet-composer__voice .tc-voice__preview',
+    ]) {
+      const size = declarationPx(selector, 'font-size');
+      expect(size, selector + ' 的字号').toBeGreaterThanOrEqual(12);
+    }
+  });
+});

@@ -63,6 +63,7 @@ export interface DeploymentChoice {
   readonly mode: DeploymentMode;
   readonly timestamp: number;
   readonly pendingLocalModel?: true;
+  readonly pendingLocalVoice?: true;
 }
 export interface DesktopAgentSetupCompletion extends DesktopCompanionTarget {
   /** Required for a verified local model; omitted for remote deployment. */
@@ -84,7 +85,9 @@ export interface DesktopCompanionBridge {
   /** Saves the answer. `local` starts the bundled Agent here; `remote` only records it. */
   setDeploymentChoice(mode: Exclude<DeploymentMode, 'unset'>): Promise<Result<DeploymentChoice>>;
   completeAgentSetup(input: DesktopAgentSetupCompletion): Promise<Result<DeploymentChoice>>;
-  /** Fires when either window saves the answer, so the other one follows along. */
+  /** Saves completion after the user finishes or skips voice on the current local Agent. */
+  completeLocalVoiceSetup(input: DesktopCompanionTarget): Promise<Result<DeploymentChoice>>;
+  /** Fires after a deployment choice or first-run step is saved. */
   onDeploymentChoiceChanged(listener: () => void): () => void;
   onChanged(listener: () => void): () => void;
   /** The pet window can submit these credentials after selecting remote deployment. */
@@ -137,6 +140,7 @@ export const DESKTOP_COMPANION_IPC = {
   getDeploymentChoice: 'companion:desktop:v1:getDeploymentChoice',
   setDeploymentChoice: 'companion:desktop:v1:setDeploymentChoice',
   completeAgentSetup: 'companion:desktop:v1:completeAgentSetup',
+  completeLocalVoiceSetup: 'companion:desktop:v1:completeLocalVoiceSetup',
   deploymentChoiceChanged: 'companion:desktop:v1:deploymentChoiceChanged',
   changed: 'companion:desktop:v1:changed',
   connect: 'companion:desktop:v1:connect',

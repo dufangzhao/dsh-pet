@@ -25,6 +25,7 @@ import {
   type SpeechUtteranceStatus,
   type SpeechView,
   type SpeechSourceState,
+  type VoiceConnectionTest,
   type OwnerRef,
 } from '@pet/contracts';
 import {
@@ -47,6 +48,7 @@ import {
 } from '@pet/companion-runtime';
 import type { PluginContext } from '@pet/plugin-sdk';
 import { createAuthorizedSpeechTransport } from './speech-client.js';
+import { runVoiceConnectionTest, voiceConnectionTest } from './voice-connection-test.js';
 
 const identity = (pluginId: string) => ({ pluginId, instanceId: 'default' });
 const keyOf = (v: SpeechUtteranceKey): SpeechUtteranceKey => ({
@@ -393,6 +395,7 @@ export class SpeechController {
     consumer: string,
     signal: AbortSignal,
     consume: (session: TtsConsumer, signal: AbortSignal) => Promise<T>,
+    selection?: VoiceConnectionTest,
   ): Promise<T> {
     if (this.closed) throw new KernelFault('not-ready');
     const feature = await this.featureConfig(),
@@ -405,6 +408,13 @@ export class SpeechController {
       (configured.settings.authMode === 'gateway-key' && !configured.slot.value)
     )
       throw new KernelFault('not-ready');
+    if (
+      selection &&
+      (selection.providerRef !== ref ||
+        selection.expectedFeatureRevision !== feature.revision ||
+        selection.bindingId !== this.publicBinding(native.bindingId))
+    )
+      throw new KernelFault('conflict');
     const binding = await this.providers.capture(ref, native.bindingId, configured.slot.version);
     const abort = new AbortController();
     let finish = () => {};
@@ -723,6 +733,46 @@ export class SpeechController {
       lifetime?.feature === feature
     )
       lifetime.finish();
+  }
+  async testConnection(value: unknown, signal: AbortSignal): Promise<SpeechView> {
+    const input = voiceConnectionTest(value);
+    return runVoiceConnectionTest(
+      input,
+      signal,
+      () => this.view(),
+      (testSignal) =>
+        this.dispatch(
+          async (_, sourceSignal) => {
+            const id = randomUUID();
+            const snapshot = await this.runtime.snapshot();
+            const key: SpeechSegmentKey = {
+              utteranceId: id,
+              clientId: 'voice-connection-test',
+              agentId: snapshot.agent.id,
+              serviceEpoch: snapshot.epoch,
+              utteranceBindingId: id,
+              segmentIndex: 0,
+              requestId: id,
+            };
+            await this.withTtsConsumer(
+              SPEECH_SERVICE_PLUGIN_ID,
+              sourceSignal,
+              async (session) => {
+                let nonSilent = false;
+                await session.consume(key, 'Hello, this is a voice test.', async (pcm) => {
+                  for await (const bytes of pcm) {
+                    if (!nonSilent) nonSilent = bytes.some((byte) => byte !== 0);
+                  }
+                });
+                if (!nonSilent) throw new KernelFault('audio-format');
+              },
+              input,
+            );
+          },
+          testSignal,
+          SPEECH_SEGMENT_TIMEOUT_MS,
+        ),
+    );
   }
   async catalog(ref: string, bindingId: string, signal: AbortSignal): Promise<SpeechCatalog> {
     const view = await this.view();

@@ -24,6 +24,8 @@ function fixture() {
     readVoice: vi.fn(async () => success),
     saveSettings: vi.fn(async () => success),
     saveProvider: vi.fn(async () => success),
+    setEnabled: vi.fn(async () => success),
+    testConnection: vi.fn(async () => success),
   };
   const service = { voiceSession: vi.fn(() => session) };
   const frame = {};
@@ -94,6 +96,23 @@ it('allows the exact Pet main frame to access the same settings and native captu
   };
   expect((await f.call('begin', [begin], pet)).ok).toBe(true);
   expect(f.controller.begin).toHaveBeenCalledWith(begin, f.frame);
+});
+it('validates a saved ASR test binding without acquiring desktop capture', async () => {
+  const f = fixture();
+  const selection = { providerRef: 'pet.asr-magpie/magpie', bindingId: 'binding' };
+  const target = { connectionId: 'connection' };
+  expect(await f.call('testAsrConnection', [{ ...target, ...selection }])).toMatchObject({
+    ok: false,
+    error: { code: 'invalid-input' },
+  });
+  expect(f.service.voiceSession).not.toHaveBeenCalled();
+  const test = { ...selection, expectedFeatureRevision: 3 };
+  expect(await f.call('testAsrConnection', [{ ...target, ...test }])).toEqual(success);
+  expect(f.service.voiceSession).toHaveBeenCalledWith(target);
+  expect(f.session.testConnection).toHaveBeenCalledExactlyOnceWith(test);
+  expect(f.controller.begin).not.toHaveBeenCalled();
+  expect(await f.call('setVoiceEnabled', [{ ...target, enabled: false }])).toEqual(success);
+  expect(f.session.setEnabled).toHaveBeenCalledExactlyOnceWith(false);
 });
 it('validates exact keys and arity, keeps binary outside JSON, and release never looks up current service binding', async () => {
   const f = fixture();

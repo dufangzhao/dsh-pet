@@ -3,12 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PET_STATES, type PetPrototypeBridge, type PetSnapshot } from '@pet/contracts';
 
-import { HoverTracker, PetApp, createPetInteractionSession, reconcileHover } from './App.js';
+import type { ConsoleVoice } from '../console/use-console-voice.js';
+import {
+  HoverTracker,
+  PetApp,
+  continueFirstRun,
+  createPetInteractionSession,
+  reconcileHover,
+} from './App.js';
 import { PetAvatar } from './PetAvatar.js';
 import { PetBubble } from './PetBubble.js';
 import { PetComposer } from './PetComposer.js';
 import { PetMenu } from './PetMenu.js';
 import { PET_COPY, stateBubble } from './copy.js';
+import { VoiceModelField, VoiceSetupPanel } from './VoiceSetupStep.js';
 import { PetDragController, RENDERER_DRAG_TIMEOUT_MS } from './drag-controller.js';
 import {
   avatarHitShapes,
@@ -575,6 +583,17 @@ describe('气泡、提示与菜单', () => {
     expect(html).toContain('aria-label="收起气泡"');
   });
 
+  it('必答的部署问题不给收起按钮，避免跳过首用', () => {
+    const required = markup(
+      <PetBubble state="idle" text="要在哪里运行 Agent？" lifetimeMs={null} closable={false} />,
+    );
+    expect(required).not.toContain('aria-label="收起气泡"');
+    expect(required).not.toContain('pet-bubble-dismiss');
+    expect(markup(<PetBubble state="idle" text="你好" lifetimeMs={null} />)).toContain(
+      'pet-bubble-dismiss',
+    );
+  });
+
   it('菜单只有真实入口：设置、聊天、明暗、音效、停止这次回应与退出', () => {
     const html = markup(
       <PetMenu
@@ -645,6 +664,151 @@ describe('气泡、提示与菜单', () => {
     expect(indicator).toContain(`aria-label="${reason}"`);
     expect(indicator).toContain('tabindex="0"');
     expect(blocked).toContain(`role="tooltip">${reason}</div>`);
+  });
+
+  it('有可用语音控制器时才画语音区，没有就不占位', () => {
+    const quiet = markup(<PetComposer canSend sending={false} onSend={async () => true} />);
+    expect(quiet).not.toContain('data-testid="voice-input"');
+
+    const controller = {
+      state: {
+        phase: 'idle',
+        intent: null,
+        preview: null,
+        submitting: null,
+        error: null,
+        notice: null,
+        release: 'settled',
+      },
+      view: null,
+      mode: 'review',
+      hint: '说一句话，结束后先预览',
+      rules: { ok: false, reason: '当前未连接服务。' },
+      level: 0,
+      reload() {},
+      recover() {},
+      start() {},
+      finish() {},
+      cancel() {},
+      send() {},
+      edit() {},
+    } as unknown as NonNullable<Parameters<typeof PetComposer>[0]['voice']>;
+
+    const voiced = markup(
+      <PetComposer canSend sending={false} onSend={async () => true} voice={controller} />,
+    );
+    expect(voiced).toContain('data-testid="voice-input"');
+    expect(voiced).toContain('data-testid="voice-start"');
+    expect(voiced).toContain('pet-composer__voice');
+    // 语音与打字并行：录音入口出现时，文本输入和发送仍在。
+    expect(voiced).toContain('data-testid="pet-composer-input"');
+    expect(voiced).toContain('data-testid="pet-composer-send"');
+  });
+});
+
+/**
+ * 回归 R5：首用把两项都关掉、先用文字的用户，日后要能从日常气泡补配语音。
+ * 入口在输入框的语音区；补配面板沿用同一份语音配置，保存后回到输入框。
+ */
+describe('日常气泡的语音补配入口', () => {
+  const companion = {
+    state: { connectionId: 'conn-1' },
+  } as unknown as Parameters<typeof VoiceSetupPanel>[0]['companion'];
+
+  it('没有入口回调时输入框不画补配按钮', () => {
+    const quiet = markup(<PetComposer canSend sending={false} onSend={async () => true} />);
+    expect(quiet).not.toContain('data-testid="pet-composer-voice-setup"');
+    expect(quiet).not.toContain('pet-composer__voice');
+  });
+
+  it('语音未配置时仍留一行「语音设置」，点开就是同一份配置', () => {
+    const entry = markup(
+      <PetComposer canSend sending={false} onSend={async () => true} onSetupVoice={() => {}} />,
+    );
+    expect(tag(entry, 'pet-composer-voice-setup')).toContain('type="button"');
+    expect(entry).toContain('>' + PET_COPY.voiceSetup + '</button>');
+    // 只有入口、没有控制器时不该画语音采集区。
+    expect(entry).not.toContain('data-testid="voice-input"');
+  });
+
+  it('补配面板复用语音配置，只有保存和关闭，没有首用的「跳过」', () => {
+    const panel = markup(<VoiceSetupPanel companion={companion} onDone={() => {}} />);
+    expect(tag(panel, 'pet-voice-panel')).toContain(`aria-label="${PET_COPY.voiceSetup}"`);
+    expect(tag(panel, 'pet-voice-close')).toContain(`aria-label="${PET_COPY.voiceSetupClose}"`);
+    expect(panel).toContain(PET_COPY.firstRunVoiceAsrEnable);
+    expect(panel).toContain(PET_COPY.firstRunVoiceTtsEnable);
+    // 还没读到配置、也没测试过，保存必须按不动。
+    expect(panel).toContain('disabled=""');
+    expect(panel).toContain('>' + PET_COPY.firstRunVoiceSave + '</button>');
+    expect(panel).not.toContain('>' + PET_COPY.firstRunVoiceSkip + '</button>');
+  });
+});
+
+describe('首用收尾后语音立刻可输入', () => {
+  it('完成首用时先重读语音视图再进入下一步，日常聊天不用重启就出现麦克风', () => {
+    const order: string[] = [];
+    continueFirstRun(
+      {
+        controller: {
+          reload: () => {
+            order.push('reload');
+          },
+        } as unknown as ConsoleVoice['controller'],
+      },
+      () => order.push('continue'),
+    );
+    expect(order).toEqual(['reload', 'continue']);
+  });
+});
+
+/**
+ * 回归 R5/A4：真实 Magpie 没有可列出的语音模型时，`.2` 首用只能选目录候选，
+ * 语音这一步就此走不下去。首用必须能像日常语音设置一样手填完整模型 ID。
+ */
+describe('首用语音的模型字段', () => {
+  const render = (overrides: Partial<Parameters<typeof VoiceModelField>[0]> = {}): string =>
+    markup(
+      <VoiceModelField
+        kind="asr"
+        value=""
+        disabled={false}
+        candidates={[]}
+        savedModel=""
+        onChange={() => {}}
+        {...overrides}
+      />,
+    );
+
+  it('目录为空也能手填：是文本框，不是只能挑的空下拉', () => {
+    const html = render();
+    const field = tag(html, 'voice-model-asr');
+    expect(field).toContain('type="text"');
+    expect(field).not.toContain('<select');
+    // 与契约上限一致：超过 128 字符的模型 ID 本来就存不进去。
+    expect(field).toMatch(/maxlength="128"/i);
+    expect(field).not.toContain('disabled');
+    expect(html).toContain(PET_COPY.firstRunVoiceModelPlaceholder);
+    expect(html).not.toContain('<option');
+  });
+
+  it('已经填下的完整 ID 原样回显，不会被目录覆盖', () => {
+    const html = render({ value: 'mimo/mimo-v2-tts' });
+    expect(tag(html, 'voice-model-asr')).toContain('value="mimo/mimo-v2-tts"');
+  });
+
+  it('目录候选与已保存模型仍作为建议列出', () => {
+    const html = render({
+      savedModel: 'saved/model',
+      candidates: [{ label: '候选', modelRef: 'catalog/model' }] as unknown as Parameters<
+        typeof VoiceModelField
+      >[0]['candidates'],
+    });
+    const options = [...html.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
+    expect(options).toEqual(['saved/model', 'catalog/model']);
+  });
+
+  it('测试进行中整个字段按不动', () => {
+    expect(tag(render({ disabled: true }), 'voice-model-asr')).toContain('disabled');
   });
 });
 

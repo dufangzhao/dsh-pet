@@ -1,3 +1,4 @@
+import type { VoiceConnectionTest } from './companion-voice.js';
 import type { DesktopCompanionTarget } from './desktop-companion.js';
 import type { KernelError, Result } from './errors.js';
 import type { OwnerRef } from './ids.js';
@@ -105,7 +106,12 @@ export interface DesktopSpeechBridge {
   readTtsCatalog(
     input: DesktopCompanionTarget & SpeechRemoteBinding,
   ): Promise<Result<SpeechCatalog>>;
-  testTtsConnection(input: DesktopCompanionTarget & SpeechRemoteBinding): Promise<Result<null>>;
+  setSpeechEnabled(
+    input: DesktopCompanionTarget & { readonly enabled: boolean },
+  ): Promise<Result<SpeechView>>;
+  testTtsConnection(
+    input: DesktopCompanionTarget & VoiceConnectionTest,
+  ): Promise<Result<SpeechView>>;
   setEnabled(
     input: DesktopCompanionTarget & { readonly enabled: boolean },
   ): Promise<Result<DesktopSpeechState>>;
@@ -123,6 +129,7 @@ export const DESKTOP_SPEECH_IPC = {
   saveTtsProvider: 'speech:desktop:v1:saveTtsProvider',
   readTtsCatalog: 'speech:desktop:v1:readTtsCatalog',
   testTtsConnection: 'speech:desktop:v1:testTtsConnection',
+  setSpeechEnabled: 'speech:desktop:v1:setSpeechEnabled',
   setEnabled: 'speech:desktop:v1:setEnabled',
   stop: 'speech:desktop:v1:stop',
   playerReady: 'speech:desktop:v1:playerReady',

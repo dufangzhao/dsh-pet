@@ -11,6 +11,8 @@ export interface DeploymentChoiceView {
   /** Last answer from Main; null until there is one. */
   readonly mode: DeploymentMode | null;
   readonly pendingLocalModel: boolean;
+  /** The local Agent still owes its voice step: set when the model is proven, cleared by finishing voice. */
+  readonly pendingLocalVoice: boolean;
   /** The option being saved right now. */
   readonly saving: DeploymentTarget | null;
   readonly error: string | null;
@@ -31,12 +33,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function readDeploymentChoice(
   raw: unknown,
-): Pick<DeploymentChoiceView, 'mode' | 'pendingLocalModel'> | null {
+): Pick<DeploymentChoiceView, 'mode' | 'pendingLocalModel' | 'pendingLocalVoice'> | null {
   const choice = isRecord(raw) && raw['ok'] === true ? raw['value'] : null;
   if (!isRecord(choice)) return null;
   const mode = choice['mode'];
   if (mode !== 'unset' && mode !== 'local' && mode !== 'remote') return null;
-  return { mode, pendingLocalModel: mode === 'local' && choice['pendingLocalModel'] === true };
+  const local = mode === 'local';
+  return {
+    mode,
+    pendingLocalModel: local && choice['pendingLocalModel'] === true,
+    pendingLocalVoice: local && choice['pendingLocalVoice'] === true,
+  };
 }
 
 /** True only once Main has said the user still has to pick a deployment. */
@@ -122,6 +129,7 @@ export function useDeploymentChoice(): DeploymentChoiceView {
     loading,
     mode: choice?.mode ?? null,
     pendingLocalModel: choice?.pendingLocalModel ?? false,
+    pendingLocalVoice: choice?.pendingLocalVoice ?? false,
     saving,
     error: saveError ?? readError,
     choose,

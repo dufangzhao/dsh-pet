@@ -876,10 +876,31 @@ describe('format three scoped facts and finite admissions', () => {
     expect(value(state.snapshot({ scope: scope(alice), messageLimit: 1 })).messages[0]?.text).toBe(
       'alice-input canary',
     );
-    expect(value(state.snapshot()).messages).toEqual([]);
+    const groupReply = value(
+      state.appendMessage({
+        id: 'group-a-reply',
+        role: 'assistant',
+        text: 'group A reply',
+        audience: groupA.audience,
+        origins: [groupA],
+      }),
+    );
+    const owner = value(state.snapshot());
+    expect(owner.messages).toEqual([]);
+    expect(value(state.events({ after: 0, epoch: owner.epoch })).events).toEqual([]);
+    for (const [origin, messageId] of [
+      [bob, 'bob-reply-0'],
+      [groupA, groupReply.id],
+    ] as const) {
+      const page = value(state.events({ after: 0, epoch: owner.epoch, scope: scope(origin) }));
+      const reply = page.events.find(
+        (event) => event.kind === 'message' && event.data['messageId'] === messageId,
+      );
+      expect(reply?.data['audience']).toEqual(origin.audience);
+    }
     expect(
       value(state.snapshot({ scope: scope(groupA) })).messages.map((item) => item.text),
-    ).toEqual(['group-a-input canary']);
+    ).toEqual(['group-a-input canary', groupReply.text]);
     const aTask = value(
       state.createTask({
         commandId: 'alice-task',

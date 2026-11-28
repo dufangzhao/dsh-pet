@@ -429,11 +429,29 @@ export class HostMaterialStore {
       constants.O_RDONLY | constants.O_DIRECTORY | (constants.O_NOFOLLOW ?? 0),
     );
     try {
-      if (!sameFile(directory, await handle.stat())) throw new KernelFault('permission-denied');
-      await handle.sync();
+      const info = await handle.stat();
+      if (!info.isDirectory() || !sameFile(directory, info))
+        throw new KernelFault('permission-denied');
+      // Windows does not support syncing a directory handle.
+      if (process.platform !== 'win32') await handle.sync();
     } finally {
       await handle.close();
     }
+  }
+  private async verifyPublication(
+    directory: Directory,
+    name: string,
+    stage: StagedBytes,
+  ): Promise<void> {
+    await this.syncDirectory(directory);
+    const published = await lstat(path.join(directory.path, name));
+    if (
+      !published.isFile() ||
+      !sameFile(published, stage.owned) ||
+      published.nlink !== 1 ||
+      published.size !== stage.sizeBytes
+    )
+      throw new KernelFault('permission-denied');
   }
   private async write(
     input: MaterialWrite,
@@ -529,7 +547,7 @@ export class HostMaterialStore {
         throw error;
       }
       await this.removeOwned(this.staging, stageName, owned);
-      await this.syncDirectory(this.objects);
+      await this.verifyPublication(this.objects, finalName, stage);
       await operation.check();
       commitAttempt = true;
       const saved = await this.options.state.state(
@@ -694,7 +712,7 @@ export class HostMaterialStore {
         );
         linked = true;
         await this.removeOwned(this.staging, stage.name, stage.owned);
-        await this.syncDirectory(this.staging);
+        await this.verifyPublication(this.staging, finalName, stage);
         await operation.check();
         custody = Object.freeze({
           [rawCustody]: true as const,

@@ -8,6 +8,8 @@ import {
   type VoiceBegin,
   type VoiceCaptureResult,
   type VoiceCatalog,
+  VOICE_CONNECTION_TEST_TIMEOUT_MS,
+  type VoiceConnectionTest,
   type VoiceCredentialCommand,
   type VoiceProviderCommand,
   type VoiceResultKey,
@@ -20,6 +22,7 @@ import { requestJson } from './request.js';
 import {
   parseVoiceCaptureResult,
   parseVoiceCatalog,
+  parseVoiceConnectionTestView,
   parseVoiceTicket,
   parseVoiceView,
 } from './voice-guards.js';
@@ -105,6 +108,19 @@ export async function getVoiceCatalog(
     ? INVALID
     : result;
 }
+export function testAsrConnection(
+  transport: ClientTransport,
+  target: VoiceConnectionTest,
+  signal?: AbortSignal,
+): Promise<Result<VoiceView>> {
+  return read(
+    transport,
+    '/api/voice/test',
+    post(target, signal),
+    (value) => parseVoiceConnectionTestView(value, target, parseVoiceView),
+    VOICE_CONNECTION_TEST_TIMEOUT_MS + 1000,
+  );
+}
 export async function beginVoiceCapture(
   transport: ClientTransport,
   input: VoiceBegin,
@@ -143,11 +159,11 @@ export async function cancelVoiceCapture(
   key: VoiceResultKey,
   signal?: AbortSignal,
 ): Promise<Result<VoiceCaptureResult>> {
-  const { captureId, ...owner } = key;
+  const { captureId, clientId, agentId, serviceEpoch } = key;
   const result = await read(
     transport,
     `${pathFor(captureId)}/cancel`,
-    post(owner, signal),
+    post({ clientId, agentId, serviceEpoch }, signal),
     parseVoiceCaptureResult,
     VOICE_UPLOAD_TIMEOUT_MS,
   );
@@ -222,6 +238,8 @@ export function createUnavailableDesktopVoiceBridge(): DesktopVoiceBridge {
     getState: unavailable,
     onChanged: () => () => {},
     readVoice: unavailable,
+    setVoiceEnabled: unavailable,
+    testAsrConnection: unavailable,
     saveVoiceSettings: unavailable,
     saveAsrProvider: unavailable,
     readAsrCatalog: unavailable,

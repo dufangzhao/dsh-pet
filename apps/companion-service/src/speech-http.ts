@@ -91,6 +91,21 @@ export async function speechHttp(input: {
     }
     return true;
   }
+  if (method === 'POST' && path === '/api/speech/test') {
+    query(url, []);
+    const abort = new AbortController();
+    const close = () => {
+      if (!response.writableFinished) abort.abort();
+    };
+    response.once('close', close);
+    try {
+      const view = await speech.testConnection(await json(), abort.signal);
+      send(response, 200, { ok: true, value: ingress(view, writable) });
+    } finally {
+      response.off('close', close);
+    }
+    return true;
+  }
   const match =
     /^\/api\/speech\/utterances\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})(?:\/(cancel|segments)(?:\/(0|[1-9][0-9]*)\/(audio))?)?$/.exec(
       path,

@@ -132,6 +132,15 @@ async function command(
   return { ok: true, value: receipt };
 }
 
+export function setCompanionPluginEnabled(
+  transport: ClientTransport,
+  pluginId: string,
+  body: { readonly commandId: string; readonly enabled: boolean },
+  signal?: AbortSignal,
+): Promise<Result<CompanionCommandReceipt>> {
+  return command(transport, `/api/plugins/${encodeURIComponent(pluginId)}`, body, signal);
+}
+
 export function sendMessage(
   transport: ClientTransport,
   command_: CompanionMessageCommand,

@@ -419,45 +419,53 @@ it('resolves actual checked PNG bytes to native input_image and rejects MIME/cor
   ).rejects.toMatchObject({ error: { code: 'invalid-input' } });
 });
 
-it.each(['hash', 'symlink', 'hardlink', 'storage-key', 'directory'])(
-  'rejects %s substitution before delivering bytes',
-  async (kind) => {
-    const f = await fixture(),
-      a = f.admission();
-    const bytes = Buffer.from('verified');
-    const ref = await f.store.put(
-      { inputId: a.input.id, kind: 'file', name: 'data' },
-      stream(bytes),
-      a.access,
-    );
-    const file = f.file(ref.id, a.access);
-    if (!file.startsWith(f.data + path.sep)) throw new Error('Unexpected owned object');
-    let readId = ref.id;
-    if (kind === 'hash') await writeFile(file, Buffer.from('modified'));
-    if (kind === 'symlink') {
-      await unlink(file);
-      const outside = path.join(f.directory, 'private-canary');
-      await writeFile(outside, 'private');
-      await symlink(outside, file);
-    }
-    if (kind === 'hardlink') await link(file, path.join(f.directory, 'second-link'));
-    if (kind === 'storage-key') {
-      readId = 'forged-path';
-      const stored = value(f.sqlite.getMaterial({ id: ref.id, scope: a.access.scope }));
-      value(f.sqlite.putMaterial({ ...stored, id: readId, reference: { ...ref, id: readId } }));
-    }
-    if (kind === 'directory') {
-      const objects = path.join(f.data, 'materials/objects');
-      if (path.dirname(objects) !== path.join(f.data, 'materials'))
-        throw new Error('Unexpected move');
-      await rename(objects, objects + '-old');
-      await mkdir(objects);
-    }
-    const consume = vi.fn(f.collect);
-    await expect(f.store.withMaterial(readId, a.access, consume)).rejects.toBeDefined();
-    expect(consume).not.toHaveBeenCalled();
-  },
-);
+it.each([
+  'hash',
+  process.platform === 'win32' ? 'junction' : 'symlink',
+  'hardlink',
+  'storage-key',
+  'directory',
+])('rejects %s substitution before delivering bytes', async (kind) => {
+  const f = await fixture(),
+    a = f.admission();
+  const bytes = Buffer.from('verified');
+  const ref = await f.store.put(
+    { inputId: a.input.id, kind: 'file', name: 'data' },
+    stream(bytes),
+    a.access,
+  );
+  const file = f.file(ref.id, a.access);
+  const objects = path.join(f.data, 'materials', 'objects');
+  if (path.dirname(file) !== objects) throw new Error('Unexpected owned object');
+  let readId = ref.id;
+  if (kind === 'hash') await writeFile(file, Buffer.from('modified'));
+  if (kind === 'symlink') {
+    await unlink(file);
+    const outside = path.join(f.directory, 'private-canary');
+    await writeFile(outside, bytes);
+    await symlink(outside, file, 'file');
+  }
+  if (kind === 'junction') {
+    const replacement = path.join(f.directory, 'linked-objects');
+    await mkdir(replacement);
+    await writeFile(path.join(replacement, path.basename(file)), bytes);
+    await rename(objects, objects + '-old');
+    await symlink(replacement, objects, 'junction');
+  }
+  if (kind === 'hardlink') await link(file, path.join(f.directory, 'second-link'));
+  if (kind === 'storage-key') {
+    readId = 'forged-path';
+    const stored = value(f.sqlite.getMaterial({ id: ref.id, scope: a.access.scope }));
+    value(f.sqlite.putMaterial({ ...stored, id: readId, reference: { ...ref, id: readId } }));
+  }
+  if (kind === 'directory') {
+    await rename(objects, objects + '-old');
+    await mkdir(objects);
+  }
+  const consume = vi.fn(f.collect);
+  await expect(f.store.withMaterial(readId, a.access, consume)).rejects.toBeDefined();
+  expect(consume).not.toHaveBeenCalled();
+});
 
 it('rechecks a retained access role between chunks and permits independent work access after input retirement', async () => {
   const f = await fixture(),

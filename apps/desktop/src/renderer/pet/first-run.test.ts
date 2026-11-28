@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 
 import { initialDesktopCompanionState } from '../console/test-state.js';
 import { PET_COPY } from './copy.js';
-import { firstRunView, type FirstRunInput, type RemoteReceipt } from './first-run.js';
+import {
+  firstRunDismissible,
+  firstRunView,
+  type FirstRunInput,
+  type RemoteReceipt,
+} from './first-run.js';
 
 const state = (over: Partial<DesktopCompanionState> = {}): DesktopCompanionState => ({
   ...initialDesktopCompanionState(),
@@ -69,6 +74,24 @@ describe('firstRunView', () => {
     );
     expect(live.text).toBe(PET_COPY.firstRunLocalLive);
     expect(live.choices.map((choice) => choice.action)).toEqual(['continue']);
+  });
+
+  it('keeps the voice step on the local service instead of a bare Continue', () => {
+    const starting = firstRunView(input({ step: 'voice', state: remoteState() }));
+    expect(starting.text).toBe(PET_COPY.firstRunLocalStarting);
+    expect(starting.choices).toHaveLength(0);
+
+    const failed = firstRunView(
+      input({
+        step: 'voice',
+        state: remoteState({
+          phase: 'offline',
+          localAgent: { phase: 'failed', failureStage: 'start', error: makeError('unavailable') },
+        }),
+      }),
+    );
+    expect(failed.text).toBe(PET_COPY.firstRunLocalFailedStart);
+    expect(failed.choices.map((choice) => choice.action)).toEqual(['local', 'remote']);
   });
 
   it.each([
@@ -149,5 +172,14 @@ describe('firstRunView', () => {
     expect(live.text).toBe(PET_COPY.firstRunRemoteLive);
     expect(live.form).toBeUndefined();
     expect(live.choices.map((choice) => choice.action)).toEqual(['continue']);
+  });
+});
+
+describe('firstRunDismissible', () => {
+  it('keeps the unanswered deployment question from being closed', () => {
+    expect(firstRunDismissible('ask')).toBe(false);
+    expect(firstRunDismissible('local')).toBe(true);
+    expect(firstRunDismissible('remote')).toBe(true);
+    expect(firstRunDismissible('voice')).toBe(true);
   });
 });

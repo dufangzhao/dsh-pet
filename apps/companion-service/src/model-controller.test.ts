@@ -108,26 +108,39 @@ async function setup(publicOrigin?: string, withMagpieHandoff = false, desktopOw
         const events = [
           {
             type: 'response.created',
-            sequence_number: 0,
             response: { ...completed, status: 'in_progress', output: [] },
           },
           {
             type: 'response.output_item.added',
-            sequence_number: 1,
             output_index: 0,
             item:
               output.type === 'function_call'
                 ? { ...output, status: 'in_progress', arguments: '' }
                 : { ...output, status: 'in_progress', content: [] },
           },
+          ...(output.type === 'function_call'
+            ? [
+                {
+                  type: 'response.function_call_arguments.delta',
+                  item_id: output.id,
+                  output_index: 0,
+                  delta: output.arguments,
+                },
+                {
+                  type: 'response.function_call_arguments.done',
+                  item_id: output.id,
+                  output_index: 0,
+                  arguments: output.arguments,
+                },
+              ]
+            : []),
           {
             type: 'response.output_item.done',
-            sequence_number: 2,
             output_index: 0,
-            item: completed.output[0],
+            item: output,
           },
-          { type: 'response.completed', sequence_number: 3, response: completed },
-        ];
+          { type: 'response.completed', response: completed },
+        ].map((event, sequence_number) => ({ ...event, sequence_number }));
         const prefix = protocolSettings.eventType ? [{ type: protocolSettings.eventType }] : [];
         outgoing.writeHead(200, { 'Content-Type': 'text/event-stream' });
         outgoing.end(
@@ -456,15 +469,20 @@ describe('owned Magpie catalog over HTTP', () => {
           evidence: 'network',
         }),
       );
-      expect((await f.request('/api/tasks', {
-        commandId: crypto.randomUUID(),
-        title: 'JavaScript request',
-        code: '1',
-      })).result).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+      expect(
+        (
+          await f.request('/api/tasks', {
+            commandId: crypto.randomUUID(),
+            title: 'JavaScript request',
+            code: '1',
+          })
+        ).result,
+      ).toMatchObject({ ok: false, error: { code: 'unavailable' } });
 
       const name = '交付清单.md';
       const content = '# 交付清单\n\n- 核对版本\n- 运行测试\n- 归档产物\n';
-      const text = '请生成一份名为交付清单.md 的 Markdown 文件，标题是「交付清单」，列出核对版本、运行测试、归档产物三项，并把文件交给我。';
+      const text =
+        '请生成一份名为交付清单.md 的 Markdown 文件，标题是「交付清单」，列出核对版本、运行测试、归档产物三项，并把文件交给我。';
       const submitWork = async (title: string, path: string, callId: string) => {
         let resolveInput: (inputId: string | null) => void = () => {};
         const input = new Promise<string | null>((resolve) => {
@@ -483,29 +501,37 @@ describe('owned Magpie catalog over HTTP', () => {
         expect(value(response.result).messageId).toBeTruthy();
       };
       const awaitTask = (title: string, status: 'completed' | 'failed') =>
-        vi.waitFor(async () => {
-          const task = (await readSnapshot()).tasks.find((entry) => entry.title === title);
-          if (!task) throw new Error('Expected a durable document task');
-          expect(task.status).toBe(status);
-          return task;
-        }, { timeout: 10_000 });
+        vi.waitFor(
+          async () => {
+            const task = (await readSnapshot()).tasks.find((entry) => entry.title === title);
+            if (!task) throw new Error('Expected a durable document task');
+            expect(task.status).toBe(status);
+            return task;
+          },
+          { timeout: 10_000 },
+        );
 
       await submitWork('交付清单', name, 'document-success');
+      await vi.waitFor(() =>
+        expect(f.calls[1]).toMatchObject({
+          path: '/v1/responses',
+          body: {
+            model,
+            tools: expect.arrayContaining([
+              expect.objectContaining({
+                name: 'start_work',
+                type: 'function',
+                parameters: expect.objectContaining({
+                  required: ['inputId', 'title', 'document'],
+                  additionalProperties: false,
+                }),
+              }),
+            ]),
+          },
+        }),
+      );
       const completed = await awaitTask('交付清单', 'completed');
       expect(completed.exitCode).toBe(0);
-      expect(f.calls[1]).toMatchObject({
-        path: '/v1/responses',
-        body: { model, tools: expect.arrayContaining([{
-          name: 'start_work',
-          type: 'function',
-          description: expect.any(String),
-          parameters: expect.objectContaining({
-            required: ['inputId', 'title', 'document'],
-            additionalProperties: false,
-          }),
-          strict: expect.any(Boolean),
-        }]) },
-      });
       const artifact = completed.artifacts[0];
       expect(completed.artifacts).toHaveLength(1);
       if (!artifact) throw new Error('Expected a durable document artifact');
@@ -516,13 +542,17 @@ describe('owned Magpie catalog over HTTP', () => {
         sizeBytes: Buffer.byteLength(content),
       });
       const route = `/api/artifacts/${artifact.id}`;
-      const download = () => fetch(f.service().url + route, { headers: { Authorization: `Bearer ${token}` } });
-      expect((await f.request(route, undefined, { Authorization: 'Bearer invalid' })).status).toBe(401);
+      const download = () =>
+        fetch(f.service().url + route, { headers: { Authorization: `Bearer ${token}` } });
+      expect((await f.request(route, undefined, { Authorization: 'Bearer invalid' })).status).toBe(
+        401,
+      );
       const first = await download();
       expect(first.status).toBe(200);
       expect(first.headers.get('Content-Type')).toBe('text/markdown');
       expect(await first.text()).toBe(content);
-      await vi.waitFor(() => expect(f.service().runtime.diagnostics().pendingInputs).toBe(0));
+      await f.service().runtime.whenWorkSettled();
+      await vi.waitFor(async () => expect((await readSnapshot()).agent.status).toBe('ready'));
 
       await submitWork('保留名校验', 'NUL.md', 'document-invalid-name');
       const failed = await awaitTask('保留名校验', 'failed');

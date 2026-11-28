@@ -61,6 +61,22 @@ function documentMediaType(name: unknown): string | null {
   }
 }
 
+function documentRelativePath(executionId: string, name: string): string {
+  return `${executionId}/${name}`;
+}
+
+export function isDocumentExecutionArtifactPath(
+  executionId: string,
+  name: string,
+  relativePath: string,
+): boolean {
+  return (
+    executionIdPattern.test(executionId) &&
+    documentMediaType(name) !== null &&
+    relativePath === documentRelativePath(executionId, name)
+  );
+}
+
 function documentRequest(input: unknown) {
   const request = object(input);
   const document = object(request?.['document']);
@@ -99,7 +115,12 @@ async function ownedRoot(directory: string): Promise<string> {
 }
 
 function artifactFor(executionId: string, name: string, mediaType: string, sizeBytes: number) {
-  return { path: name, relativePath: `${executionId}/${name}`, mediaType, sizeBytes };
+  return {
+    path: name,
+    relativePath: documentRelativePath(executionId, name),
+    mediaType,
+    sizeBytes,
+  };
 }
 
 function outcome(

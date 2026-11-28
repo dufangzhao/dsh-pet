@@ -5,7 +5,7 @@
  * （与 `QQSetupController` + 本机宿主同语义：进度 CAS、配置修订、显式启动），
  * 然后真实点击、真实输入：
  *
- * - 全新资料确认本地 Agent 连接后等用户继续，随后可在说话气泡中接受或跳过 QQ 邀请。
+ * - 全新资料确认本地 Agent 连接、验证模型并处理语音步骤后，可在说话气泡中接受或跳过 QQ 邀请。
  * - 已选部署方式时，邀请入口仍在普通说话气泡中，同代请求不会反复打断聊天。
  * - 从菜单的通用插件列表继续 QQ 设置，选择客户端、显式启动宿主、保存账号和可选地址。
  * - 启动和保存失败时停在当前步骤，确认读回后完成设置并回到聊天草稿。
@@ -29,7 +29,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runMagpieFirstUse } from './magpie-first-use.fixture.mjs';
+import { createAgent, runMagpieFirstUse } from './magpie-first-use.fixture.mjs';
 import { qqSettings, qqSettingsNav } from './qq-settings.fixture.mjs';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -795,6 +795,7 @@ async function installStubs(
         const deploymentListeners = new Set();
         window.__deploymentRequests = [];
         window.__completionRequests = [];
+        window.__voiceCompletionRequests = [];
         let deployment = { mode: firstUse ? 'unset' : 'local', timestamp: firstUse ? 0 : 1 };
         let phase = firstUse ? 'idle' : 'offline';
         let revision = 1;
@@ -882,7 +883,11 @@ async function installStubs(
           getDeploymentChoice: async () => ({ ok: true, value: deployment }),
           setDeploymentChoice: async (mode) => {
             window.__deploymentRequests.push(mode);
-            deployment = { mode, timestamp: 2 };
+            deployment = {
+              mode,
+              timestamp: 2,
+              ...(firstUse && mode === 'local' && { pendingLocalModel: true }),
+            };
             for (const listener of deploymentListeners) listener();
             return { ok: true, value: deployment };
           },
@@ -896,6 +901,17 @@ async function installStubs(
               window.__failNextCompletion = false;
               return { ok: false, error: { code: 'not-ready' } };
             }
+            deployment =
+              deployment.mode === 'local'
+                ? { mode: 'local', timestamp: 3, pendingLocalVoice: true }
+                : deployment;
+            for (const listener of deploymentListeners) listener();
+            return { ok: true, value: deployment };
+          },
+          completeLocalVoiceSetup: async (input) => {
+            window.__voiceCompletionRequests.push(input);
+            deployment = { mode: 'local', timestamp: 4 };
+            for (const listener of deploymentListeners) listener();
             return { ok: true, value: deployment };
           },
         };
@@ -922,6 +938,7 @@ async function installStubs(
           saveModel: call('saveModel'),
           testModel: call('testModel'),
           completeAgentSetup: call('completeAgentSetup'),
+          completeLocalVoiceSetup: call('completeLocalVoiceSetup'),
         };
       }
       window.__settingsOpenRequests = [];
@@ -1041,11 +1058,14 @@ function switchBeforeChangeNotification(selection) {
   return progress.progressRevision;
 }
 
-async function withFirstUsePet(check) {
+async function withFirstUsePet(check, agent = null) {
   const page = await browser.newPage({ viewport: { width: 380, height: 420 } });
   page.on('pageerror', (cause) => pageErrors.push(String(cause)));
   try {
-    await installStubs(page, 'pet', { firstUse: true });
+    await installStubs(page, 'pet', {
+      firstUse: true,
+      callAgent: agent?.(page),
+    });
     await page.goto(`${origin}/pet/`);
     await check(page, page.getByTestId('pet-bubble'));
     assert.deepEqual(await page.evaluate(() => window.__settingsOpenRequests), []);
@@ -1055,40 +1075,69 @@ async function withFirstUsePet(check) {
 }
 
 async function withFirstUseInvitation(check) {
-  await withFirstUsePet(async (page, bubble) => {
-    const proceed = button(bubble, '继续');
-    const invitation = button(bubble, qqInvitation.actionLabel);
-    const wizard = guide(page);
+  let agent;
+  await withFirstUsePet(
+    async (page, bubble) => {
+      const proceed = button(bubble, '继续');
+      const invitation = button(bubble, qqInvitation.actionLabel);
+      const wizard = guide(page);
+      const modelId = 'fixture/provider/model-alpha';
+      agent.catalog = ok({
+        status: 'ready',
+        revision: 'fixture-invitation-1',
+        models: [{ id: modelId, label: 'Alpha 示例模型' }],
+        source: 'handoff',
+      });
 
-    await expect(button(bubble, '自动部署本地 Agent')).toBeVisible();
-    await page.waitForFunction(() => window.__pluginListReplies > 0);
-    await button(bubble, '自动部署本地 Agent').click();
-    assert.deepEqual(await page.evaluate(() => window.__deploymentRequests), ['local']);
-    await expect(bubble.getByText('正在启动本地 Agent…', { exact: true })).toBeVisible();
-    await expect(proceed).toHaveCount(0);
-    await expect(invitation).toHaveCount(0);
-    await expect(wizard).toHaveCount(0);
+      await expect(button(bubble, '自动部署本地 Agent')).toBeVisible();
+      await page.waitForFunction(() => window.__pluginListReplies > 0);
+      await button(bubble, '自动部署本地 Agent').click();
+      await expect(bubble.getByText('正在启动本地 Agent…', { exact: true })).toBeVisible();
+      assert.deepEqual(
+        agent.records('setDeploymentChoice').map(({ input }) => input),
+        ['local'],
+      );
+      await expect(proceed).toHaveCount(0);
+      await expect(invitation).toHaveCount(0);
+      await expect(wizard).toHaveCount(0);
 
-    await page.evaluate(() => window.__setCompanionLive());
-    const connected = bubble.getByText('已连接本地 Agent。', { exact: true });
-    await expect(connected).toBeVisible();
-    await expect(proceed).toBeEnabled();
-    await expect(invitation).toHaveCount(0);
-    await expect(wizard).toHaveCount(0);
+      await agent.connect('fixture-invitation-connection');
+      const connected = bubble.getByText('已连接本地 Agent。', { exact: true });
+      await expect(connected).toBeVisible();
+      await expect(invitation).toHaveCount(0);
+      await expect(wizard).toHaveCount(0);
+      await proceed.click();
 
-    await proceed.click();
-    await expect(invitation).toBeVisible();
-    await expect(bubble).toContainText(qqInvitation.text);
-    await expect(connected).toHaveCount(0);
-    await expect(wizard).toHaveCount(0);
-    assert.deepEqual(await page.evaluate(() => window.__settingsOpenRequests), []);
+      const picker = bubble.getByRole('region', { name: 'Magpie 模型' });
+      await picker.getByRole('combobox', { name: 'Magpie 模型来源' }).selectOption('handoff');
+      await picker.getByRole('combobox', { name: '文本模型' }).selectOption(modelId);
+      await button(picker, '保存选择').click();
+      await agent.apply();
+      await button(picker, '测试连接').click();
+      const { commandId } = agent.records('testModel').at(-1).input.command;
+      await expect(invitation).toHaveCount(0);
+      await expect(button(picker, '继续')).toBeDisabled();
+      await agent.setCheck('verified', commandId, 'network');
+      await button(picker, '继续').click();
+      await button(bubble, '跳过').click();
 
-    await check({ page, bubble, invitation, wizard });
-  });
+      await expect(invitation).toBeVisible();
+      await expect(bubble).toContainText(qqInvitation.text);
+      await expect(connected).toHaveCount(0);
+      await expect(wizard).toHaveCount(0);
+      assert.deepEqual(await page.evaluate(() => window.__settingsOpenRequests), []);
+
+      await check({ page, bubble, invitation, wizard });
+    },
+    (page) => {
+      agent = createAgent([page]);
+      return agent.call;
+    },
+  );
 }
 
 // 两个分支各开一份新资料。step 已记录失败，单个分支无需阻断后续用例。
-await step('首用本地连接后继续先出邀请，接受才打开桌宠 QQ 向导', async () => {
+await step('首用本地模型测试通过并跳过语音后，接受邀请才打开桌宠 QQ 向导', async () => {
   await withFirstUseInvitation(async ({ page, invitation, wizard }) => {
     await invitation.click();
     const region = page.getByRole('region', { name: 'QQ 接入向导' });

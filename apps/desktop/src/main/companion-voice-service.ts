@@ -5,6 +5,7 @@ import type {
   VoiceSettingsCommand,
   VoiceProviderCommand,
   VoiceCatalog,
+  VoiceConnectionTest,
   VoiceTicket,
   VoiceCaptureResult,
   VoiceResultKey,
@@ -22,7 +23,8 @@ export interface CompanionVoiceSession {
   saveSettings(command: VoiceSettingsCommand): Promise<Result<VoiceView>>;
   saveProvider(command: VoiceProviderCommand): Promise<Result<VoiceView>>;
   catalog(target: { providerRef: string; bindingId: string }): Promise<Result<VoiceCatalog>>;
-  testConnection(target: { providerRef: string; bindingId: string }): Promise<Result<null>>;
+  setEnabled(enabled: boolean): Promise<Result<VoiceView>>;
+  testConnection(target: VoiceConnectionTest): Promise<Result<VoiceView>>;
   begin(selection: VoiceBeginSelection, signal: AbortSignal): Promise<Result<VoiceTicket>>;
   upload(
     ticket: VoiceTicket,

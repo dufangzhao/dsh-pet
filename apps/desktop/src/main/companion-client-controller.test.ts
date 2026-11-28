@@ -1168,7 +1168,7 @@ describe('shared desktop contract seam', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('clears persisted local onboarding only for the current verified Magpie binding', async () => {
+  it('resumes voice setup across restart after proof from the current Magpie binding', async () => {
     const f = await fixture();
     const profile = await mkdtemp(path.join(tmpdir(), 'pet-owned-model-'));
     close.push(() => rm(profile, { recursive: true, force: true }));
@@ -1177,7 +1177,7 @@ describe('shared desktop contract seam', () => {
     const chosen = await deployment.set('local');
     if (!chosen.ok) throw new Error('cannot choose local');
     expect(chosen.value.pendingLocalModel).toBe(true);
-    const reopened = await DeploymentChoiceController.create(profile, '', options);
+    let reopened = await DeploymentChoiceController.create(profile, '', options);
     expect(reopened.get()).toEqual(chosen);
     await f.controller.selectDeployment('local');
     const connected = await f.controller.connectOwnedAgent(
@@ -1243,6 +1243,14 @@ describe('shared desktop contract seam', () => {
       async (channel, ...args) => {
         if (channel === DESKTOP_COMPANION_IPC.readMagpieCatalog)
           return handleDesktopCompanionRequest(petSource, 'readMagpieCatalog', args, f.controller);
+        if (channel === DESKTOP_COMPANION_IPC.completeLocalVoiceSetup)
+          return handleDeploymentRequest(
+            petSource,
+            'completeLocalVoiceSetup',
+            args,
+            reopened,
+            f.controller,
+          );
         expect(channel).toBe(DESKTOP_COMPANION_IPC.completeAgentSetup);
         return handleDeploymentRequest(
           petSource,
@@ -1262,6 +1270,7 @@ describe('shared desktop contract seam', () => {
     });
     const proof = { connectionId, commandId: 'explicit-test' };
     const pending = { ok: false, error: { code: 'not-ready' } };
+    expect(await bridge.completeLocalVoiceSetup({ connectionId })).toMatchObject(pending);
     expect(await bridge.completeAgentSetup({ connectionId })).toMatchObject(pending);
     expect(await bridge.completeAgentSetup(proof)).toMatchObject(pending);
     view = {
@@ -1284,9 +1293,32 @@ describe('shared desktop contract seam', () => {
       pending,
     );
     const complete = { ok: true, value: { mode: 'local', timestamp: chosen.value.timestamp } };
-    expect(await bridge.completeAgentSetup(proof)).toEqual(complete);
-    expect((await DeploymentChoiceController.create(profile, '', options)).get()).toEqual(complete);
+    const voicePending = { ok: true, value: { ...complete.value, pendingLocalVoice: true } };
+    expect(await bridge.completeAgentSetup(proof)).toEqual(voicePending);
     expect(options.changed).toHaveBeenCalledTimes(2);
+
+    await f.controller.retireOwnedAgent();
+    reopened = await DeploymentChoiceController.create(profile, '', options);
+    expect(reopened.get()).toEqual(voicePending);
+    const resumed = await f.controller.connectOwnedAgent(
+      { baseUrl: f.baseUrl, token: 't'.repeat(24) },
+      new AbortController().signal,
+    );
+    if (!resumed.ok || !resumed.value.connectionId) throw new Error('reconnect failed');
+    const stale = { ok: false, error: { code: 'stale-owner' } };
+    expect(await bridge.completeLocalVoiceSetup({ connectionId })).toMatchObject(stale);
+    expect(reopened.get()).toEqual(voicePending);
+
+    const target = { connectionId: resumed.value.connectionId };
+    const trust = vi.spyOn(f.host, 'isCurrent').mockResolvedValue(false);
+    expect(await bridge.completeLocalVoiceSetup(target)).toMatchObject(stale);
+    expect(reopened.get()).toEqual(voicePending);
+    trust.mockRestore();
+
+    expect(await bridge.completeLocalVoiceSetup(target)).toEqual(complete);
+    expect(await bridge.completeLocalVoiceSetup(target)).toEqual(complete);
+    expect((await DeploymentChoiceController.create(profile, '', options)).get()).toEqual(complete);
+    expect(options.changed).toHaveBeenCalledTimes(3);
   });
 
   it('retries one offline owned connection through the pet deployment choice', async () => {

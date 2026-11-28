@@ -354,7 +354,10 @@ export class DesktopHost {
   get configurationObserverFailures(): number {
     return this.#configurationObserverFaults;
   }
-  onConfigurationCommit(pluginId: string, observer: (snapshot: ConfigSnapshot) => void): () => void {
+  onConfigurationCommit(
+    pluginId: string,
+    observer: (snapshot: ConfigSnapshot) => void,
+  ): () => void {
     const observers =
       this.#configurationObservers.get(pluginId) ?? new Set<(snapshot: ConfigSnapshot) => void>();
     this.#configurationObservers.set(pluginId, observers);

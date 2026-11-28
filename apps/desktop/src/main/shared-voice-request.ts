@@ -127,16 +127,26 @@ export async function handleDesktopVoiceRequest(
       if (!exactKeys(body, ['connectionId'])) return fail('invalid-input');
       return service.voiceSession(target).readVoice();
     }
+    if (action === 'setVoiceEnabled')
+      return exactKeys(body, ['connectionId', 'enabled']) && typeof body['enabled'] === 'boolean'
+        ? await service.voiceSession(target).setEnabled(body['enabled'])
+        : fail('invalid-input');
     if (action === 'readAsrCatalog' || action === 'testAsrConnection') {
-      if (
-        !exactKeys(body, ['connectionId', 'providerRef', 'bindingId']) ||
-        !ref(body['providerRef']) ||
-        !id(body['bindingId'])
-      )
-        return fail('invalid-input');
-      const session = service.voiceSession(target);
+      if (!ref(body['providerRef']) || !id(body['bindingId'])) return fail('invalid-input');
       const binding = { providerRef: body['providerRef'], bindingId: body['bindingId'] };
-      return action === 'readAsrCatalog' ? session.catalog(binding) : session.testConnection(binding);
+      if (action === 'readAsrCatalog')
+        return exactKeys(body, ['connectionId', 'providerRef', 'bindingId'])
+          ? await service.voiceSession(target).catalog(binding)
+          : fail('invalid-input');
+      const expectedFeatureRevision = body['expectedFeatureRevision'];
+      return exactKeys(body, [
+        'connectionId',
+        'providerRef',
+        'bindingId',
+        'expectedFeatureRevision',
+      ]) && integer(expectedFeatureRevision)
+        ? await service.voiceSession(target).testConnection({ ...binding, expectedFeatureRevision })
+        : fail('invalid-input');
     }
     if (action === 'readCaptureResult') {
       if (

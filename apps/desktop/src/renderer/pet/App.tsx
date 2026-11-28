@@ -40,6 +40,7 @@ import { PetMenu } from './PetMenu.js';
 import { PetTools } from './PetTools.js';
 import { SharedSpeechPlaybackMount } from '../speech-output/shared-playback-owner.js';
 import { usePetSpeechStatus } from './use-pet-speech.js';
+import { useConsoleVoice, type ConsoleVoice } from '../console/use-console-voice.js';
 import { bubbleLifetime } from './bubble-lifetime.js';
 import { useBubblePresence, useReducedMotion } from './use-bubble-motion.js';
 import { petPresentationStyle, usePetSettings } from './use-pet-settings.js';
@@ -69,7 +70,7 @@ import { PetPluginSettings, type PetPluginPanel } from './PetPluginSettings.js';
 import { usePluginInvitation } from './use-plugin-invitation.js';
 import { MagpieModelPicker } from '../shared/MagpieModelPicker.js';
 import { FirstRunForm } from './FirstRunForm.js';
-import { VoiceSetupStep } from './VoiceSetupStep.js';
+import { VoiceSetupPanel, VoiceSetupStep } from './VoiceSetupStep.js';
 import { useFirstRun } from './use-first-run.js';
 import { useLocalPresentation } from '../shared/use-local-presentation.js';
 import {
@@ -361,6 +362,18 @@ function geometryKey(figure: PetFigure, size: string): string {
   return figure + ':' + size;
 }
 
+/**
+ * 首用最后一步可能刚保存语音。控制器的视图只在连接变化时重读，
+ * 不在这里刷新一次，日常聊天就只有「语音设置」，没有麦克风。
+ */
+export function continueFirstRun(
+  voice: Pick<ConsoleVoice, 'controller'>,
+  onContinue: () => void,
+): void {
+  voice.controller.reload();
+  onContinue();
+}
+
 export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const view = usePetBridge({
     bridge: bridge === undefined ? readBridge() : readBridge({ pet: bridge }),
@@ -371,9 +384,12 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const { setInteraction, beginDrag, endDrag, quit } = view;
   // 服务的状态与本地呈现各一个所有者：桌宠窗口只读它们，不自己连、不自己存。
   const companion = useCompanion();
+  const voice = useConsoleVoice(companion);
   const presentation = useLocalPresentation();
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // 语音补配：首用跳过后仍能从气泡回到同一份语音配置。
+  const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
   const { bridge: pluginBridge, sections: pluginSections } = usePluginSettings();
   const qqSection = pluginSections?.find(
     (section) => section.bubble && section.view === 'qq-setup',
@@ -409,7 +425,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     companion,
     deployment,
     visible: showFirstRun,
-    onContinue: () => setInviteAfterFirstRun(true),
+    onContinue: () => continueFirstRun(voice, () => setInviteAfterFirstRun(true)),
   });
   const shownPrompt = showFirstRun ? firstRun : null;
   const pluginRef = useRef<HTMLElement>(null);
@@ -453,6 +469,8 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const notice =
     menuNotice ??
     companion.readError ??
+    // 部署方式没读到时要让人看见，而不是让插件邀请顶上首用问题。
+    (deployment.mode === null ? deployment.error : null) ??
     presentation.error ??
     (serviceState !== null && serviceState.error !== null
       ? `连接问题：${connection?.label ?? ''}`
@@ -470,6 +488,9 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     !deployment.loading &&
     deployment.saving === null &&
     !deployment.pendingLocalModel &&
+    !deployment.pendingLocalVoice &&
+    // 部署方式还没答（或没读到）时，插件邀请不能顶替首次引导的问题。
+    (deployment.mode === 'local' || deployment.mode === 'remote') &&
     (inviteAfterFirstRun ||
       (saidBubble &&
         !showMessage &&
@@ -1083,6 +1104,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             reducedMotion={reducedMotion}
             choices={shownPrompt.choices}
             choicesError={shownPrompt.error}
+            closable={shownPrompt.dismissible}
             composer={
               shownPrompt.form !== null ? (
                 <FirstRunForm form={shownPrompt.form} onGeometryChange={resyncHitShapes} />
@@ -1162,14 +1184,33 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             aria-hidden={chatPresence.closing}
             data-pet-surface
           >
-            <PetComposer
-              canSend={canCompose}
-              sending={sending}
-              blockedReason={blockedReason}
-              disconnected={disconnected}
-              onSend={send}
-              onClose={closeChat}
-            />
+            <div hidden={voiceSetupOpen}>
+              <PetComposer
+                canSend={canCompose}
+                sending={sending}
+                blockedReason={blockedReason}
+                disconnected={disconnected}
+                onSend={send}
+                onClose={closeChat}
+                voice={
+                  voice.available && voice.controller.view?.feature.source === 'ready'
+                    ? voice.controller
+                    : null
+                }
+                {...(voice.available && voice.connectionId !== null
+                  ? { onSetupVoice: () => setVoiceSetupOpen(true) }
+                  : {})}
+              />
+            </div>
+            {voiceSetupOpen ? (
+              <VoiceSetupPanel
+                companion={companion}
+                onDone={() => {
+                  setVoiceSetupOpen(false);
+                  voice.controller.reload();
+                }}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -41,6 +41,14 @@
   --pet-error-soft: #ffe8dc;
   --pet-error-line: #b8562a; /* 错误控件边界：白底 4.77:1，于 soft 4.05:1 */
   color-scheme: light;
+
+  /*
+   * 语音控件来自 @pet/ui-kit，它的 theme.css 在 :root 上设了不透明底色和行高。
+   * 桌宠是透明窗口，这里用同等优先级、更晚的声明把底色收回透明，行高回到浏览器默认，
+   * 避免引入语音输入后整窗变成一块白板、气泡文字被拉高。
+   */
+  background-color: transparent;
+  line-height: normal;
 }
 
 * {
@@ -822,6 +830,10 @@ body {
 .pet-root__compose:has([data-expanded='true']) {
   width: min(340px, 100%);
 }
+.pet-root__compose:has(.pet-composer__voice),
+.pet-root__compose:has(.pet-voice-panel) {
+  width: min(340px, 100%);
+}
 .pet-bubble-wrap {
   width: min(300px, 100%);
 }
@@ -1121,6 +1133,125 @@ body {
 .pet-composer[data-expanded='true'] .pet-composer__expand {
   margin-left: auto;
 }
+/* 日常气泡的语音输入：复用 text-client 的结构，只在本窗口内部换一套紧凑样式。 */
+.pet-composer__voice {
+  --pk-bg: var(--pet-popover-field);
+  --pk-surface: var(--pet-popover-field);
+  --pk-sunken: var(--pet-surface-quiet);
+  --pk-text: var(--pet-popover-ink);
+  --pk-muted: var(--pet-popover-muted);
+  --pk-border: var(--pet-popover-line);
+  --pk-border-strong: var(--pet-popover-line);
+  --pk-accent: var(--pet-popover-button);
+  --pk-accent-on: var(--pet-popover-on-button);
+  --pk-accent-hover: color-mix(in srgb, var(--pet-popover-button) 85%, var(--pet-popover-focus));
+  --pk-accent-text: var(--pet-popover-ink);
+  --pk-accent-soft: color-mix(in srgb, var(--pet-popover-focus) 16%, transparent);
+  --pk-ring: var(--pet-popover-focus);
+  --pk-danger: var(--pet-error);
+  --pk-danger-soft: var(--pet-error-soft);
+  --pk-radius: 8px;
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--pet-popover-line);
+  pointer-events: auto;
+}
+/* 补配入口：一行文字按钮，和语音输入同一块底栏。 */
+.pet-composer__voice-setup {
+  display: inline-flex;
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--pet-popover-muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.pet-composer__voice-setup:hover {
+  color: var(--pet-popover-ink);
+}
+.pet-composer__voice-setup:focus-visible {
+  outline: 2px solid var(--pet-popover-focus);
+  outline-offset: 2px;
+}
+/* 气泡里的语音补配面板：沿用气泡卡片，去掉首用步骤的缩进。 */
+.pet-voice-panel {
+  padding: 10px 32px 12px 14px;
+}
+.pet-voice-panel .pet-bubble__voice {
+  margin: 0;
+}
+.pet-composer__voice .tc-voice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pet-composer__voice .tc-voice__hint,
+.pet-composer__voice .tc-voice__note {
+  margin: 0;
+  color: var(--pet-popover-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.pet-composer__voice .tc-voice__note--error {
+  color: var(--pet-error);
+}
+.pet-composer__voice .tc-voice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pet-composer__voice .tc-voice__state {
+  color: var(--pet-popover-muted);
+  font-size: 12px;
+}
+.pet-composer__voice .tc-voice__level {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--pet-popover-line);
+}
+.pet-composer__voice .tc-voice__level > i {
+  display: block;
+  height: 100%;
+  background: var(--pet-popover-focus);
+  transition: width 80ms linear;
+}
+.pet-composer__voice .tc-voice__preview {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 8px;
+  resize: vertical;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.pet-composer__voice .pk-field {
+  gap: 3px;
+  max-width: 100%;
+}
+.pet-composer__voice .pk-field__label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.pet-composer__voice .pk-field__hint {
+  font-size: 12px;
+}
+.pet-composer__voice .pk-button {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
 .pet-bubble {
   display: flex;
   flex-direction: column;
@@ -1303,6 +1434,50 @@ body {
 }
 .pet-bubble__magpie .pet-bubble__action-error {
   margin: 0;
+}
+/* 首次引导的语音配置：两个独立开关，各自选模型并测试。 */
+.pet-bubble__voice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 0 13px;
+}
+.pet-bubble__voice-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pet-border);
+}
+.pet-bubble__voice-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pet-bubble__voice-toggle input {
+  margin: 0;
+}
+.pet-bubble__voice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 20px;
+}
+.pet-bubble__voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pet-bubble__voice-status {
+  color: var(--pet-popover-muted);
+  font-size: 12px;
+}
+.pet-bubble__voice-status[data-tone='ok'] {
+  color: var(--pet-ink);
+  font-weight: 600;
 }
 .pet-transcript__label {
   display: block;

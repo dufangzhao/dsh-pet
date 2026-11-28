@@ -36,6 +36,8 @@ export interface PetBubbleProps {
   register?: (element: HTMLDivElement | null) => void;
   onGeometryChange?(): void;
   onDismiss?(): void;
+  /** False for a required prompt: no close control, and Escape does not hide it. */
+  closable?: boolean;
   onExit?(): void;
 }
 
@@ -57,6 +59,7 @@ export function PetBubble({
   register,
   onGeometryChange,
   onDismiss,
+  closable = true,
   onExit,
 }: PetBubbleProps): React.JSX.Element | null {
   const [dismissed, setDismissed] = useState(false);
@@ -110,7 +113,7 @@ export function PetBubble({
         onKeyDown={
           action !== undefined || choiceList.length > 0 || Boolean(composer)
             ? (event) => {
-                if (event.key !== 'Escape') return;
+                if (event.key !== 'Escape' || !closable) return;
                 event.stopPropagation();
                 dismiss();
               }
@@ -165,20 +168,22 @@ export function PetBubble({
                 {action.error}
               </p>
             ) : null}
-            <button
-              type="button"
-              className="pet-popover__close"
-              data-pet-hit
-              aria-label="收起气泡"
-              data-testid={
-                variant === 'transcript' ? 'pet-transcript-dismiss' : 'pet-bubble-dismiss'
-              }
-              onClick={dismiss}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <path d="m5 5 6 6m0-6-6 6" />
-              </svg>
-            </button>
+            {closable ? (
+              <button
+                type="button"
+                className="pet-popover__close"
+                data-pet-hit
+                aria-label="收起气泡"
+                data-testid={
+                  variant === 'transcript' ? 'pet-transcript-dismiss' : 'pet-bubble-dismiss'
+                }
+                onClick={dismiss}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path d="m5 5 6 6m0-6-6 6" />
+                </svg>
+              </button>
+            ) : null}
           </div>
         ) : null}
         {choiceList.length > 0 ? (

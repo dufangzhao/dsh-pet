@@ -34,7 +34,11 @@ export async function cloneWorkspace(repository, destination, names) {
       continue;
     if (
       !/\.(?:[cm]?[jt]sx?|json|ya?ml|patch|html|css|md|svg|ps1)$/.test(name) &&
-      !['pnpm-lock.yaml', 'pnpm-workspace.yaml'].includes(name)
+      ![
+        'pnpm-lock.yaml',
+        'pnpm-workspace.yaml',
+        'apps/companion-service/src/voice-connection-sample.pcm',
+      ].includes(name)
     )
       continue;
     assert.ok(!path.isAbsolute(name) && !name.split('/').includes('..'));

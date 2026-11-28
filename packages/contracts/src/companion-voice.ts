@@ -65,8 +65,23 @@ export interface VoiceProviderView {
   readonly readiness: VoiceReadiness;
   readonly reason: VoiceReason | null;
 }
+export interface VoiceConnectionTest {
+  readonly providerRef: string;
+  readonly bindingId: string;
+  readonly expectedFeatureRevision: number;
+}
+export type VoiceConnectionCheck = {
+  readonly providerRef: string;
+  readonly bindingId: string;
+  readonly featureRevision: number;
+} & (
+  | { readonly status: 'passed'; readonly error: null }
+  | { readonly status: 'failed'; readonly error: KernelError }
+);
+export const VOICE_CONNECTION_TEST_TIMEOUT_MS = 45_000;
 export interface VoiceView {
   readonly version: 1;
+  readonly connectionCheck?: VoiceConnectionCheck | null;
   readonly feature: VoiceFeatureConfig & {
     readonly source: VoiceSourceState;
     readonly configRevision: number;

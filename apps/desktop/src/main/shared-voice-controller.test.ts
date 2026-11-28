@@ -59,12 +59,20 @@ function fixture() {
     saveSettings: vi.fn(),
     saveProvider: vi.fn(),
     catalog: vi.fn(),
+    setEnabled: vi.fn(),
+    testConnection: vi.fn(),
     begin: vi.fn(async (input) => ({
       ok: true as const,
       value: { ...ticket, captureId: input.captureId, finishMode: input.finishMode },
     })),
-    upload: vi.fn(async (boundTicket) => ({ ok: true as const, value: { ...final, ticket: boundTicket } })),
-    result: vi.fn(async (boundTicket) => ({ ok: true as const, value: { ...final, ticket: boundTicket } })),
+    upload: vi.fn(async (boundTicket) => ({
+      ok: true as const,
+      value: { ...final, ticket: boundTicket },
+    })),
+    result: vi.fn(async (boundTicket) => ({
+      ok: true as const,
+      value: { ...final, ticket: boundTicket },
+    })),
     cancel: vi.fn(async () => ({
       ok: true as const,
       value: { ...final, phase: 'cancelled' as const },

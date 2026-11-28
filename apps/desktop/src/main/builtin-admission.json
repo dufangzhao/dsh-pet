@@ -48,6 +48,20 @@
         }
       ]
     },
+    "pet.audio-capture": {
+      "files": [
+        {
+          "relativePath": "plugin.json",
+          "sha256": "947d7d9b60b2b27eaa00a0236df31008b22887df61e91c166d1d0257608a5415",
+          "bytes": 699
+        },
+        {
+          "relativePath": "dist/index.mjs",
+          "sha256": "1456f88b79fbadeeddd4cbb0a255ec30c694e10e2068cba0ecd4bedac0901a06",
+          "bytes": 1581
+        }
+      ]
+    },
     "pet.avatar-default": {
       "files": [
         {

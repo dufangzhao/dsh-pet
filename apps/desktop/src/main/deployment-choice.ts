@@ -72,7 +72,10 @@ export class DeploymentChoiceController {
       !(
         exactKeys(current.data, ['mode', 'timestamp']) ||
         (exactKeys(current.data, ['mode', 'timestamp', 'pendingLocalModel']) &&
-          current.data['pendingLocalModel'] === true)
+          current.data['pendingLocalModel'] === true) ||
+        (target(mode) &&
+          exactKeys(current.data, ['mode', 'timestamp', 'pendingLocalVoice']) &&
+          current.data['pendingLocalVoice'] === true)
       ) ||
       !(mode === 'unset' || target(mode)) ||
       !Number.isSafeInteger(current.data['timestamp']) ||
@@ -88,13 +91,17 @@ export class DeploymentChoiceController {
   }
 
   get(): Result<DeploymentChoice> {
+    const mode = this.read();
     return {
       ok: true,
       value: {
-        mode: this.read(),
+        mode,
         timestamp: this.current.data['timestamp'] as number,
-        ...(this.read() === 'local' && this.current.data['pendingLocalModel'] === true
+        ...(mode === 'local' && this.current.data['pendingLocalModel'] === true
           ? { pendingLocalModel: true }
+          : {}),
+        ...(mode === 'local' && this.current.data['pendingLocalVoice'] === true
+          ? { pendingLocalVoice: true }
           : {}),
       },
     };
@@ -122,11 +129,43 @@ export class DeploymentChoiceController {
       const verified = await verify(input, mode);
       if (!verified.ok) return verified;
       if (this.current.data['pendingLocalModel'] !== true) return this.get();
-      if (!(await this.write({ mode, timestamp: this.current.data['timestamp'] as number })))
-        return failure('conflict');
-      this.options.changed();
-      return this.get();
+      return this.saveProgress({
+        mode,
+        timestamp: this.current.data['timestamp'] as number,
+        ...(mode === 'local' ? { pendingLocalVoice: true } : {}),
+      });
     });
+  }
+
+  completeLocalVoiceSetup(
+    verify: () => Promise<Result<AbortSignal>>,
+  ): Promise<Result<DeploymentChoice>> {
+    return this.queue(async () => {
+      if (this.read() !== 'local') return failure('stale-owner');
+      const verified = await verify();
+      if (!verified.ok) return verified;
+      if (verified.value.aborted) return failure('stale-owner');
+      if (this.current.data['pendingLocalModel'] === true) return failure('not-ready');
+      if (this.current.data['pendingLocalVoice'] !== true) return this.get();
+      return this.saveProgress(
+        { mode: 'local', timestamp: this.current.data['timestamp'] as number },
+        verified.value,
+      );
+    });
+  }
+
+  private async saveProgress(
+    data: JsonObject,
+    signal?: AbortSignal,
+  ): Promise<Result<DeploymentChoice>> {
+    try {
+      if (!(await this.write(data, signal))) return failure('conflict');
+    } catch (error) {
+      if (signal?.aborted) return failure('stale-owner');
+      throw error;
+    }
+    this.options.changed();
+    return this.get();
   }
 
   private queue(
@@ -140,13 +179,14 @@ export class DeploymentChoiceController {
     return result;
   }
 
-  private async write(data: JsonObject): Promise<boolean> {
+  private async write(data: JsonObject, signal?: AbortSignal): Promise<boolean> {
     const next: StoredConfig = {
       ...this.current,
       revision: this.current.revision + 1,
       data,
     };
-    if (!(await this.store.compareAndSet(identity, this.current.revision, next))) return false;
+    if (!(await this.store.compareAndSet(identity, this.current.revision, next, signal)))
+      return false;
     this.current = next;
     return true;
   }

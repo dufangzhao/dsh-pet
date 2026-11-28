@@ -40,6 +40,8 @@ import {
   type VoiceResultKey,
   type VoiceSettingsCommand,
   type VoiceProviderCommand,
+  VOICE_FEATURE_PLUGIN_ID,
+  SPEECH_SERVICE_PLUGIN_ID,
   type SpeechView,
   type SpeechUtteranceKey,
 } from '@pet/contracts';
@@ -71,6 +73,9 @@ import {
   getSpeech,
   saveSpeechProvider,
   getSpeechCatalog,
+  testAsrConnection,
+  testTtsConnection,
+  setCompanionPluginEnabled,
   beginSpeechUtterance,
   reserveSpeechSegment,
   getSpeechUtterance,
@@ -477,6 +482,22 @@ export class DesktopCompanionController {
         manage((t, s) => saveAsrProvider(t, command, s)),
       catalog: (input: { providerRef: string; bindingId: string }) =>
         run((t, s) => getVoiceCatalog(t, input, s)),
+      setEnabled: (enabled) =>
+        manage(async (t, s) => {
+          const result = await setCompanionPluginEnabled(
+            t,
+            VOICE_FEATURE_PLUGIN_ID,
+            { commandId: randomUUID(), enabled },
+            s,
+          );
+          this.#schedule(connection);
+          if (!result.ok) return result;
+          const current = await getVoice(t, s);
+          return current.ok && current.value.feature.source !== (enabled ? 'ready' : 'disabled')
+            ? fail('not-ready')
+            : current;
+        }),
+      testConnection: (input) => manage((t, s) => testAsrConnection(t, input, s)),
       begin: (selection: VoiceBeginSelection, signal: AbortSignal) =>
         run<VoiceTicket>(
           (t, s) =>
@@ -571,6 +592,26 @@ export class DesktopCompanionController {
         return result.ok ? { ok: true, value: view(result.value) } : result;
       },
       catalog: (input) => run((t, s) => getSpeechCatalog(t, input, s)),
+      setEnabled: async (enabled) => {
+        const result = await run(async (t, s) => {
+          const changed = await setCompanionPluginEnabled(
+            t,
+            SPEECH_SERVICE_PLUGIN_ID,
+            { commandId: randomUUID(), enabled },
+            s,
+          );
+          return changed.ok ? getSpeech(t, s) : changed;
+        });
+        this.#schedule(connection);
+        if (!result.ok) return result;
+        return result.value.feature.source === (enabled ? 'ready' : 'disabled')
+          ? { ok: true, value: view(result.value) }
+          : fail('not-ready');
+      },
+      testConnection: async (input) => {
+        const result = await run((t, s) => testTtsConnection(t, input, s));
+        return result.ok ? { ok: true, value: view(result.value) } : result;
+      },
       begin: (input, signal) =>
         matches(input)
           ? run((t, s) => beginSpeechUtterance(t, input, s), signal)
@@ -1250,6 +1291,27 @@ export class DesktopCompanionController {
       )
         return fail('not-ready');
       return { ok: true, value: null };
+    } catch (error) {
+      return { ok: false, error: problem(error) };
+    }
+  }
+  async verifyLocalVoiceSetup(input: DesktopCompanionTarget): Promise<Result<AbortSignal>> {
+    try {
+      const connection = this.#binding(input);
+      if (this.#deployment !== 'local' || !connection.owned) return fail('stale-owner');
+      const snapshot = this.#state.snapshot;
+      const trusted = await this.host.isCurrent(connection.source);
+      if (
+        !trusted ||
+        this.#binding(input) !== connection ||
+        this.#state.snapshot?.agent.id !== snapshot?.agent.id ||
+        this.#state.snapshot?.epoch !== snapshot?.epoch
+      )
+        return fail('stale-owner');
+      return {
+        ok: true,
+        value: AbortSignal.any([connection.abort.signal, connection.source.signal]),
+      };
     } catch (error) {
       return { ok: false, error: problem(error) };
     }

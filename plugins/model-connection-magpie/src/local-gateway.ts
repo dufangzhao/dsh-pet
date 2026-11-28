@@ -34,7 +34,9 @@ async function readResponse(response: Response, limit: number): Promise<unknown>
       if (size > limit) return null;
       chunks.push(next.value);
     }
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)));
+    return JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)),
+    );
   } finally {
     await reader.cancel().catch(() => {});
   }

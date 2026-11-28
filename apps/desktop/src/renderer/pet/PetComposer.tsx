@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { VoiceInput, type VoiceController } from '@pet/text-client/voice-input-ui';
+
 import { canSubmitDraft, draftAfterSubmit, isSubmitEnter } from './compose-rules.js';
 import { PET_COPY } from './copy.js';
 
@@ -10,6 +12,9 @@ export interface PetComposerProps {
   blockedReason?: string | null;
   disconnected?: boolean;
   onClose?(): void;
+  voice?: VoiceController | null;
+  /** 语音补配入口：首用跳过或日后想改，都从这里回到同一份语音配置。 */
+  onSetupVoice?(): void;
 }
 
 export function PetComposer({
@@ -19,6 +24,8 @@ export function PetComposer({
   blockedReason = null,
   disconnected = false,
   onClose,
+  voice = null,
+  onSetupVoice,
 }: PetComposerProps): React.JSX.Element {
   const [text, setText] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -144,6 +151,21 @@ export function PetComposer({
           {sending ? PET_COPY.sending : PET_COPY.send}
         </button>
       </div>
+      {voice === null && onSetupVoice === undefined ? null : (
+        <div className="pet-composer__voice">
+          {voice === null ? null : <VoiceInput controller={voice} />}
+          {onSetupVoice === undefined ? null : (
+            <button
+              type="button"
+              className="pet-composer__voice-setup"
+              data-testid="pet-composer-voice-setup"
+              onClick={onSetupVoice}
+            >
+              {PET_COPY.voiceSetup}
+            </button>
+          )}
+        </div>
+      )}
       {onClose ? (
         <button
           type="button"

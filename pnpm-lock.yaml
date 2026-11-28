@@ -195,9 +195,18 @@ importers:
       '@pet/host-kernel':
         specifier: workspace:*
         version: link:../../packages/host-kernel
+      '@pet/local-agent-link':
+        specifier: workspace:*
+        version: link:../../plugins/local-agent-link
       '@pet/local-host':
         specifier: workspace:*
         version: link:../../packages/local-host
+      '@pet/qq-official':
+        specifier: workspace:*
+        version: link:../../plugins/qq-official
+      '@pet/qq-onebot':
+        specifier: workspace:*
+        version: link:../../plugins/qq-onebot
       '@pet/text-client':
         specifier: workspace:*
         version: link:../../plugins/text-client

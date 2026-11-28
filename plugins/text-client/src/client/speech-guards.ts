@@ -149,7 +149,11 @@ export function parseSpeechView(value: unknown): SpeechView | null {
       return null;
     refs.add(p['providerRef']);
   }
-  return value as unknown as SpeechView;
+  return {
+    version: 1,
+    feature: f as unknown as SpeechView['feature'],
+    providers: value['providers'] as SpeechView['providers'],
+  };
 }
 export function parseSpeechCatalog(value: unknown): SpeechCatalog | null {
   if (

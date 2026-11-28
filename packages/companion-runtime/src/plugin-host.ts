@@ -293,9 +293,7 @@ export class CompanionPluginHost {
       protectedPackages,
       cleanupTimeoutMs: 30000,
       trust: async (snapshot) => {
-        // Built-in plugins are automatically trusted without manual authorization
-        if (snapshot.origin === 'builtin') return true;
-        // Third-party user plugins require explicit trust
+        if (snapshot.origin === 'builtin' && options.sourceTrust !== 'review') return true;
         return permission.service.isTrusted(
           identity(snapshot.owner.pluginId),
           sourceFor(snapshot.owner.pluginId).fingerprint,

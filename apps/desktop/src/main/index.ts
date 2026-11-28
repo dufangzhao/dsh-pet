@@ -78,7 +78,12 @@ import { admittedApplicationSource } from './application-admission.js';
 import { mvpReadiness } from './mvp-readiness.js';
 import { ConsoleWindow } from './windows/console-window.js';
 import { createPetWindow, type PetWindowController } from './windows/pet-window.js';
-import { handlePetRequest, isTrustedPetSource, type PetRequestSource } from './ipc-request.js';
+import {
+  handlePetRequest,
+  isTrustedPetSource,
+  readPetRequestSource,
+  type PetRequestSource,
+} from './ipc-request.js';
 import { handleSettingsOpenRequest } from './settings-open-request.js';
 import { HostStatusRequests } from './host-request.js';
 import { consoleSnapshot } from './console-snapshot.js';
@@ -140,14 +145,11 @@ const settings = new ConsoleWindow(
 );
 function isVisibleVoiceFrame(frame: object): boolean {
   return (
-    voiceFrameMatches(window, petUrl, frame) || voiceFrameMatches(settings.current, consoleUrl, frame)
+    voiceFrameMatches(window, petUrl, frame) ||
+    voiceFrameMatches(settings.current, consoleUrl, frame)
   );
 }
-function voiceFrameMatches(
-  owner: BrowserWindow | undefined,
-  url: string,
-  frame: object,
-): boolean {
+function voiceFrameMatches(owner: BrowserWindow | undefined, url: string, frame: object): boolean {
   if (!owner || owner.isDestroyed() || !owner.isVisible()) return false;
   const contents = owner.webContents;
   return !contents.isDestroyed() && contents.mainFrame === frame && contents.getURL() === url;
@@ -169,19 +171,17 @@ function sourceFor(
   target: BrowserWindow | undefined,
   expectedUrl: string,
 ): PetRequestSource {
-  return {
-    senderId: event.sender.id,
-    expectedId: target?.webContents.id ?? -1,
-    mainFrame: event.senderFrame !== null && event.senderFrame === target?.webContents.mainFrame,
-    frameUrl: event.senderFrame?.url ?? '',
-    expectedUrl,
-  };
+  return readPetRequestSource(event, target, expectedUrl).source;
+}
+function requestWithFrame(event: IpcMainInvokeEvent) {
+  const consoleRequest = readPetRequestSource(event, settings.current, consoleUrl);
+  if (isTrustedPetSource(consoleRequest.source))
+    return { ...consoleRequest, source: { ...consoleRequest.source, role: 'console' as const } };
+  const petRequest = readPetRequestSource(event, window, petUrl);
+  return { ...petRequest, source: { ...petRequest.source, role: 'pet' as const } };
 }
 function requestSource(event: IpcMainInvokeEvent) {
-  const consoleSource = sourceFor(event, settings.current, consoleUrl);
-  return isTrustedPetSource(consoleSource)
-    ? { ...consoleSource, role: 'console' as const }
-    : { ...sourceFor(event, window, petUrl), role: 'pet' as const };
+  return requestWithFrame(event).source;
 }
 function syncPet(): void {
   if (!window || window.isDestroyed() || !host) return;
@@ -367,16 +367,23 @@ const startup = app
     const voiceService = companion;
     for (const [action, channel] of Object.entries(DESKTOP_VOICE_IPC))
       if (action !== 'changed')
-        ipcMain.handle(channel, (event, ...args: unknown[]) =>
-          handleDesktopVoiceRequest(
-            requestSource(event),
-            event.senderFrame,
+        ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+          const { source, frame } = requestWithFrame(event);
+          const result = await handleDesktopVoiceRequest(
+            source,
+            frame,
             action as DesktopVoiceAction,
             args,
             activeVoice,
             voiceService,
-          ),
-        );
+          );
+          if (
+            result.ok &&
+            ['setVoiceEnabled', 'saveVoiceSettings', 'saveAsrProvider'].includes(action)
+          )
+            broadcast(DESKTOP_VOICE_IPC.changed);
+          return result;
+        });
     local = new LocalPresentationController(
       activeHost,
       () => ({ available: !!window && !window.isDestroyed(), shown: !!window?.isVisible() }),
@@ -583,7 +590,8 @@ const startup = app
         ipcMain.handle(channel, (event, ...args: unknown[]) =>
           action === 'getDeploymentChoice' ||
           action === 'setDeploymentChoice' ||
-          action === 'completeAgentSetup'
+          action === 'completeAgentSetup' ||
+          action === 'completeLocalVoiceSetup'
             ? handleDeploymentRequest(
                 requestSource(event),
                 action as DeploymentAction,
@@ -638,36 +646,60 @@ const startup = app
       },
     );
     const activeSpeech = speech;
+    const setPlaybackEnabled: Parameters<typeof handleDesktopSpeechRequest>[6] = async (
+      source,
+      targetSession,
+      enabled,
+    ) => {
+      const entry = activeHost.manager.get({
+        pluginId: SPEECH_FEATURE_PLUGIN_ID,
+        instanceId: 'default',
+      });
+      if (!entry) throw new KernelFault('not-ready');
+      const changed = await plugins.handle(
+        source,
+        [{ owner: entry.owner, action: enabled ? 'enable' : 'disable' }],
+        targetSession.isCurrent,
+      );
+      if (!changed.ok) return changed;
+      if (changed.value.operationError) return { ok: false, error: changed.value.operationError };
+      await activeSpeech.refreshSource();
+      if (!(await targetSession.isCurrent())) throw new KernelFault('stale-owner');
+      return activeSpeech.getState();
+    };
+    let settingSpeechEnabled = false;
     for (const [action, channel] of Object.entries(DESKTOP_SPEECH_IPC))
       if (!['changed', 'audio'].includes(action))
-        ipcMain.handle(channel, (event, ...args: unknown[]) =>
-          handleDesktopSpeechRequest(
-            requestSource(event),
-            event.senderFrame,
+        ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+          const { source, frame } = requestWithFrame(event);
+          const result = await handleDesktopSpeechRequest(
+            source,
+            frame,
             action as DesktopSpeechAction,
             args,
             activeSpeech,
             activeCompanion,
-            async (source, targetSession, enabled) => {
-              const entry = activeHost.manager.get({
-                pluginId: SPEECH_FEATURE_PLUGIN_ID,
-                instanceId: 'default',
-              });
-              if (!entry) throw new KernelFault('not-ready');
-              const changed = await plugins.handle(
-                source,
-                [{ owner: entry.owner, action: enabled ? 'enable' : 'disable' }],
-                targetSession.isCurrent,
-              );
-              if (!changed.ok) return changed;
-              if (changed.value.operationError)
-                return { ok: false, error: changed.value.operationError };
-              await activeSpeech.refreshSource();
-              if (!(await targetSession.isCurrent())) throw new KernelFault('stale-owner');
-              return activeSpeech.getState();
+            setPlaybackEnabled,
+            async (source, target, enabled) => {
+              if (settingSpeechEnabled) throw new KernelFault('conflict');
+              settingSpeechEnabled = true;
+              try {
+                const service = await target.setEnabled(enabled);
+                if (!service.ok) return service;
+                const playback = await setPlaybackEnabled(source, target, enabled);
+                if (!playback.ok) return playback;
+                if (playback.value.source !== (enabled ? 'ready' : 'disabled'))
+                  throw new KernelFault('not-ready');
+                return service;
+              } finally {
+                settingSpeechEnabled = false;
+                broadcast(DESKTOP_SPEECH_IPC.changed);
+              }
             },
-          ),
-        );
+          );
+          if (result.ok && action === 'saveTtsProvider') broadcast(DESKTOP_SPEECH_IPC.changed);
+          return result;
+        });
     ipcMain.handle(CONSOLE_IPC.snapshot, (event, ...args: unknown[]) =>
       handleConsoleRequest(sourceFor(event, settings.current, consoleUrl), args, consoleView),
     );

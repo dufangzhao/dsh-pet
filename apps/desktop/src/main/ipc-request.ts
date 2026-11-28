@@ -1,3 +1,4 @@
+import type { WebContents, WebFrameMain } from 'electron';
 import {
   isPetState,
   PET_IPC,
@@ -13,6 +14,46 @@ export interface PetRequestSource {
   frameUrl: string;
   expectedUrl: string;
 }
+type RequestContents = Pick<WebContents, 'id' | 'isDestroyed'>;
+type RequestFrame = Pick<WebFrameMain, 'url'>;
+type RequestWindow = {
+  isDestroyed(): boolean;
+  readonly webContents: RequestContents & { readonly mainFrame: RequestFrame };
+};
+
+export function readPetRequestSource(
+  event: { readonly sender: RequestContents; readonly senderFrame: RequestFrame | null },
+  target: RequestWindow | undefined,
+  expectedUrl: string,
+): { source: PetRequestSource; frame: object | null } {
+  const denied = {
+    source: { senderId: -1, expectedId: -1, mainFrame: false, frameUrl: '', expectedUrl },
+    frame: null,
+  };
+  try {
+    if (!target || target.isDestroyed()) return denied;
+    const contents = target.webContents;
+    const sender = event.sender;
+    if (contents !== sender || contents.isDestroyed()) return denied;
+    const frame = event.senderFrame;
+    if (!frame || frame !== contents.mainFrame) return denied;
+    const id = contents.id;
+    return {
+      source: { senderId: id, expectedId: id, mainFrame: true, frameUrl: frame.url, expectedUrl },
+      frame,
+    };
+  } catch (error) {
+    // An IPC already queued by Electron can arrive after its native window or frame is gone.
+    if (
+      error instanceof Error &&
+      (error.message === 'Object has been destroyed' ||
+        error.message === 'Render frame was disposed before WebFrameMain could be accessed')
+    )
+      return denied;
+    throw error;
+  }
+}
+
 export interface PetActions {
   getSnapshot(): PetSnapshot;
   setInteraction(value: boolean): void;

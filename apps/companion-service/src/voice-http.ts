@@ -92,6 +92,21 @@ export async function voiceHttp(input: {
     }
     return true;
   }
+  if (method === 'POST' && path === '/api/voice/test') {
+    query(url, []);
+    const abort = new AbortController();
+    const closed = () => {
+      if (!response.writableFinished) abort.abort();
+    };
+    response.once('close', closed);
+    try {
+      const view = await voice.testConnection(await body(request), abort.signal);
+      send(response, 200, { ok: true, value: ingress(view, writable) });
+    } finally {
+      response.off('close', closed);
+    }
+    return true;
+  }
   const match =
     /^\/api\/voice\/captures\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})(?:\/(audio|cancel))?$/.exec(path);
   if (match?.[1]) {

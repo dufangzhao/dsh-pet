@@ -28,6 +28,8 @@ it('admits Pet and Settings configuration, with exact Pet cleanup independent of
     readSpeech: unavailable,
     saveProvider: vi.fn<CompanionSpeechSession['saveProvider']>(unavailable),
     catalog: unavailable,
+    setEnabled: unavailable,
+    testConnection: vi.fn<CompanionSpeechSession['testConnection']>(unavailable),
     begin: unavailable,
     reserve: unavailable,
     consumeAudio: unavailable,
@@ -50,11 +52,22 @@ it('admits Pet and Settings configuration, with exact Pet cleanup independent of
   };
   const frame = {};
   const setEnabled = vi.fn(async () => controller.getState());
+  const setSpeechEnabled = vi.fn(() => session.readSpeech());
   const call = (
     caller: Parameters<typeof handleDesktopSpeechRequest>[0],
     action: Parameters<typeof handleDesktopSpeechRequest>[2],
     args: unknown[],
-  ) => handleDesktopSpeechRequest(caller, frame, action, args, controller, service, setEnabled);
+  ) =>
+    handleDesktopSpeechRequest(
+      caller,
+      frame,
+      action,
+      args,
+      controller,
+      service,
+      setEnabled,
+      setSpeechEnabled,
+    );
   const identity = {
     connectionId: 'old-connection',
     utteranceId: 'utterance',
@@ -87,7 +100,9 @@ it('admits Pet and Settings configuration, with exact Pet cleanup independent of
   expect(
     await call(source, 'consume', [{ ...identity, sequence: 1, byteLength: 2 }, new Uint8Array(2)]),
   ).toMatchObject({ ok: false });
-  expect(await call(source, 'consume', [{ ...identity, sequence: 1, byteLength: 3 }])).toMatchObject({
+  expect(
+    await call(source, 'consume', [{ ...identity, sequence: 1, byteLength: 3 }]),
+  ).toMatchObject({
     ok: false,
   });
   const command = {
@@ -106,8 +121,9 @@ it('admits Pet and Settings configuration, with exact Pet cleanup independent of
   await call(settings, 'saveTtsProvider', args);
   expect(session.saveProvider).toHaveBeenCalledWith(command);
   expect(session.saveProvider).toHaveBeenCalledTimes(2);
-  expect(await call(settings, 'readSpeech', [{ connectionId: 'connection', url: 'https://other' }]))
-    .toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+  expect(
+    await call(settings, 'readSpeech', [{ connectionId: 'connection', url: 'https://other' }]),
+  ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
   const enable = { connectionId: 'connection', enabled: true };
   expect(await call(source, 'setEnabled', [{ ...enable, pluginId: 'pet.other' }])).toMatchObject({
     ok: false,
@@ -117,4 +133,16 @@ it('admits Pet and Settings configuration, with exact Pet cleanup independent of
   expect((await call(source, 'setEnabled', [enable])).ok).toBe(true);
   expect(service.speechSession).toHaveBeenLastCalledWith({ connectionId: 'connection' });
   expect(setEnabled).toHaveBeenCalledWith(source, session, true);
+
+  const selection = { providerRef: command.providerRef, bindingId: 'binding' };
+  expect(
+    await call(source, 'testTtsConnection', [{ ...selection, connectionId: 'connection' }]),
+  ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+  expect(session.testConnection).not.toHaveBeenCalled();
+  const test = { ...selection, expectedFeatureRevision: 3 };
+  await call(source, 'testTtsConnection', [{ ...test, connectionId: 'connection' }]);
+  expect(session.testConnection).toHaveBeenCalledExactlyOnceWith(test);
+  expect(controller.playerReady).not.toHaveBeenCalled();
+  await call(source, 'setSpeechEnabled', [enable]);
+  expect(setSpeechEnabled).toHaveBeenCalledExactlyOnceWith(source, session, true);
 });
