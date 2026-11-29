@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 32
+- **Total Sessions**: 33
 - **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1189 | Active |
+| `journal-1.md` | ~1226 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 33 | 2026-11-29 | Deliver avatar.pack@1, dafeiyu, taskbar gravity, high-FPS motion, Pet/Habits console split, and fullscreen clickability | `886b159`, `28a6c8b`, `3d6eb0b`, `c676ceb`, `9834ebc` | `main` |
 | 32 | 2026-11-29 | Fix desktop local-agent-link activation, destroyed-window race, and M1 host-bridge smoke | `ae59264d283de505eca43f28acc393af21c44a71` | `main` |
 | 31 | 2026-11-29 | Establish multi-agent collaborative workflow spec | `55539e36eecbde6989de41b79c9fc26296f4fc64` | `main` |
 | 30 | 2026-11-29 | Repository cleanup, Era-1 retirement, and Trellis alignment | `a3b2dae`, `c7f823a`, `2be3f66`, `b9f90fd` | `main` |
