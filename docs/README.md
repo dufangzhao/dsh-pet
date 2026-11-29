@@ -11,6 +11,7 @@
 | 配置人设、事实和记忆 | [人设与主动记忆](37-persona-and-memory.md) |
 | 配置语音输入和播放 | [共享语音输入](38-shared-voice-input.md)、[共享语音输出](39-shared-speech-output.md) |
 | 接入 QQ 官方机器人或 OneBot | [QQ 接入](40-qq-platform-entry.md) |
+| 换形象、自制形象包并导入 | [形象包指南](43-avatar-pack-guide.md)、[pet-avatar-creator Skill](../.agents/skills/pet-avatar-creator/SKILL.md) |
 
 贡献者从 [AGENTS.md](../AGENTS.md) 进入开发规范。长期约定和架构决策见 [Trellis 共享规格](../.trellis/spec/shared/index.md)和 [ADR](../.trellis/spec/shared/adr/)。需求、推进记录和验收证据从[对应的 Trellis 任务](../.trellis/tasks/)进入，由 [Trellis 工作流](../.trellis/workflow.md)管理。
 

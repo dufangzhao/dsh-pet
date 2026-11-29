@@ -23,7 +23,9 @@
     "dev": "pnpm --filter @pet/desktop build && pnpm --filter @pet/desktop start",
     "test:qa": "node --test --test-reporter=spec qa/probes/*.test.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm test:qa && pnpm lint && pnpm format:check && pnpm build",
-    "test:m1:native": "pnpm build && node qa/probes/m1-native-acceptance.mjs"
+    "test:m1:native": "pnpm build && node qa/probes/m1-native-acceptance.mjs",
+    "avatar:process": "python tools/avatar-pack/process_avatar.py",
+    "avatar:validate": "python tools/avatar-pack/validate_avatar.py"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.5",
