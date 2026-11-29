@@ -51,7 +51,7 @@ export const PET_PREFERENCE_DEFAULTS: Readonly<PetPreferences> = {
   roam: 'calm',
   wake: 'poke',
   self: 'default',
-  hover: ['chat', 'voice'],
+  hover: ['chat', 'theme', 'sound'],
   bubbleFontSize: 100,
   bubbleSpeed: 100,
   glow: 0,
@@ -142,7 +142,7 @@ export const PET_PREFERENCE_PROPERTIES: JsonObject = {
     maxItems: 6,
     uniqueItems: true,
     title: '悬停按钮',
-    default: ['chat', 'voice'],
+    default: PET_PREFERENCE_DEFAULTS.hover,
   },
   bubbleFontSize: {
     type: 'integer',

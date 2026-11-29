@@ -569,6 +569,27 @@ it('keeps owner bootstrap real and binds only admitted inputs with a single dura
   });
 });
 
+it('captures avatar words for the admitted owner binding only', async () => {
+  const f = await setup();
+  const command = { commandId: 'owner-avatar', text: '你好' };
+  await expect(
+    f.runtime.message({ ...command, avatarVocab: { actions: ['\n'], expressions: [] } }),
+  ).rejects.toMatchObject({ error: { code: 'invalid-input' } });
+  const avatarVocab = { actions: ['跳跃'], expressions: ['开心'] };
+  const { messageId } = await f.runtime.message({ ...command, avatarVocab });
+  if (!messageId) throw new Error('missing admitted message');
+  avatarVocab.actions[0] = 'changed';
+  expect(await f.bind(messageId)).toMatchObject({
+    origin: { kind: 'owner' },
+    avatarVocab: { actions: ['跳跃'], expressions: ['开心'] },
+  });
+  await f.finish(messageId);
+  expect(await f.runtime.message(command)).toMatchObject({ status: 'duplicate', messageId });
+  await f.external(origin('qq-avatar'));
+  expect(await f.bind('qq-avatar')).not.toHaveProperty('avatarVocab');
+  await f.finish('qq-avatar');
+});
+
 it('filters private/group canaries before context and shares only public facts', async () => {
   const f = await setup();
   await f.fact('private', 'OWNER_CANARY', { kind: 'owner-private' });

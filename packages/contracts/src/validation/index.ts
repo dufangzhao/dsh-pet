@@ -6,6 +6,8 @@
  * entries happens here.
  */
 
+export { AVATAR_PACK_MANIFEST_SCHEMA, validateAvatarPackManifest } from './avatar-pack.js';
+
 export {
   checkCompatibility,
   validateControlMessage,

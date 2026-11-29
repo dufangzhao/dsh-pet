@@ -7,8 +7,10 @@ import {
   SPEECH_SEGMENT_TIMEOUT_MS,
   SPEECH_VIEW_MAX_BYTES,
   COMPANION_MAX_TEXT,
+  AVATAR_STANDARD_VOCAB,
   isCompanionConversationAudience,
   isCompanionMessageContent,
+  stripAvatarScriptTags,
   type CompanionMessage,
   isSpeechBegin,
   isSpeechCredentialCommand,
@@ -320,9 +322,23 @@ export class SpeechController {
               throw new KernelFault('invalid-input');
           }
         }
-        if (this.redactor.containsValue({ ...message, text }))
+        const prompt = this.runtime.avatarVocabForInput(message.inputId);
+        const speechText = stripAvatarScriptTags(
+          text,
+          prompt && {
+            actions: {
+              ...AVATAR_STANDARD_VOCAB.actions,
+              wave: [...AVATAR_STANDARD_VOCAB.actions.wave, ...prompt.actions],
+            },
+            expressions: {
+              ...AVATAR_STANDARD_VOCAB.expressions,
+              neutral: [...AVATAR_STANDARD_VOCAB.expressions.neutral, ...prompt.expressions],
+            },
+          },
+        );
+        if (this.redactor.containsValue({ ...message, text, speechText }))
           throw new KernelFault('permission-denied');
-        return { ...message, text, role: 'assistant' };
+        return { ...message, text: speechText, role: 'assistant' };
       },
       captureBinding: async (input) => {
         valid();

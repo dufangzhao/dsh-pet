@@ -1,5 +1,6 @@
 /** Browser-safe desktop projections. Service state and local presentation have distinct owners. */
 import type { ApplicationPreferences } from './application.js';
+import type { AvatarPromptVocab } from './avatar-pack.js';
 import type {
   CompanionSnapshot,
   CompanionMessageCommand,
@@ -102,7 +103,8 @@ export interface DesktopCompanionBridge {
   /** Opens only the captured current service Web root, never a renderer-supplied URL/token. */
   openWeb(input: DesktopCompanionTarget): Promise<Result<null>>;
   sendMessage(
-    input: DesktopCompanionTarget & CompanionMessageCommand,
+    input: DesktopCompanionTarget &
+      CompanionMessageCommand & { readonly avatarVocab?: AvatarPromptVocab },
   ): Promise<Result<CompanionCommandReceipt>>;
   stopTask(
     input: DesktopCompanionTarget & CompanionStopCommand & { readonly taskId: string },
@@ -169,6 +171,7 @@ export const DESKTOP_COMPANION_IPC = {
 } as const;
 export const DESKTOP_PRESENTATION_KEYS = [
   'figure',
+  'roam',
   'palette',
   'size',
   'visible',

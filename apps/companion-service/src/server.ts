@@ -15,7 +15,6 @@ import {
   LOCAL_HOST_BRIDGE_PLUGIN_ID,
   LOCAL_HOST_QQ_CONTROL_PATH,
   type CompanionModelView,
-  type CompanionMessageCommand,
   type CompanionTaskCommand,
   type KernelError,
   type Result,
@@ -544,7 +543,9 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
       return;
     }
     if (pathname === '/api/messages') {
-      const value = await options.runtime.message(input as unknown as CompanionMessageCommand);
+      const value = await options.runtime.message(
+        input as unknown as Parameters<CompanionRuntime['message']>[0],
+      );
       send(response, 202, { ok: true, value });
       return;
     }

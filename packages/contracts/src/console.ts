@@ -99,6 +99,7 @@ const STATIC_SETTINGS_DESTINATIONS = [
   'start',
   'persona',
   'appearance',
+  'pet',
   'conversation',
   'voice',
   'qq',

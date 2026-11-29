@@ -31,6 +31,8 @@ export * from './plugin-settings.js';
 export * from './config.js';
 export * from './security.js';
 export * from './application.js';
+export * from './avatar-pack.js';
+export * from './avatar-script.js';
 export * from './pet-preferences.js';
 export * from './presentation.js';
 export * from './companion.js';

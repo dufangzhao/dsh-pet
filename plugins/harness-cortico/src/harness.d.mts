@@ -1,4 +1,5 @@
 import type {
+  AvatarPromptVocab,
   CompanionAgentView,
   CompanionInputOrigin,
   CompanionMaterialSelection,
@@ -137,6 +138,7 @@ export interface HarnessInputBinding {
   readonly currentMaterials: readonly CompanionMaterialRef[];
   readonly currentNotes?: readonly { readonly id: string; readonly text: string }[];
   readonly resolvedInput?: readonly HarnessResolvedImage[];
+  readonly avatarVocab?: AvatarPromptVocab;
   /** Called once outside Core hooks after retirement; failed cleanup does not release its slot. */
   terminal(value: HarnessInputTerminal): Promise<void>;
 }

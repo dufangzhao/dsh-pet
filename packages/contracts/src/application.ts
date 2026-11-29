@@ -13,6 +13,8 @@ export const APPLICATION_PLUGIN_IDS = {
   conversation: 'pet.page-conversation',
 } as const;
 export const APPLICATION_PROFILE_MAX_PROMPT = 16384;
+export const BUILTIN_SVG_FIGURES = ['minimal', 'round'] as const;
+export type BuiltinSvgFigure = (typeof BUILTIN_SVG_FIGURES)[number];
 /**
  * Persisted speech selection of a `pet.profile` v2 document. Kept inline so the
  * stored schema keeps validating every field existing profiles already carry.
@@ -33,7 +35,7 @@ export interface ApplicationPreferences extends PetPreferences {
   replyLanguage: 'zh-CN' | 'en';
   style: 'quiet' | 'natural' | 'lively';
   personaPrompt: string;
-  figure: 'minimal' | 'round';
+  figure: string;
   palette: 'morning' | 'lavender' | 'pine' | 'orange';
   size: 'small' | 'normal' | 'large';
   visible: boolean;
@@ -56,7 +58,7 @@ export const APPLICATION_DEFAULTS: Readonly<ApplicationPreferences> = Object.fre
   style: 'natural',
   personaPrompt:
     'You are a desktop companion. Be attentive, clear and useful. Respond through the available pet tools. Describe only actions that actually succeeded. Ask for missing information when necessary. Respect the human choices and permissions.',
-  figure: 'minimal',
+  figure: 'dafeiyu',
   palette: 'morning',
   size: 'normal',
   visible: true,
@@ -123,7 +125,8 @@ export const APPLICATION_PROFILE_SCHEMA: JsonObject = {
     figure: {
       type: 'string',
       title: '形象',
-      enum: ['minimal', 'round'],
+      minLength: 1,
+      maxLength: 64,
       default: APPLICATION_DEFAULTS.figure,
     },
     palette: {

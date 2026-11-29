@@ -129,7 +129,9 @@ async function setup(options: Record<string, unknown> = {}) {
   const prepare = async (
     text = ' 正式回复🌳。\r\n保留空白。 ',
     clientId = 'speech-client',
-    metadata: Pick<CompanionMessage, 'audience' | 'origins' | 'content' | 'materials'> = {},
+    metadata: Pick<CompanionMessage, 'audience' | 'origins' | 'content' | 'materials'> & {
+      inputId?: string;
+    } = {},
   ): Promise<SpeechBegin> => {
     const before = await active.runtime.snapshot();
     const message = await active.runtime.state('appendMessage', {
@@ -679,6 +681,73 @@ it('streams owned TaskMediaPeer PCM before native completion and publishes termi
   expect(unwrap(await beginSpeechUtterance(f.transport, input))).toEqual(receipt);
   expect(f.peer.snapshot.requestCount).toBe(1);
 }, 20000);
+
+const avatarScriptProse = [
+  '【注意】Check Promise<happy> and <section>. `【跳跃】<开心>`',
+  '~~~',
+  '【点头】<开心>',
+  '~~~',
+].join('\r\n');
+
+it.each([
+  { script: '【打招呼】你好<委屈>', text: '你好' },
+  {
+    script: `${avatarScriptProse}\r\n【跳跃、点头】你好<开心>！ `,
+    text: `${avatarScriptProse}\r\n你好！ `,
+  },
+])(
+  'synthesizes only the spoken text and keeps the original avatar script in history',
+  async ({ script, text }) => {
+    const f = await setup({ expectedText: text });
+    await f.configure();
+    const { input, receipt } = await f.begin(script);
+    const key = await f.reserve(receipt);
+    unwrap(
+      await consumeSpeechAudio(f.transport, key, receipt, async (_header, audio) => {
+        for await (const chunk of audio) expect(chunk.byteLength).toBeGreaterThan(0);
+      }),
+    );
+    expect(f.peer.snapshot.requests.map((request) => request.textSha256)).toEqual([
+      createHash('sha256').update(text).digest('hex'),
+    ]);
+    expect(
+      await f.service.runtime.state('getMessage', {
+        id: input.messageId,
+        eventSequence: input.eventSequence,
+      }),
+    ).toMatchObject({ text: script });
+  },
+);
+
+it('strips the avatar aliases captured for the owner input before speaking its reply', async () => {
+  const text = '你好';
+  const script = '【计个拍】你好<鱼鱼乐>';
+  const f = await setup({ expectedText: text });
+  await f.configure();
+  const owner = await f.service.runtime.message({
+    commandId: 'speech-custom-avatar',
+    text: '试试形象动作',
+    avatarVocab: { actions: ['计个拍'], expressions: ['鱼鱼乐'] },
+  });
+  if (!owner.messageId) throw new Error('Missing owner input');
+  const input = await f.prepare(script, 'speech-client', { inputId: owner.messageId });
+  const receipt = unwrap(await beginSpeechUtterance(f.transport, input));
+  const key = await f.reserve(receipt);
+  unwrap(
+    await consumeSpeechAudio(f.transport, key, receipt, async (_header, audio) => {
+      for await (const chunk of audio) expect(chunk.byteLength).toBeGreaterThan(0);
+    }),
+  );
+  expect(f.peer.snapshot.requests.map((request) => request.textSha256)).toEqual([
+    createHash('sha256').update(text).digest('hex'),
+  ]);
+  expect(
+    await f.service.runtime.state('getMessage', {
+      id: input.messageId,
+      eventSequence: input.eventSequence,
+    }),
+  ).toMatchObject({ inputId: owner.messageId, text: script });
+});
 
 it('streams more than the old whole-buffer cap without a new native attempt', async () => {
   const f = await setup({ frames: 1_100_003, pcmChunkBytes: 8193, fragments: [65536] });

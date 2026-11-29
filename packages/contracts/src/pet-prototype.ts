@@ -1,12 +1,17 @@
-/** M0-only window prototype contract, not the frozen product plugin SDK. */
+import type { AvatarFacing } from './avatar-pack.js';
+
+/** Internal desktop window contract. */
 export const PET_IPC = {
   snapshot: 'pet:prototype:snapshot',
   interaction: 'pet:prototype:interaction',
   dragStart: 'pet:prototype:drag-start',
   dragEnd: 'pet:prototype:drag-end',
+  walkTo: 'pet:prototype:walk-to',
+  stopWalk: 'pet:prototype:stop-walk',
   preview: 'pet:prototype:preview',
   quit: 'pet:prototype:quit',
   changed: 'pet:prototype:changed',
+  cursor: 'pet:prototype:cursor',
 } as const;
 
 export const PET_STATES = ['idle', 'listening', 'thinking', 'replying', 'error'] as const;
@@ -32,7 +37,17 @@ export interface PetSnapshot {
   scaleFactor: number;
   clickThrough: boolean;
   dragging: boolean;
+  velocityX: number;
+  /** Vertical speed in DIP/s, positive downward. */
+  velocityY: number;
+  locomotion: 'still' | 'walking' | 'falling';
+  facing: AvatarFacing;
 }
+
+export type PetWalkTarget = 'left' | 'center' | 'right' | number;
+/** Window-local DIP, or null once the cursor leaves the window. */
+export type PetCursorPoint = { readonly x: number; readonly y: number } | null;
+export const PET_WALK_MAX_SPEED = 1000;
 
 export type PetReply<T> =
   | { ok: true; value: T }
@@ -45,7 +60,10 @@ export interface PetPrototypeBridge {
   setInteraction(interactive: boolean): Promise<PetReply<PetSnapshot>>;
   beginDrag(): Promise<PetReply<PetSnapshot>>;
   endDrag(): Promise<PetReply<PetSnapshot>>;
+  walkTo(target: PetWalkTarget, speedPxPerSec?: number): Promise<PetReply<PetSnapshot>>;
+  stopWalk(): Promise<PetReply<PetSnapshot>>;
   previewState(state: PetState): Promise<PetReply<PetSnapshot>>;
   quit(): Promise<PetReply<null>>;
   onSnapshot(listener: (snapshot: PetSnapshot) => void): () => void;
+  onCursor?(listener: (point: PetCursorPoint) => void): () => void;
 }

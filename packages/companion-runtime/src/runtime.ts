@@ -41,6 +41,8 @@ import {
   type CompanionEventPage,
   type CompanionFactCommand,
   type CompanionMessageCommand,
+  isAvatarPromptVocab,
+  type AvatarPromptVocab,
   type CompanionSnapshot,
   type CompanionTask,
   type CompanionTaskCommand,
@@ -160,6 +162,7 @@ interface RuntimeInput {
   admission: CompanionInputAdmission;
   readonly message: CompanionMessage;
   readonly grant: RuntimeInputGrant;
+  readonly avatarVocab?: AvatarPromptVocab;
   readonly controller: AbortController;
   readonly signal: AbortSignal;
   readonly source: string;
@@ -232,6 +235,7 @@ export class CompanionRuntime {
   private readonly listeners = new Set<() => void>();
   private readonly work = new Map<string, ActiveWork>();
   private readonly inputs = new Map<string, RuntimeInput>();
+  private readonly recentAvatarVocab = new Map<string, AvatarPromptVocab>();
   private readonly ownerLifetime = new AbortController();
   private inputPorts: RuntimeInputPorts = {};
   private readonly inputListeners = new Set<
@@ -316,6 +320,11 @@ export class CompanionRuntime {
   onChanged(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  avatarVocabForInput(inputId: string | null | undefined): AvatarPromptVocab | undefined {
+    if (inputId == null) return undefined;
+    return this.inputs.get(inputId)?.avatarVocab ?? this.recentAvatarVocab.get(inputId);
   }
 
   notify(): void {
@@ -945,6 +954,7 @@ export class CompanionRuntime {
   private async dispatchInput(
     id: string,
     offered: RuntimeInputGrant,
+    avatarVocab?: AvatarPromptVocab,
   ): Promise<{ queued: boolean }> {
     if (!isCompanionRecordId(id) || offered.origin.inputId !== id)
       throw new KernelFault('invalid-input');
@@ -978,6 +988,7 @@ export class CompanionRuntime {
       admission,
       message,
       grant,
+      ...(avatarVocab === undefined ? {} : { avatarVocab }),
       controller,
       signal,
       source,
@@ -988,6 +999,13 @@ export class CompanionRuntime {
       bound: false,
     };
     this.inputs.set(id, input);
+    if (avatarVocab && admission.origin.kind === 'owner') {
+      this.recentAvatarVocab.set(id, avatarVocab);
+      if (this.recentAvatarVocab.size > 200) {
+        const oldest = this.recentAvatarVocab.keys().next().value;
+        if (oldest !== undefined) this.recentAvatarVocab.delete(oldest);
+      }
+    }
     if (baseline && cueEnd !== null)
       this.memoryAdmissions.set(id, { text: message.text, cueEnd, baseline, source, owner });
     try {
@@ -1020,7 +1038,16 @@ export class CompanionRuntime {
     }
   }
 
-  async message(command: CompanionMessageCommand): Promise<CompanionCommandReceipt> {
+  async message({
+    avatarVocab,
+    ...command
+  }: CompanionMessageCommand & {
+    readonly avatarVocab?: AvatarPromptVocab;
+  }): Promise<CompanionCommandReceipt> {
+    if (avatarVocab !== undefined && !isAvatarPromptVocab(avatarVocab))
+      throw new KernelFault('invalid-input');
+    // The vocabulary belongs to this delivery, outside the durable command fingerprint.
+    const capturedVocab = avatarVocab === undefined ? undefined : structuredClone(avatarVocab);
     this.requireInteraction();
     this.pendingInputs++;
     let reserved = false;
@@ -1052,7 +1079,7 @@ export class CompanionRuntime {
       try {
         const origin = accepted.message.origins?.[0];
         if (!origin || origin.kind !== 'owner') throw new KernelFault('permission-denied');
-        await this.dispatchInput(accepted.message.id, this.ownerInputGrant(origin));
+        await this.dispatchInput(accepted.message.id, this.ownerInputGrant(origin), capturedVocab);
       } catch (error) {
         this.memoryAdmissions.delete(accepted.message.id);
         this.agentStatus = 'unavailable';
@@ -1630,6 +1657,7 @@ export class CompanionRuntime {
           currentMaterials: structuredClone(registered.message.materials ?? []),
           currentNotes,
           ...(images.length ? { resolvedInput: images } : {}),
+          ...(registered.avatarVocab === undefined ? {} : { avatarVocab: registered.avatarVocab }),
           terminal: (value) => this.finishInput(registered, value),
         } satisfies HarnessInputBinding;
       },
