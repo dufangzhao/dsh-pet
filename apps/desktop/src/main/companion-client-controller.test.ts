@@ -59,7 +59,9 @@ async function fixture(
 ) {
   const responses = new Set<ServerResponse>();
   const messages: string[] = [];
+  const messageCommands: unknown[] = [];
   let failReads = false;
+  let rejectsAvatarVocab = false;
   let streamsOpened = 0;
   let snapshotReads = 0;
   let receiptGate: Promise<void> | null = null;
@@ -98,7 +100,15 @@ async function fixture(
       });
       request.on('end', () => {
         const command = JSON.parse(body);
-        if (request.url === '/api/messages') messages.push(command.text);
+        if (request.url === '/api/messages') {
+          messages.push(command.text);
+          messageCommands.push(command);
+          if (rejectsAvatarVocab && Object.hasOwn(command, 'avatarVocab')) {
+            response.statusCode = 400;
+            response.end(JSON.stringify({ ok: false, error: makeError('invalid-input') }));
+            return;
+          }
+        }
         const serialized = JSON.stringify({
           ok: true,
           value: {
@@ -170,6 +180,10 @@ async function fixture(
     controller,
     host,
     messages,
+    messageCommands,
+    rejectAvatarVocab: () => {
+      rejectsAvatarVocab = true;
+    },
     baseUrl,
     abort,
     streamsOpened: () => streamsOpened,
@@ -1124,6 +1138,85 @@ describe('shared desktop contract seam', () => {
     frameUrl: 'file:///pet.html',
     expectedUrl: 'file:///pet.html',
   };
+
+  it('passes optional avatar words from the pet bridge to HTTP and rejects invalid vocab', async () => {
+    const { controller, baseUrl, messageCommands } = await fixture();
+    const connected = await controller.connect({
+      baseUrl,
+      token: 't'.repeat(24),
+      expectedRevision: 1,
+    });
+    if (!connected.ok || !connected.value.connectionId) throw new Error('connect failed');
+    const pet = createDesktopCompanionBridge(
+      async (channel, ...args) => {
+        expect(channel).toBe(DESKTOP_COMPANION_IPC.sendMessage);
+        return handleDesktopCompanionRequest(petSource, 'sendMessage', args, controller);
+      },
+      () => () => {},
+      () => () => {},
+    );
+    const target = { connectionId: connected.value.connectionId };
+    const command = { ...target, commandId: 'tagged', text: ' 你好 ' };
+    const avatarVocab = { actions: ['跳跃'], expressions: ['开心'] };
+    expect(await pet.sendMessage({ ...command, avatarVocab })).toMatchObject({ ok: true });
+    expect(await pet.sendMessage({ ...command, commandId: 'plain' })).toMatchObject({ ok: true });
+    const invalid = {
+      ...command,
+      commandId: 'invalid',
+      avatarVocab: { ...avatarVocab, actions: ['\n'] },
+    };
+    const rejected = { ok: false, error: { code: 'invalid-input' } };
+    expect(await pet.sendMessage(invalid)).toMatchObject(rejected);
+    expect(await controller.sendMessage(invalid)).toMatchObject(rejected);
+    expect(messageCommands).toEqual([
+      { commandId: 'tagged', text: '你好', avatarVocab },
+      { commandId: 'plain', text: '你好' },
+    ]);
+  });
+
+  it('retries a legacy remote once with the same command ID and omits vocab for that connection', async () => {
+    const { controller, baseUrl, messageCommands, rejectAvatarVocab } = await fixture();
+    rejectAvatarVocab();
+    const connected = await controller.connect({
+      baseUrl,
+      token: 't'.repeat(24),
+      expectedRevision: 1,
+    });
+    if (!connected.ok || !connected.value.connectionId) throw new Error('connect failed');
+    const { connectionId } = connected.value;
+    const avatarVocab = { actions: ['跳跃'], expressions: ['开心'] };
+    const text = '你好';
+    for (const commandId of ['first', 'second']) {
+      expect(
+        await controller.sendMessage({ connectionId, commandId, text, avatarVocab }),
+      ).toMatchObject({
+        ok: true,
+        value: { commandId },
+      });
+    }
+    const reconnected = await controller.connect({
+      baseUrl,
+      token: 't'.repeat(24),
+      expectedRevision: connected.value.configRevision,
+    });
+    if (!reconnected.ok || !reconnected.value.connectionId) throw new Error('reconnect failed');
+    expect(reconnected.value.connectionId).not.toBe(connectionId);
+    expect(
+      await controller.sendMessage({
+        connectionId: reconnected.value.connectionId,
+        commandId: 'third',
+        text,
+        avatarVocab,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(messageCommands).toEqual([
+      { commandId: 'first', text, avatarVocab },
+      { commandId: 'first', text },
+      { commandId: 'second', text },
+      { commandId: 'third', text, avatarVocab },
+      { commandId: 'third', text },
+    ]);
+  });
 
   it('requires remote deployment and a trusted pet frame, with credential management reserved for settings', async () => {
     const { controller, baseUrl, host } = await fixture();

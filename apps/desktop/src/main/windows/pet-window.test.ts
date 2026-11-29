@@ -1,8 +1,10 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
-import type { PetSnapshot, PetState } from '@pet/contracts';
+import type { PetCursorPoint, PetSnapshot, PetState } from '@pet/contracts';
 
 import type { DisplayFacade, ElectronFacade, WindowFacade } from './electron-runtime.js';
+import type { GroundedPetPosition } from './pet-geometry.js';
+import { groundedPetPosition } from './pet-position.js';
 import { createPetWindow, type PetWindowDependencies } from './pet-window.js';
 
 interface MockWindow extends WindowFacade {
@@ -10,6 +12,10 @@ interface MockWindow extends WindowFacade {
   bounds: { x: number; y: number; width: number; height: number };
   destroyed: boolean;
   visible: boolean;
+  focused: boolean;
+  setAlwaysOnTop: Mock<NonNullable<WindowFacade['setAlwaysOnTop']>>;
+  setVisibleOnAllWorkspaces: Mock<NonNullable<WindowFacade['setVisibleOnAllWorkspaces']>>;
+  moveTop: Mock<() => void>;
   ignoreMouseCalls: Array<{ ignore: boolean; options?: { forward?: boolean } }>;
   listeners: Map<string, Array<(...args: unknown[]) => void>>;
   emit(event: string): void;
@@ -31,6 +37,20 @@ const secondary: DisplayFacade = {
   scaleFactor: 1.5,
 };
 
+const secondaryA: DisplayFacade = {
+  ...primary,
+  id: 2,
+  bounds: { ...primary.bounds, x: -1920 },
+  workArea: { ...primary.workArea, x: -1920 },
+};
+
+const secondaryB: DisplayFacade = {
+  ...primary,
+  id: 3,
+  bounds: { ...primary.bounds, x: -3840 },
+  workArea: { ...primary.workArea, x: -3840 },
+};
+
 function createHarness(
   overrides: {
     displays?: DisplayFacade[];
@@ -47,6 +67,10 @@ function createHarness(
     bounds = { x: 0, y: 0, width: 0, height: 0 };
     destroyed = false;
     visible = false;
+    focused = false;
+    setAlwaysOnTop: MockWindow['setAlwaysOnTop'] = vi.fn();
+    setVisibleOnAllWorkspaces: MockWindow['setVisibleOnAllWorkspaces'] = vi.fn();
+    moveTop = vi.fn<() => void>();
     ignoreMouseCalls: Array<{ ignore: boolean; options?: { forward?: boolean } }> = [];
     listeners = new Map<string, Array<(...args: unknown[]) => void>>();
     setBoundsCalls: Array<{ x: number; y: number; width: number; height: number }> = [];
@@ -81,8 +105,12 @@ function createHarness(
     isVisible(): boolean {
       return this.visible;
     }
+    isFocused(): boolean {
+      return this.focused;
+    }
     showInactive(): void {
       this.visible = true;
+      this.emit('show');
     }
     destroy(): void {
       this.destroyed = true;
@@ -102,6 +130,7 @@ function createHarness(
       return overrides.loadFile ? overrides.loadFile() : Promise.resolve();
     }
     emit(event: string): void {
+      if (event === 'hide') this.visible = false;
       for (const listener of this.listeners.get(event) ?? []) listener();
     }
   }
@@ -150,6 +179,363 @@ const baseOptions = {
   onSnapshot: (): void => {},
 };
 
+describe('pet window locomotion', () => {
+  beforeEach(() =>
+    vi.useFakeTimers({
+      toFake: ['setInterval', 'setTimeout', 'clearInterval', 'clearTimeout', 'performance'],
+    }),
+  );
+  afterEach(() => vi.useRealTimers());
+
+  function motionHarness(savedX: number) {
+    const h = createHarness();
+    const onSnapshot = vi.fn<(snapshot: PetSnapshot) => void>();
+    const onGroundedPosition = vi.fn<(position: GroundedPetPosition) => void>();
+    const controller = createPetWindow(
+      { ...baseOptions, onSnapshot, onGroundedPosition },
+      { electron: h.electron, savedPosition: { x: savedX }, footInsetDip: 9 },
+    );
+    const window = h.windows[0]!;
+    window.emit('ready-to-show');
+    return { ...h, controller, window, onSnapshot, onGroundedPosition };
+  }
+
+  it('restores X and reports the grounded position after a walk along the new inset', () => {
+    const { controller, window, onGroundedPosition } = motionHarness(200);
+    expect(window.getBounds()).toMatchObject({ x: 200, y: 629 });
+    expect(onGroundedPosition).toHaveBeenCalledExactlyOnceWith({ x: 200, displayId: 1 });
+    controller.setGroundInset(20);
+    expect(window.getBounds()).toMatchObject({ x: 200, y: 640 });
+    controller.walkTo('left', 500);
+    vi.advanceTimersByTime(160);
+    expect(controller.getSnapshot().locomotion).toBe('walking');
+    expect(groundedPetPosition(controller.getSnapshot())).toEqual({ x: 120, displayId: 1 });
+    expect(onGroundedPosition).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
+    expect(window.getBounds()).toMatchObject({ x: 0, y: 640 });
+    expect(onGroundedPosition.mock.lastCall).toEqual([{ x: 0, displayId: 1 }]);
+    controller.dispose();
+  });
+
+  it('throws upward on release, accelerates downward and publishes the landing immediately', () => {
+    const { controller, window, moveCursor, onSnapshot, onGroundedPosition } = motionHarness(300);
+    controller.beginDrag();
+    moveCursor({ x: 32, y: -180 });
+    vi.advanceTimersByTime(16);
+    const released = window.getBounds();
+    controller.endDrag();
+    expect(controller.getSnapshot()).toMatchObject({
+      locomotion: 'falling',
+      dragging: false,
+      velocityY: -420,
+    });
+    controller.walkTo('left');
+    vi.advanceTimersByTime(16);
+    expect(window.getBounds().x).toBeGreaterThan(released.x);
+    expect(window.getBounds().y).toBeLessThan(released.y);
+    vi.advanceTimersByTime(320);
+    expect(controller.getSnapshot().velocityY).toBeGreaterThan(0);
+    expect(onGroundedPosition).toHaveBeenCalledTimes(1);
+    expect(groundedPetPosition(controller.getSnapshot())).toBeNull();
+
+    vi.advanceTimersByTime(500);
+    const landed = window.getBounds();
+    expect(landed.y).toBe(629);
+    expect(onSnapshot.mock.lastCall?.[0]).toMatchObject({
+      locomotion: 'still',
+      velocityX: 0,
+      velocityY: 0,
+      bounds: landed,
+    });
+    expect(onGroundedPosition.mock.lastCall).toEqual([{ x: landed.x, displayId: 1 }]);
+    controller.dispose();
+  });
+
+  it('bounces off the side, clamps an upward throw at the work-area top, and can be caught', () => {
+    const { controller, window, moveCursor } = motionHarness(1500);
+    controller.beginDrag();
+    moveCursor({ x: 100, y: -650 });
+    vi.advanceTimersByTime(16);
+    controller.endDrag();
+    vi.advanceTimersByTime(16);
+    expect(controller.getSnapshot()).toMatchObject({
+      bounds: { x: 1540, y: 0 },
+      locomotion: 'falling',
+      facing: 'left',
+      velocityY: 0,
+    });
+    expect(controller.getSnapshot().velocityX).toBeLessThan(0);
+    vi.advanceTimersByTime(16);
+    const caught = window.getBounds();
+    expect(caught.x).toBeLessThan(1540);
+    controller.beginDrag();
+    vi.advanceTimersByTime(160);
+    expect(controller.getSnapshot()).toMatchObject({
+      bounds: caught,
+      dragging: true,
+      locomotion: 'still',
+      velocityX: 0,
+      velocityY: 0,
+    });
+    controller.dispose();
+  });
+
+  it('starts falling on blur and lands immediately when reduced motion is enabled', () => {
+    const { controller, window, moveCursor, onGroundedPosition } = motionHarness(500);
+    controller.beginDrag();
+    moveCursor({ x: 0, y: -200 });
+    vi.advanceTimersByTime(16);
+    window.emit('blur');
+    expect(controller.getSnapshot()).toMatchObject({
+      dragging: false,
+      clickThrough: true,
+      locomotion: 'falling',
+    });
+    controller.setReducedMotion(true);
+    expect(controller.getSnapshot()).toMatchObject({
+      bounds: { x: 500, y: 629 },
+      locomotion: 'still',
+      velocityY: 0,
+    });
+    expect(onGroundedPosition.mock.calls).toEqual([
+      [{ x: 500, displayId: 1 }],
+      [{ x: 500, displayId: 1 }],
+    ]);
+    controller.beginDrag();
+    moveCursor({ x: -10, y: -300 });
+    vi.advanceTimersByTime(16);
+    controller.endDrag();
+    expect(window.getBounds()).toMatchObject({ x: 490, y: 629 });
+    controller.dispose();
+  });
+
+  it.each([false, true])(
+    'samples final cursor movement and emits release synchronously (reducedMotion=%s)',
+    (reduced) => {
+      const { controller, window, moveCursor, onSnapshot } = motionHarness(300);
+      const start = window.getBounds();
+      controller.setReducedMotion(reduced);
+      controller.beginDrag();
+      vi.advanceTimersByTime(7);
+      moveCursor({ x: 10, y: -20 });
+      expect(window.getBounds()).toEqual(start);
+      onSnapshot.mockClear();
+      controller.endDrag();
+      expect(onSnapshot.mock.calls[0]?.[0]).toMatchObject({
+        dragging: false,
+        locomotion: reduced ? 'still' : 'falling',
+        bounds: { x: start.x + 10, y: start.y - 20 },
+      });
+      if (reduced) expect(onSnapshot.mock.lastCall?.[0].bounds.y).toBe(start.y);
+      controller.dispose();
+    },
+  );
+
+  it('lands on the primary display if the pet crosses onto an unplugged display before its next snapshot', () => {
+    const displays = [primary, secondaryA, secondaryB];
+    const h = createHarness({ displays });
+    const onSnapshot = vi.fn<(snapshot: PetSnapshot) => void>();
+    const onGroundedPosition = vi.fn<(position: GroundedPetPosition) => void>();
+    const controller = createPetWindow(
+      { ...baseOptions, onSnapshot, onGroundedPosition },
+      { electron: h.electron, savedPosition: { x: -2300, displayId: secondaryB.id } },
+    );
+    const window = h.windows[0]!;
+    window.emit('ready-to-show');
+    expect(onGroundedPosition).toHaveBeenCalledWith({ x: -2300, displayId: secondaryB.id });
+    controller.beginDrag();
+    expect(groundedPetPosition(controller.getSnapshot())).toBeNull();
+    h.moveCursor({ x: 600, y: -30 });
+    vi.advanceTimersByTime(16);
+    expect(window.getBounds().x).toBe(-1700);
+    expect(onSnapshot.mock.lastCall?.[0].displayId).toBe(secondaryB.id);
+    displays.splice(1, 1);
+    h.emitDisplayEvent('display-removed');
+    expect(onSnapshot.mock.lastCall?.[0]).toMatchObject({
+      dragging: false,
+      locomotion: 'still',
+      displayId: primary.id,
+      bounds: { x: 0, y: 620 },
+    });
+    expect(onGroundedPosition.mock.lastCall).toEqual([{ x: 0, displayId: primary.id }]);
+    controller.dispose();
+  });
+
+  it.each(['hide', 'display', 'closed', 'dispose'] as const)(
+    'ends an active fall on %s',
+    (interruption) => {
+      const { controller, window, moveCursor, emitDisplayEvent } = motionHarness(500);
+      controller.beginDrag();
+      moveCursor({ x: 0, y: -200 });
+      vi.advanceTimersByTime(16);
+      controller.endDrag();
+      expect(controller.getSnapshot().locomotion).toBe('falling');
+      if (interruption === 'display') emitDisplayEvent('display-metrics-changed');
+      else if (interruption === 'dispose') controller.dispose();
+      else if (interruption === 'closed') window.destroy();
+      else window.emit('hide');
+      const visible = interruption === 'display';
+      expect(vi.getTimerCount()).toBe(visible ? 1 : 0);
+      expect(controller.getSnapshot()).toMatchObject({ locomotion: 'still', velocityY: 0 });
+      if (!window.destroyed) expect(window.getBounds().y).toBe(629);
+      controller.dispose();
+    },
+  );
+
+  it('walks to a proportional target across the current display bottom without leaving its work area', () => {
+    const h = createHarness({ displays: [primary, secondary] });
+    const controller = createPetWindow(baseOptions, { electron: h.electron });
+    const window = h.windows[0];
+    if (!window) throw new Error('Missing pet window');
+    window.emit('ready-to-show');
+    window.setPosition(-1000, 300);
+    controller.walkTo(0.25, 200);
+    expect(controller.getSnapshot()).toMatchObject({
+      bounds: { x: -1000, y: 980 },
+      velocityX: -200,
+      facing: 'left',
+      locomotion: 'walking',
+    });
+    vi.advanceTimersByTime(160);
+    expect(window.getBounds().x).toBe(-1032);
+    vi.advanceTimersByTime(6000);
+    expect(controller.getSnapshot()).toMatchObject({
+      bounds: { x: -2015, y: 980 },
+      velocityX: 0,
+      facing: 'left',
+      locomotion: 'still',
+    });
+    controller.dispose();
+  });
+
+  it.each(['interaction', 'drag', 'blur', 'hide', 'display', 'dispose'] as const)(
+    'clears walking immediately on %s',
+    (interruption) => {
+      const h = createHarness();
+      const controller = createPetWindow(baseOptions, { electron: h.electron });
+      const window = h.windows[0];
+      if (!window) throw new Error('Missing pet window');
+      window.emit('ready-to-show');
+      window.setPosition(100, 620);
+      controller.walkTo('right', 250);
+      expect(controller.getSnapshot()).toMatchObject({ locomotion: 'walking', facing: 'right' });
+      vi.advanceTimersByTime(100);
+      if (interruption === 'interaction') controller.setInteraction(true);
+      else if (interruption === 'drag') controller.beginDrag();
+      else if (interruption === 'display') h.emitDisplayEvent('display-metrics-changed');
+      else if (interruption === 'dispose') controller.dispose();
+      else window.emit(interruption);
+      const stoppedAt = window.getBounds().x;
+      expect(controller.getSnapshot()).toMatchObject({ locomotion: 'still', velocityX: 0 });
+      vi.advanceTimersByTime(500);
+      expect(window.getBounds().x).toBe(stoppedAt);
+      controller.dispose();
+    },
+  );
+
+  it('reports a smoothed horizontal drag speed, decays when idle, and clears it on release', () => {
+    const h = createHarness();
+    const controller = createPetWindow(baseOptions, { electron: h.electron });
+    h.windows[0]?.emit('ready-to-show');
+    controller.beginDrag();
+    h.moveCursor({ x: -16, y: 0 });
+    vi.advanceTimersByTime(16);
+    const moved = controller.getSnapshot();
+    expect(moved.velocityX).toBeLessThan(0);
+    expect(moved.velocityX).toBeGreaterThan(-1000);
+    expect(moved).toMatchObject({ facing: 'left', locomotion: 'still', dragging: true });
+    vi.advanceTimersByTime(32);
+    expect(controller.getSnapshot().velocityX).toBeGreaterThan(moved.velocityX);
+    controller.endDrag();
+    expect(controller.getSnapshot()).toMatchObject({ velocityX: 0, dragging: false });
+    controller.dispose();
+  });
+});
+
+describe('fullscreen pet policy', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('reasserts topmost when unfocused and forwards only changed window-local points', () => {
+    const h = createHarness();
+    const onCursor = vi.fn<(point: PetCursorPoint) => void>();
+    const controller = createPetWindow({ ...baseOptions, onCursor }, { electron: h.electron });
+    const window = h.windows[0]!;
+    const { x, y, width } = window.getBounds();
+    expect(window.setAlwaysOnTop).toHaveBeenCalledExactlyOnceWith(true, 'screen-saver');
+    expect(window.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, {
+      visibleOnFullScreen: true,
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    window.emit('ready-to-show');
+
+    h.moveCursor({ x: x + 20, y: y + 10 });
+    vi.advanceTimersByTime(900);
+    expect(onCursor.mock.calls).toEqual([[{ x: 20, y: 10 }]]);
+    expect(window.moveTop).not.toHaveBeenCalled();
+    window.focused = true;
+    vi.advanceTimersByTime(100);
+    expect(window.moveTop).not.toHaveBeenCalled();
+    window.focused = false;
+    window.emit('blur');
+    expect(window.moveTop).toHaveBeenCalledOnce();
+    expect(window.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver');
+
+    controller.beginDrag();
+    vi.advanceTimersByTime(1000);
+    expect(window.moveTop).toHaveBeenCalledOnce();
+    expect(onCursor).toHaveBeenCalledOnce();
+    controller.endDrag();
+    h.moveCursor({ x: x + width, y });
+    vi.advanceTimersByTime(1000);
+    expect(onCursor).toHaveBeenCalledOnce();
+    h.moveCursor({ x: x + 20, y: y + 10 });
+    vi.advanceTimersByTime(50);
+    h.moveCursor({ x: x + width, y });
+    vi.advanceTimersByTime(100);
+    expect(onCursor.mock.calls).toEqual([[{ x: 20, y: 10 }], [{ x: 20, y: 10 }], [null]]);
+    expect(window.moveTop).toHaveBeenCalledTimes(2);
+    controller.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops both guards when either setting turns off and restarts them on show', () => {
+    const h = createHarness();
+    const onCursor = vi.fn<(point: PetCursorPoint) => void>();
+    const controller = createPetWindow({ ...baseOptions, onCursor }, { electron: h.electron });
+    const window = h.windows[0]!;
+    const { x, y } = window.getBounds();
+    window.emit('ready-to-show');
+    h.moveCursor({ x: x + 1, y: y + 1 });
+    vi.advanceTimersByTime(50);
+    controller.setTopmostPolicy({ alwaysOnTop: true, allowOverFullscreen: false });
+    expect(window.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'normal');
+    expect(window.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(true, {
+      visibleOnFullScreen: false,
+    });
+    expect(onCursor.mock.calls).toEqual([[{ x: 1, y: 1 }]]);
+    expect(vi.getTimerCount()).toBe(0);
+    controller.setTopmostPolicy({ alwaysOnTop: false, allowOverFullscreen: true });
+    vi.advanceTimersByTime(1000);
+    expect(window.setAlwaysOnTop).toHaveBeenLastCalledWith(false);
+    expect(window.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(false);
+    expect(window.moveTop).not.toHaveBeenCalled();
+    expect(onCursor).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    controller.setTopmostPolicy({ alwaysOnTop: true, allowOverFullscreen: true });
+    expect(vi.getTimerCount()).toBe(2);
+    vi.advanceTimersByTime(50);
+    window.emit('hide');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(onCursor.mock.calls).toEqual([[{ x: 1, y: 1 }], [{ x: 1, y: 1 }]]);
+    window.showInactive();
+    expect(vi.getTimerCount()).toBe(2);
+    window.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('createPetWindow 创建与安全基线', () => {
   it('拒绝缺失的构建产物路径与回调', () => {
     expect(() =>
@@ -173,7 +559,7 @@ describe('createPetWindow 创建与安全基线', () => {
     const options = harness.windows[0]?.options ?? {};
     expect(options['transparent']).toBe(true);
     expect(options['frame']).toBe(false);
-    expect(options['alwaysOnTop']).toBe(true);
+    expect(harness.windows[0]?.setAlwaysOnTop).toHaveBeenCalledWith(true, 'screen-saver');
     expect(options['show']).toBe(false);
     expect(options['skipTaskbar']).toBe(true);
     expect(options['resizable']).toBe(false);
@@ -197,6 +583,32 @@ describe('createPetWindow 创建与安全基线', () => {
 
     window.emit('ready-to-show');
     expect(window.visible).toBe(true);
+    controller.dispose();
+  });
+
+  it('ready-to-show 遵循当前可见设置，隐藏时拒绝交互与拖拽', () => {
+    const harness = createHarness();
+    const controller = createPetWindow(
+      { ...baseOptions, shouldShowOnReady: () => false },
+      { electron: harness.electron },
+    );
+    const window = harness.windows[0]!;
+    const show = vi.spyOn(window, 'showInactive');
+    window.emit('ready-to-show');
+    expect(show).not.toHaveBeenCalled();
+    controller.setInteraction(true);
+    controller.beginDrag();
+    expect(controller.getSnapshot()).toMatchObject({ dragging: false, clickThrough: true });
+    expect(window.ignoreMouseCalls).toEqual([{ ignore: true, options: { forward: true } }]);
+
+    window.showInactive();
+    controller.setInteraction(true);
+    controller.beginDrag();
+    window.emit('hide');
+    controller.setInteraction(true);
+    controller.beginDrag();
+    expect(controller.getSnapshot()).toMatchObject({ dragging: false, clickThrough: true });
+    expect(window.ignoreMouseCalls.at(-1)?.ignore).toBe(true);
     controller.dispose();
   });
 
@@ -252,6 +664,7 @@ describe('交互与穿透切换', () => {
       snapshotDebounceMs: 0,
     });
     const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
     window.ignoreMouseCalls.length = 0;
 
     controller.setInteraction(true);
@@ -275,6 +688,7 @@ describe('交互与穿透切换', () => {
       snapshotDebounceMs: 0,
     });
     const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
     window.ignoreMouseCalls.length = 0;
     controller.setInteraction(true);
     controller.setInteraction(true);
@@ -290,6 +704,7 @@ describe('交互与穿透切换', () => {
       snapshotDebounceMs: 0,
     });
     const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
     controller.setInteraction(true);
     controller.beginDrag();
     expect(controller.getSnapshot().dragging).toBe(true);
@@ -317,7 +732,9 @@ describe('拖拽几何', () => {
       { ...baseOptions, onSnapshot: (snapshot) => snapshots.push(snapshot) },
       { electron: harness.electron, snapshotDebounceMs: 0, ...deps },
     );
-    return { harness, controller, snapshots, window: harness.windows[0] as MockWindow };
+    const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
+    return { harness, controller, snapshots, window };
   }
 
   it('只按光标 DIP 差值移动，渲染器不参与坐标', () => {
@@ -343,6 +760,7 @@ describe('拖拽几何', () => {
       snapshotDebounceMs: 0,
     });
     const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
     const start = window.getBounds();
     controller.beginDrag();
     harness.moveCursor({ x: -2500, y: 300 });
@@ -454,6 +872,7 @@ describe('状态与生命周期', () => {
       snapshotDebounceMs: 0,
     });
     const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
     controller.beginDrag();
     controller.dispose();
     expect(window.destroyed).toBe(true);
@@ -498,7 +917,9 @@ describe('拖拽期间的穿透不变式', () => {
       { ...baseOptions, onSnapshot: (snapshot) => snapshots.push(snapshot) },
       { electron: harness.electron, snapshotDebounceMs: 0, ...deps },
     );
-    return { harness, controller, snapshots, window: harness.windows[0] as MockWindow };
+    const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
+    return { harness, controller, snapshots, window };
   }
 
   it('拖拽途中 pointerleave 清零 hover 意图但绝不开启原生穿透', () => {
@@ -567,6 +988,7 @@ describe('拖拽期间的穿透不变式', () => {
 
   it('松手后重复 beginDrag/endDrag 不叠加计时器，也不改变 hover 意图', () => {
     const { controller, window } = make({ dragTimeoutMs: 1_000, dragTickMs: 100 });
+    const guardTimers = vi.getTimerCount();
     controller.setInteraction(true);
     controller.beginDrag();
     controller.endDrag();
@@ -583,7 +1005,7 @@ describe('拖拽期间的穿透不变式', () => {
     vi.advanceTimersByTime(5_000);
     expect(controller.getSnapshot().dragging).toBe(false);
     expect(window.ignoreMouseCalls.length).toBe(calls);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(guardTimers);
     controller.dispose();
   });
 
@@ -689,9 +1111,11 @@ describe('拖拽结束后的完整可见恢复', () => {
       { electron: harness.electron, snapshotDebounceMs: 0 },
     );
     const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
     controller.beginDrag();
     // 拖到主屏右下角之外，只剩一条边在屏幕上。
-    window.setBounds({ x: 1870, y: 900, width: 380, height: 420 });
+    const start = window.getBounds();
+    harness.moveCursor({ x: 900 + 1870 - start.x, y: 500 + 900 - start.y });
     controller.endDrag();
 
     const bounds = window.getBounds();
@@ -713,6 +1137,7 @@ describe('拖拽结束后的完整可见恢复', () => {
       snapshotDebounceMs: 0,
     });
     const window = harness.windows[0] as MockWindow;
+    window.emit('ready-to-show');
     const start = window.getBounds();
     controller.beginDrag();
     // 把光标拖到主屏右下角之外，跟手位置本身就已经越界。
@@ -735,11 +1160,11 @@ describe('拖拽结束后的完整可见恢复', () => {
     controller.dispose();
   });
 
-  it('小屏放不下整个窗口时，结束时仍尽量多留可见像素', () => {
+  it('小屏启动和拖拽结束时原生窗口都不覆盖整屏', () => {
     const tiny: DisplayFacade = {
       id: 9,
-      bounds: { x: 0, y: 0, width: 320, height: 240 },
-      workArea: { x: 0, y: 0, width: 320, height: 200 },
+      bounds: { x: 0, y: 0, width: 360, height: 400 },
+      workArea: { x: 0, y: 0, width: 360, height: 400 },
       scaleFactor: 1,
     };
     const harness = createHarness({ displays: [tiny], cursor: { x: 0, y: 0 } });
@@ -748,16 +1173,13 @@ describe('拖拽结束后的完整可见恢复', () => {
       snapshotDebounceMs: 0,
     });
     const window = harness.windows[0] as MockWindow;
+    const grounded = { x: 0, y: 1, width: 360, height: 399 };
+    expect(window.getBounds()).toEqual(grounded);
+    window.emit('ready-to-show');
     controller.beginDrag();
-    window.setBounds({ x: -2000, y: -2000, width: 380, height: 420 });
+    harness.moveCursor({ x: 50, y: 50 });
     controller.endDrag();
-    const bounds = window.getBounds();
-    // 小屏放不下整个窗口：窗口盖满工作区，可见面积最大化（不再只留 48DIP 透明边）。
-    expect(bounds.x).toBeLessThanOrEqual(tiny.workArea.x);
-    expect(bounds.y).toBeLessThanOrEqual(tiny.workArea.y);
-    expect(bounds.x + bounds.width).toBeGreaterThanOrEqual(tiny.workArea.x + tiny.workArea.width);
-    expect(bounds.y + bounds.height).toBeGreaterThanOrEqual(tiny.workArea.y + tiny.workArea.height);
-    expect(bounds.width).toBe(380);
+    expect(window.getBounds()).toEqual(grounded);
     controller.dispose();
   });
 });
@@ -880,6 +1302,33 @@ describe('屏幕变化后的可见恢复', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    { removed: secondaryA, expected: primary, x: 0 },
+    { removed: secondaryB, expected: secondaryA, x: -1700 },
+  ])('移除显示器 $removed.id 后在显示器 $expected.id 贴地', ({ removed, expected, x }) => {
+    const displays = [primary, secondaryA, secondaryB];
+    const harness = createHarness({ displays });
+    const onSnapshot = vi.fn<(snapshot: PetSnapshot) => void>();
+    const controller = createPetWindow(
+      { ...baseOptions, onSnapshot },
+      { electron: harness.electron, savedPosition: { x: -1700, displayId: secondaryA.id } },
+    );
+    expect(onSnapshot.mock.lastCall?.[0]).toMatchObject({
+      displayId: secondaryA.id,
+      bounds: { x: -1700, y: 620 },
+    });
+
+    displays.splice(displays.indexOf(removed), 1);
+    harness.emitDisplayEvent('display-removed');
+
+    expect(onSnapshot.mock.lastCall?.[0]).toMatchObject({
+      displayId: expected.id,
+      bounds: { x, y: 620 },
+    });
+    expect(harness.windows[0]?.getBounds()).toMatchObject({ x, y: 620 });
+    controller.dispose();
   });
 
   it('副屏被移除后窗口回到主屏可见区域', () => {

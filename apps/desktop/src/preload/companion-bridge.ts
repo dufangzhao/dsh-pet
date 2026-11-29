@@ -18,8 +18,8 @@ import {
   type DesktopPresentationSnapshot,
   type Result,
 } from '@pet/contracts';
-type Invoke = (channel: string, ...args: unknown[]) => Promise<unknown>;
-function call<T>(invoke: Invoke, channel: string, count: number) {
+export type Invoke = (channel: string, ...args: unknown[]) => Promise<unknown>;
+export function call<T>(invoke: Invoke, channel: string, count: number) {
   return async (...args: unknown[]): Promise<Result<T>> => {
     if (args.length !== count) return { ok: false, error: makeError('invalid-input', false) };
     try {
@@ -29,7 +29,7 @@ function call<T>(invoke: Invoke, channel: string, count: number) {
     }
   };
 }
-function subscription(listen: (listener: () => void) => () => void) {
+export function subscription(listen: (listener: () => void) => () => void) {
   return (listener: () => void): (() => void) => {
     if (typeof listener !== 'function') throw new TypeError('Expected callback');
     return listen(listener);

@@ -1,0 +1,327 @@
+{
+  "schemaVersion": 1,
+  "id": "dafeiyu",
+  "name": "大肥鱼",
+  "version": "1.0.0",
+  "author": "dsh-pet",
+  "license": "MIT",
+  "description": "蓝发鲸鱼尾小女仆，自带眨眼呼吸、侧身走动、拎起晃腿与全套微表情。",
+  "renderer": "sprite",
+  "preview": "preview.webp",
+  "canvas": {
+    "width": 320,
+    "height": 320
+  },
+  "anchors": {
+    "footBaselineY": 0.94
+  },
+  "hitRegions": {
+    "head": [
+      {
+        "kind": "polygon",
+        "points": [
+          {
+            "x": 0.3781,
+            "y": 0.1125
+          },
+          {
+            "x": 0.4469,
+            "y": 0.1
+          },
+          {
+            "x": 0.6031,
+            "y": 0.1938
+          },
+          {
+            "x": 0.725,
+            "y": 0.3719
+          },
+          {
+            "x": 0.7031,
+            "y": 0.5375
+          },
+          {
+            "x": 0.2219,
+            "y": 0.5219
+          },
+          {
+            "x": 0.2125,
+            "y": 0.3688
+          }
+        ]
+      }
+    ],
+    "body": [
+      {
+        "kind": "polygon",
+        "points": [
+          {
+            "x": 0.7063,
+            "y": 0.5406
+          },
+          {
+            "x": 0.7812,
+            "y": 0.625
+          },
+          {
+            "x": 0.7281,
+            "y": 0.8406
+          },
+          {
+            "x": 0.5531,
+            "y": 0.9375
+          },
+          {
+            "x": 0.3656,
+            "y": 0.9344
+          },
+          {
+            "x": 0.2219,
+            "y": 0.5906
+          },
+          {
+            "x": 0.2531,
+            "y": 0.5406
+          }
+        ]
+      }
+    ]
+  },
+  "physics": {
+    "idleBreathAmp": 0.02,
+    "idleBreathPeriodMs": 2800,
+    "grabSwingStiffness": 0.14,
+    "grabSwingDamping": 0.84,
+    "grabMaxTiltDeg": 14,
+    "landSquashAmp": 0.22,
+    "walkSpeedPxPerSec": 78
+  },
+  "states": {
+    "idle": {
+      "src": "assets/idle.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 15,
+      "fps": 10,
+      "loop": true
+    },
+    "listening": {
+      "src": "assets/listening.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "thinking": {
+      "src": "assets/thinking.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "replying": {
+      "src": "assets/replying.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 2,
+      "fps": 10,
+      "loop": true
+    },
+    "error": {
+      "src": "assets/error.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "grab": {
+      "src": "assets/grab.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 4,
+      "fps": 12,
+      "loop": true
+    },
+    "walk": {
+      "src": "assets/walk.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 4,
+      "fps": 10,
+      "loop": true,
+      "defaultFacing": "left"
+    }
+  },
+  "expressions": {
+    "happy": {
+      "src": "assets/expressions/happy.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "blush": {
+      "src": "assets/expressions/blush.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "surprised": {
+      "src": "assets/expressions/surprised.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "thinking": {
+      "src": "assets/expressions/thinking.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "sad": {
+      "src": "assets/expressions/sad.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "sleepy": {
+      "src": "assets/expressions/sleepy.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "dizzy": {
+      "src": "assets/expressions/dizzy.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "wink": {
+      "src": "assets/expressions/wink.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "pat": {
+      "src": "assets/expressions/pat.webp",
+      "frameWidth": 320,
+      "frameHeight": 320,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  },
+  "actions": {
+    "jump": {
+      "procedural": "jump",
+      "expression": "happy",
+      "durationMs": 550
+    },
+    "wave": {
+      "clip": {
+        "src": "assets/expressions/wink.webp",
+        "frameWidth": 320,
+        "frameHeight": 320,
+        "frames": 1,
+        "fps": 1,
+        "loop": false
+      },
+      "procedural": "wave",
+      "durationMs": 800
+    },
+    "nod": {
+      "procedural": "nod",
+      "durationMs": 500
+    },
+    "shake": {
+      "procedural": "shake",
+      "durationMs": 550
+    },
+    "spin": {
+      "procedural": "spin",
+      "expression": "happy",
+      "durationMs": 650
+    },
+    "bounce": {
+      "procedural": "bounce",
+      "expression": "happy",
+      "durationMs": 600
+    },
+    "pat": {
+      "clip": {
+        "src": "assets/expressions/pat.webp",
+        "frameWidth": 320,
+        "frameHeight": 320,
+        "frames": 1,
+        "fps": 1,
+        "loop": false
+      },
+      "procedural": "pat",
+      "durationMs": 900
+    },
+    "land": {
+      "clip": {
+        "src": "assets/actions/land.webp",
+        "frameWidth": 320,
+        "frameHeight": 320,
+        "frames": 1,
+        "fps": 1,
+        "loop": false
+      },
+      "procedural": "land",
+      "durationMs": 420
+    },
+    "walk_left": {
+      "locomotion": "left",
+      "durationMs": 2200
+    },
+    "walk_right": {
+      "locomotion": "right",
+      "durationMs": 2200
+    }
+  },
+  "vocab": {
+    "actions": {
+      "jump": ["跳跃", "跳一下"],
+      "wave": ["挥手", "打招呼"],
+      "nod": ["点头"],
+      "shake": ["摇头"],
+      "spin": ["转圈"],
+      "bounce": ["蹦跳"],
+      "pat": ["摸头"],
+      "land": ["落地"],
+      "walk_left": ["向左走", "往左走"],
+      "walk_right": ["向右走", "往右走"]
+    },
+    "expressions": {
+      "neutral": ["平静"],
+      "happy": ["开心", "高兴"],
+      "blush": ["脸红", "害羞"],
+      "surprised": ["惊讶"],
+      "thinking": ["思考"],
+      "sad": ["难过", "委屈"],
+      "sleepy": ["困倦", "打瞌睡"],
+      "dizzy": ["眩晕", "头晕"],
+      "wink": ["眨眼"],
+      "pat": ["享受摸头"]
+    }
+  }
+}

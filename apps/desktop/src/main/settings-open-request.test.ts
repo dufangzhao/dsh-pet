@@ -61,6 +61,7 @@ it.each<SettingsDestination>([
   'start',
   'persona',
   'appearance',
+  'pet',
   'conversation',
   'voice',
   'qq',

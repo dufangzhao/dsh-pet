@@ -4,6 +4,7 @@ import {
   handlePetRequest,
   isTrustedPetSource,
   readPetRequestSource,
+  sendPetCursor,
   type PetActions,
   type PetRequestSource,
 } from './ipc-request.js';
@@ -75,6 +76,18 @@ describe('Electron IPC source', () => {
   });
 });
 
+it('forwards window-local cursor events only to the exact pet URL', () => {
+  const send = vi.fn();
+  const contents = { getURL: vi.fn(() => source.expectedUrl), send };
+  const point = { x: 12, y: 34 };
+  sendPetCursor(contents, source.expectedUrl, point);
+  for (const url of ['file:///console/index.html', source.expectedUrl + '?other=1', '']) {
+    contents.getURL.mockReturnValue(url);
+    sendPetCursor(contents, source.expectedUrl, point);
+  }
+  expect(send).toHaveBeenCalledExactlyOnceWith(PET_IPC.cursor, point);
+});
+
 const snapshot: PetSnapshot = {
   state: 'idle',
   bounds: { x: 0, y: 0, width: 380, height: 420 },
@@ -83,6 +96,10 @@ const snapshot: PetSnapshot = {
   scaleFactor: 1,
   clickThrough: true,
   dragging: false,
+  velocityX: 0,
+  velocityY: 0,
+  locomotion: 'still',
+  facing: 'left',
 };
 function setup() {
   const calls: string[] = [];
@@ -99,6 +116,12 @@ function setup() {
     },
     endDrag() {
       calls.push('end');
+    },
+    walkTo(target, speed) {
+      calls.push('walk:' + target + ':' + speed);
+    },
+    stopWalk() {
+      calls.push('stop');
     },
     setState(value: PetState) {
       calls.push(value);
@@ -150,6 +173,42 @@ describe('M0 IPC boundary', () => {
       value: snapshot,
     });
     expect(s.calls).toEqual(['thinking', 'snapshot']);
+  });
+  it('accepts named or proportional walk targets and a strict optional speed', () => {
+    const s = setup();
+    expect(handlePetRequest(source, PET_IPC.walkTo, ['left'], s.actions).ok).toBe(true);
+    expect(handlePetRequest(source, PET_IPC.walkTo, [0.25, 100], s.actions).ok).toBe(true);
+    expect(handlePetRequest(source, PET_IPC.stopWalk, [], s.actions).ok).toBe(true);
+    expect(s.calls).toEqual([
+      'walk:left:undefined',
+      'snapshot',
+      'walk:0.25:100',
+      'snapshot',
+      'stop',
+      'snapshot',
+    ]);
+  });
+  it.each([
+    [],
+    [NaN],
+    [Infinity],
+    [-0.01],
+    [1.01],
+    ['0.5'],
+    [{ x: 0 }],
+    ['left', null],
+    ['center', undefined],
+    ['right', 0],
+    ['left', 1001],
+    ['right', 10, 'extra'],
+  ] as readonly (readonly unknown[])[])('rejects malformed walk request %j', (...args) => {
+    const s = setup();
+    expect(handlePetRequest(source, PET_IPC.walkTo, args, s.actions)).toEqual({
+      ok: false,
+      error: 'invalid-request',
+    });
+    expect(handlePetRequest(source, PET_IPC.stopWalk, ['extra'], s.actions).ok).toBe(false);
+    expect(s.calls).toEqual([]);
   });
   it('acknowledges quit without exposing host internals', () => {
     const s = setup();

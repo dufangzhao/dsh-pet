@@ -1,6 +1,7 @@
 import {
   COMPANION_MAGPIE_CONNECTOR_ID,
   makeError,
+  isAvatarPromptVocab,
   isCompanionAudience,
   isCompanionMagpieSource,
   type DesktopCompanionBridge,
@@ -154,13 +155,26 @@ export async function handleDesktopCompanionRequest(
     return controller.upsertFact({ ...target, command: { ...base, value: command['value'] } });
   }
   if (action === 'sendMessage') {
+    const avatarVocab = body['avatarVocab'];
+    const hasAvatarVocab = Object.hasOwn(body, 'avatarVocab');
     if (
-      !exactKeys(body, ['connectionId', 'commandId', 'text']) ||
+      !exactKeys(body, [
+        'connectionId',
+        'commandId',
+        'text',
+        ...(hasAvatarVocab ? ['avatarVocab'] : []),
+      ]) ||
       !id(body['commandId']) ||
-      typeof body['text'] !== 'string'
+      typeof body['text'] !== 'string' ||
+      (avatarVocab !== undefined && !isAvatarPromptVocab(avatarVocab))
     )
       return denied('invalid-input');
-    return controller.sendMessage({ ...target, commandId: body['commandId'], text: body['text'] });
+    return controller.sendMessage({
+      ...target,
+      commandId: body['commandId'],
+      text: body['text'],
+      ...(avatarVocab === undefined ? {} : { avatarVocab }),
+    });
   }
   if (action === 'stopTask') {
     if (

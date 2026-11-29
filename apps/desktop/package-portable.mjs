@@ -339,6 +339,16 @@ export async function packagePortable({
   let sourceCopy;
   try {
     report.copiedFiles = await cloneWorkspace(repository, workspace, names);
+    // The source snapshot copies text files by default. Include the avatar raster assets.
+    for (const name of names) {
+      if (!/^apps\/desktop\/assets\/avatars\/.+\.(?:webp|png)$/.test(name)) continue;
+      const source = path.join(repository, name);
+      const destination = path.join(workspace, name);
+      assert.ok((await lstat(source)).isFile() && (await realpath(source)) === source);
+      await mkdir(path.dirname(destination), { recursive: true });
+      await cp(source, destination);
+      report.copiedFiles++;
+    }
     const copiedNames = (await sourceFiles(repository)).filter((name) => names.includes(name));
     sourceCopy = [];
     for (const name of copiedNames) {
@@ -487,7 +497,16 @@ export async function packagePortable({
     );
     await cp(path.join(workspace, 'apps/desktop/dist'), path.join(app, 'dist'), {
       recursive: true,
+      filter: (source) => source !== path.join(workspace, 'apps/desktop/dist/avatars'),
     });
+    const avatarAssets = path.join(workspace, 'apps/desktop/dist/avatars');
+    if (
+      await lstat(avatarAssets).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      })
+    )
+      await cp(avatarAssets, path.join(output, 'resources/avatars'), { recursive: true });
     const manifest = JSON.parse(
       await readFile(path.join(workspace, 'apps/desktop/package.json'), 'utf8'),
     );

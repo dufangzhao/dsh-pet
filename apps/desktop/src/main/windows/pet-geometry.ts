@@ -6,6 +6,8 @@
  * 纯几何测试不能替代 OS 证据。
  */
 
+import type { PetWalkTarget } from '@pet/contracts';
+
 export interface Point {
   x: number;
   y: number;
@@ -24,6 +26,14 @@ export interface DisplayLike {
   workArea: Rect;
   scaleFactor: number;
 }
+
+export interface GroundedPetPosition {
+  readonly x: number;
+  readonly displayId: number;
+}
+
+export type SavedPetPosition = Pick<GroundedPetPosition, 'x'> &
+  Partial<Pick<GroundedPetPosition, 'displayId'>>;
 
 /** 拖拽或屏幕变化后，窗口至少要在目标屏幕上留下的一条可见边。 */
 export const MIN_VISIBLE_EDGE_DIP = 48;
@@ -184,12 +194,20 @@ export function isFullyInside(bounds: Rect, area: Rect): boolean {
   );
 }
 
+function effectiveBounds(bounds: Rect, display: DisplayLike): Rect {
+  const width = Math.min(bounds.width, display.workArea.width);
+  // Windows Shell treats a window covering the entire display as fullscreen.
+  const maxHeight = display.bounds.height - (width >= display.bounds.width ? 1 : 0);
+  const height = Math.min(bounds.height, display.workArea.height, maxHeight);
+  return { ...bounds, width, height };
+}
+
 /**
  * 拖拽结束或显示器/DPI 变化后的可见恢复。
  *
  * 与 ensureVisible 的区别：这里不再只满足于“留一条 48DIP 的透明边”，
  * 只要目标屏工作区放得下，就把整个窗口（角色、气泡、退出按钮）夹回可见范围；
- * 屏幕本身比窗口还小时，让窗口盖满工作区以最大化可见面积。
+ * 屏幕本身比窗口还小时，缩到工作区能容纳的尺寸，同时避免覆盖整屏。
  *
  * 已经完全可见的窗口原样返回，所以显示器事件不会造成无意义抖动。
  * 拖拽过程中的跟手移动不能调用它，否则会产生吸附。
@@ -205,36 +223,93 @@ export function restoreVisible(
   const display = selectDisplay(rounded, displays);
   if (display === null) return rounded;
 
-  // 已经完全可见就不动：显示器事件不该让窗口轻微抖动一下。
-  if (isFullyInside(rounded, display.workArea)) return rounded;
-
-  const fitted = fitInsideWorkArea(rounded, display, margin);
-  if (fitted !== null) return fitted;
-
-  // 小屏放不下整个窗口：让窗口尽量盖满工作区（可见面积最大化），
-  // 而不是只留一条 48DIP 的透明边。
+  const effective = effectiveBounds(rounded, display);
+  if (isFullyInside(effective, display.workArea)) return effective;
+  const fitted = fitInsideWorkArea(effective, display, margin);
+  if (fitted) return fitted;
   const area = display.workArea;
   return roundRect({
-    ...rounded,
-    x: clamp(rounded.x, area.x + area.width - rounded.width, area.x),
-    y: clamp(rounded.y, area.y + area.height - rounded.height, area.y),
+    ...effective,
+    x: clamp(effective.x, area.x, area.x + area.width - effective.width),
+    y: clamp(effective.y, area.y, area.y + area.height - effective.height),
   });
 }
 
-/** 首次显示放在主屏可用区域右下角，并保证不会被任务栏或负坐标屏幕裁掉。 */
+/** 脚底贴任务栏上沿，透明留白可以覆盖任务栏直到屏幕底边。 */
+export function groundY(bounds: Rect, display: DisplayLike, footInsetDip = 0): number {
+  const { workArea, bounds: screen } = display;
+  const { height } = effectiveBounds(bounds, display);
+  const desiredY = workArea.y + workArea.height - height + Math.max(0, Math.round(footInsetDip));
+  return Math.round(Math.max(workArea.y, Math.min(desiredY, screen.y + screen.height - height)));
+}
+
+function groundOnDisplay(bounds: Rect, display: DisplayLike, footInsetDip: number): Rect {
+  const effective = effectiveBounds(bounds, display);
+  const area = display.workArea;
+  return roundRect({
+    ...effective,
+    x: clamp(bounds.x, area.x, area.x + area.width - effective.width),
+    y: groundY(effective, display, footInsetDip),
+  });
+}
+
+export function groundBounds(
+  bounds: Rect,
+  displays: readonly DisplayLike[],
+  footInsetDip = 0,
+): Rect {
+  const display = selectDisplay(bounds, displays);
+  return display ? groundOnDisplay(bounds, display, footInsetDip) : roundRect(bounds);
+}
+
+function nearestWorkAreaX(x: number, displays: readonly DisplayLike[]): DisplayLike | undefined {
+  let nearest: DisplayLike | undefined;
+  let distance = Infinity;
+  for (const display of displays) {
+    const area = display.workArea;
+    if (x >= area.x && x < area.x + area.width) return display;
+    const gap = Math.abs(x - clamp(x, area.x, area.x + area.width));
+    if (gap < distance) {
+      nearest = display;
+      distance = gap;
+    }
+  }
+  return nearest;
+}
+
 export function initialBounds(
   workArea: Rect,
   size: { width: number; height: number },
   displays: readonly DisplayLike[],
   margin = 24,
+  footInsetDip = 0,
+  saved?: SavedPetPosition | null,
 ): Rect {
-  return ensureVisible(
-    {
-      x: workArea.x + workArea.width - size.width - margin,
-      y: workArea.y + workArea.height - size.height - margin,
-      width: size.width,
-      height: size.height,
-    },
-    displays,
-  );
+  const primary = selectDisplay(workArea, displays);
+  const savedDisplay =
+    saved?.displayId === undefined
+      ? saved && nearestWorkAreaX(saved.x, displays)
+      : displays.find((display) => display.id === saved.displayId);
+  const display = savedDisplay ?? primary ?? { id: 0, bounds: workArea, workArea, scaleFactor: 1 };
+  const bounds = effectiveBounds({ ...size, x: 0, y: 0 }, display);
+  const right = display.workArea.x + display.workArea.width - bounds.width;
+  return groundOnDisplay({ ...bounds, x: saved?.x ?? right - margin }, display, footInsetDip);
+}
+
+export function walkPath(
+  bounds: Rect,
+  display: DisplayLike,
+  target: PetWalkTarget,
+  footInsetDip = 0,
+): { start: Rect; endX: number } | null {
+  const area = display.workArea;
+  const start = groundOnDisplay(bounds, display, footInsetDip);
+  const roomX = area.width - start.width;
+  const ratio =
+    typeof target === 'number' ? clamp(target, 0, 1) : { left: 0, center: 0.5, right: 1 }[target];
+  if (!Number.isFinite(ratio)) return null;
+  return {
+    start,
+    endX: area.x + Math.round(roomX * ratio),
+  };
 }

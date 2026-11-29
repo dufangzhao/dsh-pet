@@ -6,16 +6,19 @@ import {
   ensureVisible,
   fitInsideWorkArea,
   FULL_VISIBLE_MARGIN_DIP,
+  groundBounds,
+  groundY,
   initialBounds,
-  intersectionSize,
   isFullyInside,
   isVisibleEnough,
   MIN_VISIBLE_EDGE_DIP,
   restoreVisible,
   roundRect,
   selectDisplay,
+  walkPath,
   type DisplayLike,
 } from './pet-geometry.js';
+import { parsePetPosition } from './pet-position.js';
 
 const main: DisplayLike = {
   id: 1,
@@ -137,41 +140,16 @@ describe('restoreVisible（拖拽结束/显示器变化后的完整可见）', (
     expect(restoreVisible(bounds, displays)).toEqual(bounds);
   });
 
-  it('小屏放不下整个窗口时尽量多留可见像素，而不是只留 48DIP 透明边', () => {
+  it.each([-900, 900])('小屏放不下整个窗口时从 %s 夹回工作区并缩小窗口', (position) => {
     const tiny: DisplayLike = {
       id: 9,
       bounds: { x: 0, y: 0, width: 320, height: 240 },
       workArea: { x: 0, y: 0, width: 320, height: 200 },
       scaleFactor: 1,
     };
-    // 工作区比窗口还小，完整夹入不可能。
-    expect(fitInsideWorkArea({ x: -900, y: -900, width: 360, height: 420 }, tiny)).toBeNull();
-    const restored = restoreVisible({ x: -900, y: -900, width: 360, height: 420 }, [tiny]);
-    // 窗口盖满整个工作区：可见面积最大化，而不是只留 48DIP 透明边。
-    const visible = intersectionSize(restored, tiny.workArea);
-    expect(visible.width).toBe(tiny.workArea.width);
-    expect(visible.height).toBe(tiny.workArea.height);
-    // 越界的那一侧不会离屏幕更远：窗口必然与工作区相交。
-    expect(restored.x).toBeLessThanOrEqual(tiny.workArea.x);
-    expect(restored.x + restored.width).toBeGreaterThanOrEqual(
-      tiny.workArea.x + tiny.workArea.width,
+    expect(restoreVisible({ x: position, y: position, width: 360, height: 420 }, [tiny])).toEqual(
+      tiny.workArea,
     );
-    // 仍然满足“能抓住”的最低要求，且比只留 48DIP 时可见得多。
-    expect(isVisibleEnough(restored, [tiny])).toBe(true);
-    expect(visible.width).toBeGreaterThan(MIN_VISIBLE_EDGE_DIP);
-  });
-
-  it('小屏兜底从另一侧越界时同样盖满工作区，而不是留在屏幕外', () => {
-    const tiny: DisplayLike = {
-      id: 9,
-      bounds: { x: 0, y: 0, width: 320, height: 240 },
-      workArea: { x: 0, y: 0, width: 320, height: 200 },
-      scaleFactor: 1,
-    };
-    const restored = restoreVisible({ x: 900, y: 900, width: 360, height: 420 }, [tiny]);
-    const visible = intersectionSize(restored, tiny.workArea);
-    expect(visible.width).toBe(tiny.workArea.width);
-    expect(visible.height).toBe(tiny.workArea.height);
   });
 
   it('负坐标副屏上同样按工作区完整夹入', () => {
@@ -249,22 +227,83 @@ describe('selectDisplay', () => {
 });
 
 describe('initialBounds', () => {
-  it('放在主屏可用区域右下角并避开任务栏', () => {
+  const left: DisplayLike = {
+    ...leftHiDpi,
+    bounds: { ...leftHiDpi.bounds, x: -1920, width: 1920 },
+    workArea: { ...leftHiDpi.workArea, x: -1920, width: 1920 },
+  };
+
+  it('首次启动站在主屏右侧任务栏上沿', () => {
     const bounds = initialBounds(main.workArea, { width: 360, height: 420 }, displays);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(main.workArea.x + main.workArea.width);
-    expect(bounds.y + bounds.height).toBeLessThanOrEqual(main.workArea.y + main.workArea.height);
-    expect(bounds.y + bounds.height).toBeGreaterThan(1000);
+    expect(bounds).toEqual({ x: 1536, y: 620, width: 360, height: 420 });
   });
 
-  it('可用区域小于窗口时仍保证可见', () => {
-    const tiny: DisplayLike = {
+  it.each([
+    [{ x: -700, displayId: 2 }, -700, 789],
+    [{ x: -700 }, -700, 789],
+    [{ x: -4000 }, -1920, 789],
+    [{ x: 2500 }, 2500, 573],
+    [{ x: -700, displayId: 9 }, 0, 629],
+    [{ x: 2500, displayId: 2 }, -380, 789],
+  ])('恢复位置 %j 并贴在目标屏的地面', (stored, x, y) => {
+    const size = { width: 380, height: 420 };
+    expect(
+      initialBounds(main.workArea, size, [main, left, right], 24, 9, parsePetPosition(stored)),
+    ).toEqual({
+      ...size,
+      x,
+      y,
+    });
+  });
+
+  it('副屏拔出后回到主屏，即使另一个副屏包含同一横坐标', () => {
+    const lower = { ...left, id: 4 };
+    const saved = parsePetPosition({ x: -700, displayId: left.id });
+    expect(
+      initialBounds(main.workArea, { width: 380, height: 420 }, [main, lower], 24, 9, saved),
+    ).toMatchObject({ x: 0, y: 629 });
+  });
+});
+
+describe('taskbar ground', () => {
+  const bounds = { x: -2390, y: 200, width: 360, height: 420 };
+
+  it('按 DIP 四舍五入脚底留白，并受屏幕底边限制', () => {
+    expect(groundY(bounds, main, -4)).toBe(620);
+    expect(groundY(bounds, main, 9.5)).toBe(630);
+    expect(groundY(bounds, main, 100)).toBe(660);
+    expect(groundY(bounds, { ...main, workArea: main.bounds }, 10)).toBe(660);
+  });
+
+  it('在负坐标副屏落地并沿同一地面走动', () => {
+    expect(groundBounds({ ...bounds, x: -2600 }, displays, 9)).toEqual({
+      ...bounds,
+      x: -2560,
+      y: 789,
+    });
+    expect(walkPath(bounds, leftHiDpi, 'right', 9)).toEqual({
+      start: { ...bounds, y: 789 },
+      endX: -360,
+    });
+  });
+
+  it.each([
+    [400, 399, 1, 1],
+    [380, 380, 9, 0],
+  ])('用小工作区实际窗口高度 %s 计算地面并避免整屏覆盖', (workHeight, height, y, restoredY) => {
+    const display: DisplayLike = {
       id: 9,
-      bounds: { x: 0, y: 0, width: 320, height: 240 },
-      workArea: { x: 0, y: 0, width: 320, height: 200 },
+      bounds: { x: 0, y: 0, width: 360, height: 400 },
+      workArea: { x: 0, y: 0, width: 360, height: workHeight },
       scaleFactor: 1,
     };
-    const bounds = initialBounds(tiny.workArea, { width: 360, height: 420 }, [tiny]);
-    expect(isVisibleEnough(bounds, [tiny])).toBe(true);
+    const oversized = { x: 10, y: 100, width: 380, height: 420 };
+    const grounded = { x: 0, y, width: 360, height };
+    expect(initialBounds(display.workArea, oversized, [display], 24, 9)).toEqual(grounded);
+    expect(groundY(oversized, display, 9)).toBe(y);
+    expect(groundBounds(oversized, [display], 9)).toEqual(grounded);
+    expect(restoreVisible(oversized, [display])).toEqual({ ...grounded, y: restoredY });
+    expect(walkPath(oversized, display, 'right', 9)).toEqual({ start: grounded, endX: 0 });
   });
 });
 

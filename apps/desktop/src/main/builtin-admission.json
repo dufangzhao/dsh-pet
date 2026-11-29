@@ -137,13 +137,13 @@
       "files": [
         {
           "relativePath": "plugin.json",
-          "sha256": "dffd5c0c4602993c89475ec7a4e705fb63c23bed202a31277c8855c57048eece",
-          "bytes": 11282
+          "sha256": "f551f7726c03539277486633f45ff8ac0d80d9b6eaa49446e1679266e1d92138",
+          "bytes": 11304
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "3ac1bed37cf2b4a27238b15e5c27871b797a7dab6fc3217d39ac52d251860e98",
-          "bytes": 50377
+          "sha256": "91dc0155ad98eba275f33084a966783537b836e108942d883e99c1c2c517ced4",
+          "bytes": 50405
         }
       ]
     },
@@ -156,8 +156,8 @@
         },
         {
           "relativePath": "dist/index.mjs",
-          "sha256": "a02cb7dafbd0aa470bb949a2c8cbab9e6cd05f0b4745a7917a9ae5162470038d",
-          "bytes": 48969
+          "sha256": "dd23439093c426fe85e029701fb091c48a271f52bd3337381af8d100318711b3",
+          "bytes": 48997
         }
       ]
     },

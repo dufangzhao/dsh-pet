@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   COMPANION_MAGPIE_CONNECTOR_ID,
   DESKTOP_COMPANION_MAX_PENDING,
+  isAvatarPromptVocab,
   isCompanionAudience,
   isCompanionConversationAudience,
   isQQStatus,
@@ -23,7 +24,6 @@ import {
   type CompanionMagpieSource,
   type CompanionSnapshot,
   type CompanionCommandReceipt,
-  type CompanionMessageCommand,
   type CompanionStopCommand,
   type CompanionProfileView,
   type CompanionTask,
@@ -178,6 +178,7 @@ interface Connection {
   readonly work: Set<Promise<unknown>>;
   readonly pending: Map<string, Pending>;
   readonly tasks: Map<string, CompanionTask>;
+  rejectsAvatarVocab: boolean;
   refresh: Promise<void> | null;
   refreshAgain: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -754,6 +755,7 @@ export class DesktopCompanionController {
         work: new Set(),
         pending: new Map(),
         tasks: new Map(),
+        rejectsAvatarVocab: false,
         refresh: null,
         refreshAgain: false,
         timer: null,
@@ -1103,19 +1105,40 @@ export class DesktopCompanionController {
     return result;
   }
   async sendMessage(
-    input: DesktopCompanionTarget & CompanionMessageCommand,
+    input: Parameters<DesktopCompanionBridge['sendMessage']>[0],
   ): Promise<Result<CompanionCommandReceipt>> {
     try {
+      const { commandId, avatarVocab } = input;
+      if (avatarVocab !== undefined && !isAvatarPromptVocab(avatarVocab))
+        return fail('invalid-input');
       const connection = this.#binding(input);
       const text = input.text.trim();
       if (!text || text.length > 8000) return fail('invalid-input');
+      const command = { commandId, text };
       return await this.#command(
         connection,
-        input.commandId,
+        commandId,
         'message',
         JSON.stringify(['message', text]),
         null,
-        (transport, signal) => sendMessage(transport, { commandId: input.commandId, text }, signal),
+        async (transport, signal) => {
+          if (avatarVocab === undefined || connection.rejectsAvatarVocab)
+            return sendMessage(transport, command, signal);
+          const tagged = { ...command, avatarVocab };
+          const result = await sendMessage(transport, tagged, signal);
+          if (
+            result.ok ||
+            result.error.code !== 'invalid-input' ||
+            connection.owned ||
+            signal.aborted ||
+            !this.#current(connection)
+          )
+            return result;
+          // Older remote Agents reject the extra key before admitting the command.
+          const legacy = await sendMessage(transport, command, signal);
+          if (legacy.ok) connection.rejectsAvatarVocab = true;
+          return legacy;
+        },
       );
     } catch (error) {
       return { ok: false, error: problem(error) };

@@ -1,6 +1,7 @@
 import {
   APPLICATION_PLUGIN_IDS,
   DESKTOP_PRESENTATION_KEYS,
+  isAvatarId,
   makeError,
   type DesktopPresentationPreferences,
   type DesktopPresentationSnapshot,
@@ -8,7 +9,7 @@ import {
   type JsonObject,
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
-import { exactKeys, record } from '@pet/host-kernel';
+import { exactKeys, KernelFault, record } from '@pet/host-kernel';
 import type { DesktopHost } from './desktop-host.js';
 import { isTrustedPetSource, type PetRequestSource } from './ipc-request.js';
 import type { WindowFacade } from './windows/electron-runtime.js';
@@ -77,6 +78,8 @@ export class LocalPresentationController {
       )
     )
       return failure('permission-denied');
+    if (Object.hasOwn(patch, 'figure') && !isAvatarId(patch['figure']))
+      return failure('invalid-input');
     const entry = this.host.manager.get(identity);
     if (!entry || !this.host.manager.isActive(entry.owner)) return failure('not-ready');
     const current = await this.host.configs.get(identity);
@@ -91,6 +94,20 @@ export class LocalPresentationController {
     return { ok: true, value: await this.snapshot() };
   }
 }
+
+export async function showPetFromTray(
+  local: LocalPresentationController | undefined,
+  syncPet: () => void,
+): Promise<void> {
+  const snapshot = await local?.snapshot();
+  if (local && snapshot?.preferences?.visible === false) {
+    const saved = await local.save(snapshot.revision, { visible: true });
+    if (!saved.ok) throw new KernelFault(saved.error.code);
+    return;
+  }
+  syncPet();
+}
+
 export async function handleDesktopPresentationRequest(
   source: PetRequestSource,
   action: 'snapshot' | 'save',

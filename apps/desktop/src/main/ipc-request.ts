@@ -2,9 +2,12 @@ import type { WebContents, WebFrameMain } from 'electron';
 import {
   isPetState,
   PET_IPC,
+  PET_WALK_MAX_SPEED,
+  type PetCursorPoint,
   type PetReply,
   type PetSnapshot,
   type PetState,
+  type PetWalkTarget,
 } from '@pet/contracts';
 
 export interface PetRequestSource {
@@ -24,6 +27,14 @@ type RequestWindow = {
   isDestroyed(): boolean;
   readonly webContents: RequestContents & { readonly mainFrame: RequestFrame };
 };
+
+export function sendPetCursor(
+  contents: Pick<WebContents, 'getURL' | 'send'> | undefined,
+  petUrl: string,
+  point: PetCursorPoint,
+): void {
+  if (contents?.getURL() === petUrl) contents.send(PET_IPC.cursor, point);
+}
 
 export function readPetRequestSource(
   event: { readonly sender: RequestContents; readonly senderFrame: RequestFrame | null },
@@ -63,6 +74,8 @@ export interface PetActions {
   setInteraction(value: boolean): void;
   beginDrag(): void;
   endDrag(): void;
+  walkTo(target: PetWalkTarget, speedPxPerSec?: number): void;
+  stopWalk(): void;
   setState(value: PetState): void;
   quit(): void;
 }
@@ -98,6 +111,28 @@ export function handlePetRequest(
       case PET_IPC.dragEnd:
         if (args.length !== 0) return invalid();
         actions.endDrag();
+        break;
+      case PET_IPC.walkTo: {
+        const [target, speed] = args;
+        if (
+          args.length < 1 ||
+          args.length > 2 ||
+          !(
+            target === 'left' ||
+            target === 'center' ||
+            target === 'right' ||
+            (typeof target === 'number' && Number.isFinite(target) && target >= 0 && target <= 1)
+          ) ||
+          (args.length === 2 &&
+            !(typeof speed === 'number' && speed >= 1 && speed <= PET_WALK_MAX_SPEED))
+        )
+          return invalid();
+        actions.walkTo(target, typeof speed === 'number' ? speed : undefined);
+        break;
+      }
+      case PET_IPC.stopWalk:
+        if (args.length !== 0) return invalid();
+        actions.stopWalk();
         break;
       case PET_IPC.preview:
         if (args.length !== 1 || !isPetState(args[0])) return invalid();

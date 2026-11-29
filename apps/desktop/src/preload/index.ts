@@ -11,7 +11,9 @@ import {
   DESKTOP_VOICE_IPC,
   DESKTOP_SPEECH_IPC,
   DESKTOP_PRESENTATION_IPC,
+  DESKTOP_AVATAR_IPC,
   type PetPrototypeBridge,
+  type PetCursorPoint,
   type PetReply,
   type PetSnapshot,
   type HostStatus,
@@ -35,6 +37,7 @@ import { createSecurityBridge } from './security-bridge.js';
 import { createHostStatusBridge } from './host-bridge.js';
 import { createDesktopVoiceBridge } from './shared-voice-bridge.js';
 import { createDesktopSpeechBridge } from './shared-speech-bridge.js';
+import { createDesktopAvatarBridge } from './avatar-bridge.js';
 const cleanup = new Set<() => void>();
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const receive = (_event: Electron.IpcRendererEvent, value: T) => listener(value);
@@ -62,14 +65,28 @@ const pet: PetPrototypeBridge = {
   setInteraction: (value) => petCall(PET_IPC.interaction, value),
   beginDrag: () => petCall(PET_IPC.dragStart),
   endDrag: () => petCall(PET_IPC.dragEnd),
+  walkTo: (...args) =>
+    petCall(PET_IPC.walkTo, ...(args.length === 2 && args[1] === undefined ? [args[0]] : args)),
+  stopWalk: (...args: []) => petCall(PET_IPC.stopWalk, ...args),
   previewState: (state) => petCall(PET_IPC.preview, state),
   quit: () => petCall(PET_IPC.quit),
   onSnapshot(listener) {
     if (typeof listener !== 'function') throw new TypeError('Expected callback');
     return subscribe<PetSnapshot>(PET_IPC.changed, listener);
   },
+  onCursor(listener) {
+    if (typeof listener !== 'function') throw new TypeError('Expected callback');
+    return subscribe<PetCursorPoint>(PET_IPC.cursor, listener);
+  },
 };
 contextBridge.exposeInMainWorld('pet', Object.freeze(pet));
+contextBridge.exposeInMainWorld(
+  'petAvatars',
+  createDesktopAvatarBridge(
+    (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    (listener) => changed(DESKTOP_AVATAR_IPC.changed, listener),
+  ),
+);
 contextBridge.exposeInMainWorld(
   'petCompanion',
   createDesktopCompanionBridge(

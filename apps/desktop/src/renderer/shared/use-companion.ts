@@ -13,6 +13,7 @@
  * 桥缺失是真实状态（这台机器没有这条通道），不画假数据，也不本地造一个连接。
  */
 import type {
+  AvatarPromptVocab,
   CompanionMagpieCatalog,
   CompanionMagpieSource,
   CompanionModelSaveCommand,
@@ -129,7 +130,7 @@ export interface CompanionView {
   start(): Promise<CompanionResult>;
   reconnect(): Promise<CompanionResult>;
   disconnect(): Promise<CompanionResult>;
-  send(commandId: string, text: string): Promise<CompanionResult>;
+  send(commandId: string, text: string, avatarVocab?: AvatarPromptVocab): Promise<CompanionResult>;
   stopTask(commandId: string, taskId: string): Promise<CompanionResult>;
   stopForeground(): Promise<CompanionResult>;
   /**
@@ -381,14 +382,25 @@ export function useCompanion(): CompanionView {
   }, [read, run, state]);
 
   const send = useCallback(
-    async (commandId: string, text: string): Promise<CompanionResult> => {
+    async (
+      commandId: string,
+      text: string,
+      avatarVocab?: AvatarPromptVocab,
+    ): Promise<CompanionResult> => {
       const current = state;
       if (current === null || current.connectionId === null)
         return { outcome: 'failed', error: '连接断开时不能发送。' };
       const target = current.connectionId;
       setNotice(null);
       const { result } = await run(
-        (bridge) => bridge.sendMessage({ connectionId: target, commandId, text }),
+        (bridge) =>
+          bridge.sendMessage({
+            connectionId: target,
+            commandId,
+            text,
+            // 词表只描述当前形象能演什么；没有形象包时整条字段不出现。
+            ...(avatarVocab === undefined ? {} : { avatarVocab }),
+          }),
         target,
       );
       if (result.outcome === 'uncertain')

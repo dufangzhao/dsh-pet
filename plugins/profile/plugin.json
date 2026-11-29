@@ -109,7 +109,7 @@
           "maxItems": 6,
           "uniqueItems": true,
           "title": "悬停按钮",
-          "default": ["chat", "voice"]
+          "default": ["chat", "theme", "sound"]
         },
         "bubbleFontSize": {
           "type": "integer",
@@ -288,8 +288,9 @@
         "figure": {
           "type": "string",
           "title": "形象",
-          "enum": ["minimal", "round"],
-          "default": "minimal"
+          "minLength": 1,
+          "maxLength": 64,
+          "default": "dafeiyu"
         },
         "palette": {
           "type": "string",

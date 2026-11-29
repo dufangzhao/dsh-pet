@@ -44,6 +44,25 @@ await bundle({
   target: 'node24',
 });
 await require(admissionEntry).generateAdmission(workspace);
+const avatarSource = path.join(root, 'assets/avatars');
+const dist = path.join(root, 'dist');
+const avatarOutput = path.join(dist, 'avatars');
+const realDist = await fs.realpath(dist).catch((error) => {
+  if (error.code !== 'ENOENT') throw error;
+  return null;
+});
+if (realDist !== null) {
+  if (path.relative(await fs.realpath(root), realDist) !== 'dist')
+    throw new Error('Desktop build output must stay inside dist');
+  await fs.rm(avatarOutput, { recursive: true, force: true });
+}
+if (
+  await fs.lstat(avatarSource).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  })
+)
+  await fs.cp(avatarSource, avatarOutput, { recursive: true });
 await fs.mkdir(path.join(root, 'dist/local-agent'), { recursive: true });
 await fs.copyFile(
   path.join(root, 'src/main/local-agent-entry.mjs'),

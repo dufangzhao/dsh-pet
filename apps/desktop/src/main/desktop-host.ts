@@ -31,6 +31,7 @@ import {
 } from '@pet/host-kernel';
 import {
   makeError,
+  isAvatarId,
   PLATFORM_TARGETS,
   DESKTOP_COMPANION_PLUGIN_ID,
   type ConfigSnapshot,
@@ -210,6 +211,10 @@ export class DesktopHost {
             !presentationOnlyChange(current.value.data, candidate as JsonObject)
           )
             return { ok: false, error: makeError('permission-denied', false) };
+          const figure = (candidate as JsonObject)['figure'];
+          // Generic Console and plugin SDK saves also reach this policy.
+          if (figure !== current.value.data['figure'] && !isAvatarId(figure))
+            return { ok: false, error: makeError('invalid-input', false) };
         }
         const result = await super.save(...args);
         if (result.ok) {

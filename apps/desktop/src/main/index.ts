@@ -1,7 +1,9 @@
 import {
   app,
   BrowserWindow,
+  WebContentsView,
   ipcMain,
+  protocol,
   session,
   safeStorage,
   dialog,
@@ -9,7 +11,7 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron';
 import path from 'node:path';
-import { lstatSync, mkdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   PET_IPC,
@@ -27,8 +29,10 @@ import {
   DESKTOP_VOICE_IPC,
   VOICE_CAPTURE_PLUGIN_ID,
   DESKTOP_PRESENTATION_IPC,
+  DESKTOP_AVATAR_IPC,
   DESKTOP_COMPANION_PLUGIN_ID,
   APPLICATION_PLUGIN_IDS,
+  APPLICATION_DEFAULTS,
   type DesktopPresentationPreferences,
   type PetSnapshot,
 } from '@pet/contracts';
@@ -72,16 +76,21 @@ import {
   LocalPresentationController,
   desktopWindowSnapshot,
   handleDesktopPresentationRequest,
+  showPetFromTray,
 } from './local-presentation-controller.js';
 import { SharedApplicationState } from './shared-application-state.js';
 import { admittedApplicationSource } from './application-admission.js';
 import { mvpReadiness } from './mvp-readiness.js';
 import { ConsoleWindow } from './windows/console-window.js';
 import { createPetWindow, type PetWindowController } from './windows/pet-window.js';
+import { footInsetDip } from './windows/pet-foot-inset.js';
+import type { GroundedPetPosition, SavedPetPosition } from './windows/pet-geometry.js';
+import { groundedPetPosition, parsePetPosition } from './windows/pet-position.js';
 import {
   handlePetRequest,
   isTrustedPetSource,
   readPetRequestSource,
+  sendPetCursor,
   type PetRequestSource,
 } from './ipc-request.js';
 import { handleSettingsOpenRequest } from './settings-open-request.js';
@@ -101,6 +110,16 @@ import { SharedVoiceController } from './shared-voice-controller.js';
 import { SharedVoiceCaptureHost } from './shared-voice-capture-host.js';
 import { handleDesktopVoiceRequest, type DesktopVoiceAction } from './shared-voice-request.js';
 import { installSharedVoicePermission } from './shared-voice-permission.js';
+import { AVATAR_SCHEME, AvatarRegistry } from './avatar-registry.js';
+import { sandboxWebpDecoder } from './avatar-image.js';
+import { handleAvatarRequest, type DesktopAvatarAction } from './avatar-request.js';
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: AVATAR_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false },
+  },
+]);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const petEntry = path.resolve(here, '../renderer/pet/index.html');
@@ -122,6 +141,62 @@ let preferences: DesktopPresentationPreferences | null = null;
 let quitting = false;
 let petBudgetStart = performance.now();
 let petRequests = 0;
+let pendingPetPosition: {
+  position: GroundedPetPosition;
+  timer: ReturnType<typeof setTimeout>;
+} | null = null;
+
+function applyPetWindowPreferences(
+  next: Readonly<DesktopPresentationPreferences>,
+  avatars: AvatarRegistry,
+): void {
+  if (!pet) return;
+  pet.setGroundInset(footInsetDip(next, avatars.list().packs));
+  pet.setReducedMotion(next.reducedMotion);
+  pet.setTopmostPolicy({
+    alwaysOnTop: next.alwaysOnTop,
+    allowOverFullscreen: !next.hideInFullscreen,
+  });
+}
+
+function petPositionPath(): string {
+  return path.join(app.getPath('userData'), 'pet-position.json');
+}
+
+function loadPetPosition(): SavedPetPosition | null {
+  if (preferences?.rememberPosition === false) return null;
+  try {
+    return parsePetPosition(JSON.parse(readFileSync(petPositionPath(), 'utf8')));
+  } catch {
+    // A missing or unreadable position should not prevent desktop startup.
+  }
+  return null;
+}
+
+function flushPetPosition(current: GroundedPetPosition | null = null): void {
+  const pending = pendingPetPosition;
+  clearTimeout(pending?.timer);
+  pendingPetPosition = null;
+  const grounded = current ?? pending?.position;
+  if (!grounded || preferences?.rememberPosition === false) return;
+  const position = petPositionPath();
+  const temporary = `${position}.tmp`;
+  try {
+    writeFileSync(temporary, JSON.stringify(grounded));
+    renameSync(temporary, position);
+  } catch (error) {
+    console.error('Pet position save failed', error);
+  }
+}
+
+function saveGroundedPosition(position: GroundedPetPosition): void {
+  if (quitting || preferences?.rememberPosition === false) return;
+  const pending = pendingPetPosition?.position;
+  if (pending?.x === position.x && pending.displayId === position.displayId) return;
+  clearTimeout(pendingPetPosition?.timer);
+  pendingPetPosition = { position, timer: setTimeout(flushPetPosition, 200) };
+}
+
 function watchVoiceOwner(owner: BrowserWindow): void {
   const contents = owner.webContents;
   let documentFrame = contents.mainFrame;
@@ -220,6 +295,11 @@ function stopSpeech(): void {
 async function quit(exitCode = 0): Promise<void> {
   if (quitting) return;
   quitting = true;
+  flushPetPosition(
+    preferences?.rememberPosition !== false && pet && !pet.window.isDestroyed()
+      ? groundedPetPosition(pet.getSnapshot())
+      : null,
+  );
   localPlugins?.beginClose();
   tray?.destroy();
   presentation.ownerClosed();
@@ -282,6 +362,63 @@ const startup = app
       respond(false),
     );
     session.defaultSession.setPermissionCheckHandler(() => false);
+    const decoderUrl = `${AVATAR_SCHEME}://decoder/`;
+    const decodeWebp = sandboxWebpDecoder(() => {
+      const partition = session.fromPartition('avatar-image-validation');
+      // Serve a fixed secure document so WebCodecs is available in the sandbox.
+      if (!partition.protocol.isProtocolRegistered(AVATAR_SCHEME))
+        partition.protocol.registerBufferProtocol(AVATAR_SCHEME, (request, respond) => {
+          if (request.url !== decoderUrl) {
+            respond({ error: -6 });
+            return;
+          }
+          respond({ mimeType: 'text/html', data: Buffer.from('<!doctype html>') });
+        });
+      return new WebContentsView({ webPreferences: { session: partition, sandbox: true } });
+    }, decoderUrl);
+    const avatars = new AvatarRegistry(
+      path.join(app.getPath('userData'), 'avatars'),
+      app.isPackaged
+        ? [path.join(process.resourcesPath, 'avatars')]
+        : [path.resolve(here, '../avatars'), path.resolve(here, '../../assets/avatars')],
+      () => {
+        applyPetWindowPreferences(preferences ?? APPLICATION_DEFAULTS, avatars);
+        broadcast(DESKTOP_AVATAR_IPC.changed);
+      },
+      { decodeWebp },
+    );
+    await avatars.refresh();
+    session.defaultSession.protocol.handle(AVATAR_SCHEME, (request) =>
+      avatars.serve(request.url, request.method),
+    );
+    for (const [action, channel] of Object.entries(DESKTOP_AVATAR_IPC)) {
+      if (action === 'changed') continue;
+      ipcMain.handle(channel, (event, ...args: unknown[]) => {
+        const { source, frame } = requestWithFrame(event);
+        const owner = settings.current;
+        return handleAvatarRequest(source, action as DesktopAvatarAction, args, avatars, {
+          async select(kind) {
+            if (!owner || owner.isDestroyed()) return undefined;
+            const selected = await dialog.showOpenDialog(
+              owner,
+              kind === 'folder'
+                ? { properties: ['openDirectory'] }
+                : { properties: ['openFile'], filters: [{ name: 'ZIP', extensions: ['zip'] }] },
+            );
+            return selected.canceled ? undefined : selected.filePaths[0];
+          },
+          open: (directory) => shell.openPath(directory),
+          stillTrusted: () => {
+            const current = requestWithFrame(event);
+            return (
+              current.frame === frame &&
+              current.source.role === 'console' &&
+              isTrustedPetSource(current.source)
+            );
+          },
+        });
+      });
+    }
     let cipher: SecretCipher | undefined;
     try {
       cipher = createSafeStorageCipher(safeStorage);
@@ -393,9 +530,15 @@ const startup = app
       () => broadcast(DESKTOP_PRESENTATION_IPC.changed),
       (next) => {
         const wasSoundEnabled = preferences?.soundEnabled;
+        const wasRememberingPosition = preferences?.rememberPosition;
         preferences = next;
+        applyPetWindowPreferences(next, avatars);
         if (!next.draggable) pet?.endDrag();
-        if (window && !window.isDestroyed()) window.setAlwaysOnTop(next.alwaysOnTop);
+        if (!next.rememberPosition) flushPetPosition();
+        else if (wasRememberingPosition === false && pet && !pet.window.isDestroyed()) {
+          const position = groundedPetPosition(pet.getSnapshot());
+          if (position) saveGroundedPosition(position);
+        }
         if (wasSoundEnabled !== false && !next.soundEnabled) stopSpeech();
         refreshSpeech();
         syncPet();
@@ -768,6 +911,8 @@ const startup = app
       PET_IPC.interaction,
       PET_IPC.dragStart,
       PET_IPC.dragEnd,
+      PET_IPC.walkTo,
+      PET_IPC.stopWalk,
       PET_IPC.preview,
       PET_IPC.quit,
     ])
@@ -787,19 +932,33 @@ const startup = app
             if (preferences?.draggable !== false) currentPet.beginDrag();
           },
           endDrag: () => currentPet.endDrag(),
+          walkTo: (target, speed) => currentPet.walkTo(target, speed),
+          stopWalk: () => currentPet.stopWalk(),
           setState: (value) => currentPet.setState(value),
           quit: () => {
             app.quit();
           },
         });
       });
-    pet = createPetWindow({
-      preloadPath: preload,
-      rendererPath: petEntry,
-      onSnapshot: (snapshot: PetSnapshot) => petWebContents()?.send(PET_IPC.changed, snapshot),
-    });
+    await activeLocal.refresh();
+    const initialPreferences = preferences ?? APPLICATION_DEFAULTS;
+    pet = createPetWindow(
+      {
+        preloadPath: preload,
+        rendererPath: petEntry,
+        onSnapshot: (snapshot: PetSnapshot) => petWebContents()?.send(PET_IPC.changed, snapshot),
+        onCursor: (point) => sendPetCursor(petWebContents(), petUrl, point),
+        onGroundedPosition: saveGroundedPosition,
+        shouldShowOnReady: () => preferences?.visible !== false,
+      },
+      {
+        savedPosition: loadPetPosition(),
+        footInsetDip: footInsetDip(initialPreferences, avatars.list().packs),
+      },
+    );
     if (!(pet.window instanceof BrowserWindow)) throw new Error('Invalid pet window');
     window = pet.window;
+    applyPetWindowPreferences(initialPreferences, avatars);
     watchVoiceOwner(window);
     let speechFrame = window.webContents.mainFrame;
     window.webContents.on('did-navigate', () => {
@@ -815,12 +974,15 @@ const startup = app
     window.webContents.on('will-redirect', (event) => event.preventDefault());
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());
     await settings.open(false);
-    await activeLocal.refresh();
     await speech.refreshSource();
     syncPet();
     tray = createDemoTray({
       stopLabel: '停止本地播放',
-      showPet: syncPet,
+      showPet: () => {
+        void showPetFromTray(local, syncPet).catch((error) =>
+          console.error('Pet visibility restore failed', error),
+        );
+      },
       showSettings: () => {
         void settings.open();
       },

@@ -1,4 +1,5 @@
 import type {
+  DesktopAvatarBridge,
   DesktopCompanionBridge,
   DesktopLocalHostBridge,
   QQSetupBridge,
@@ -18,5 +19,7 @@ declare global {
     readonly petQQSetup?: QQSetupBridge;
     readonly petPluginSettings?: PluginSettingsBridge;
     readonly petSettings?: SettingsLauncher;
+    /** 形象包目录；缺失表示这台窗口没有这条通道，退回内置 SVG。 */
+    readonly petAvatars?: DesktopAvatarBridge;
   }
 }

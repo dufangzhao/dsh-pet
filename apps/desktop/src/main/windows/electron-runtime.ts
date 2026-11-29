@@ -29,11 +29,15 @@ export interface WindowFacade {
   destroy(): void;
   /** 以下可选：真实 BrowserWindow 提供，测试 mock 可以省略。 */
   setAlwaysOnTop?(flag: boolean, level?: string): void;
+  isFocused?(): boolean;
+  moveTop?(): void;
   setMenuBarVisibility?(visible: boolean): void;
   setVisibleOnAllWorkspaces?(visible: boolean, options?: { visibleOnFullScreen?: boolean }): void;
   loadFile?(filePath: string): Promise<void>;
   on(event: 'closed', listener: () => void): unknown;
   on(event: 'blur', listener: () => void): unknown;
+  on(event: 'hide', listener: () => void): unknown;
+  on(event: 'show', listener: () => void): unknown;
   once(event: 'ready-to-show', listener: () => void): unknown;
   once(event: 'unresponsive', listener: () => void): unknown;
 }
