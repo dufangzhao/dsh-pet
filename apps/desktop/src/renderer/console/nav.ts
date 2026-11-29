@@ -23,7 +23,7 @@ const VIEW_ICON: Readonly<Record<ConsoleView, SettingsNavIcon>> = {
   start: 'connect',
   conversation: 'chat',
   persona: 'bot',
-  appearance: 'shirt',
+  appearance: 'sliders',
   pet: 'cat',
   model: 'model',
   asr: 'microphone',
@@ -38,8 +38,8 @@ export const CONSOLE_VIEWS: readonly {
   { id: 'start', label: 'Agent 连接', group: 'main' },
   { id: 'conversation', label: '对话', group: 'main' },
   { id: 'persona', label: '人格', group: 'main' },
-  { id: 'appearance', label: '外观', group: 'desktop' },
   { id: 'pet', label: '桌宠', group: 'desktop' },
+  { id: 'appearance', label: '习惯', group: 'desktop' },
   { id: 'model', label: '模型网关', group: 'plugins' },
   { id: 'asr', label: '语音输入', group: 'plugins' },
   { id: 'tts', label: '语音输出', group: 'plugins' },
@@ -48,9 +48,9 @@ export const CONSOLE_VIEWS: readonly {
 export const CONSOLE_VIEW_SUMMARY: Readonly<Record<ConsoleView, string>> = {
   start: '',
   conversation: '和同一个助手说过的话、它做过的事，都在这一条时间线上。',
-  persona: 'Agent 的人格、记忆与聊天偏好。',
-  appearance: '桌宠的形态、配色与大小。',
-  pet: '桌宠在这台机器上的显示与交互。',
+  persona: 'Agent 的人格与记忆。',
+  appearance: '界面配色、气泡大小示例、右键与悬停快捷按键及日常配套设置。',
+  pet: '形象更换、桌面展示、交互、全屏点击与动画帧率。',
   model: '配置 Agent 用于文字回复的模型网关。',
   asr: '你说的话怎么变成文字。',
   tts: '回复怎么变成声音。',
@@ -91,6 +91,8 @@ function isPluginSectionKey(value: string): value is PluginSectionKey {
 export function resolveConsoleView(value: string): ConsoleView | PluginSectionKey | 'qq' | null {
   if (isConsoleView(value) || isPluginSectionKey(value)) return value;
   if (value === 'voice') return 'asr';
+  // 这一栏对外叫「习惯」，内部视图 id 仍是 appearance：旧路由与插件贡献继续命中。
+  if (value === 'habits') return 'appearance';
   if (value === 'qq' || value === 'local-host') return 'qq';
   return null;
 }

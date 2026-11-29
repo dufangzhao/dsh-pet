@@ -16,6 +16,7 @@ export type SettingsNavIcon =
   | 'play'
   | 'bot'
   | 'shirt'
+  | 'sliders'
   | 'activity'
   | 'message'
   | 'puzzle'
@@ -36,6 +37,7 @@ const NEW_NAV_ICON: Partial<Record<SettingsNavIcon, IconName>> = {
   connect: 'plug',
   chat: 'chat',
   cat: 'cat',
+  sliders: 'sliders',
   model: 'model',
   qq: 'qq',
   server: 'server',

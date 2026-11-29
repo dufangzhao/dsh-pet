@@ -7,11 +7,8 @@ import type {
   DesktopLocalAgentState,
 } from '@pet/contracts';
 import { errorMessage } from '@pet/contracts';
-import { useEffect, useId, useRef, useState, type CSSProperties, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 
-import { PetAvatar } from '../../pet/PetAvatar.js';
-import { usePokeableAvatar } from '../preview-behavior.js';
-import { PET_PALETTES } from '../palettes.js';
 import { MagpieModelPicker } from '../../shared/MagpieModelPicker.js';
 import { isLiveLocalAgent, magpieConnector } from '../../shared/magpie-model.js';
 import type { CompanionView } from '../../shared/use-companion.js';
@@ -25,7 +22,6 @@ import {
   connectionView,
   endpointBaseline,
   endpointMoved,
-  petStateOf,
   rebaseOnConnect,
   updatesConnection,
 } from '../../shared/companion-state.js';
@@ -616,191 +612,5 @@ export function ModelCard({ companion }: { companion: CompanionView }): JSX.Elem
         />
       ) : null}
     </Card>
-  );
-}
-
-/* -------------------------------------------------------------------- 桌宠 */
-
-const POSES = [
-  { pose: 'idle', glyph: '○', label: '预览待机' },
-  { pose: 'listening', glyph: '◉', label: '预览聆听' },
-  { pose: 'replying', glyph: '↗', label: '预览回应' },
-] as const;
-
-export function PetCard({
-  companion,
-  presentation,
-  notify,
-}: {
-  companion: CompanionView;
-  presentation: LocalPresentationView;
-  notify: StartPageProps['notify'];
-}): JSX.Element {
-  const preferences = presentation.snapshot?.preferences ?? null;
-  const palette = preferences?.palette ?? 'morning';
-  const colors = PET_PALETTES[palette];
-  const figure = preferences?.figure ?? 'minimal';
-  const size = preferences?.size ?? 'normal';
-  const state = companion.state;
-  const live = state === null ? 'idle' : petStateOf(state);
-  const [pose, setPose] = useState<string | null>(null);
-  const [night, setNight] = useState(false);
-  const { expression, sceneRef, poke } = usePokeableAvatar(undefined);
-  const desktop = presentation.snapshot?.desktop ?? null;
-
-  const save = async (patch: Parameters<LocalPresentationView['save']>[0], label: string) => {
-    const ok = await presentation.save(patch);
-    if (!ok) notify(`${label}没有保存。`, 'danger');
-  };
-
-  return (
-    <Card title="桌宠" id="start-pet-card" testId="start-pet-card">
-      {presentation.available ? null : (
-        <p role="alert">
-          <Status tone="warn">这台机器没有本地外观通道，下面的开关不会生效。</Status>
-        </p>
-      )}
-      <div
-        ref={sceneRef}
-        className="stage stage--wide"
-        role="region"
-        aria-label="桌宠预览"
-        data-palette={palette}
-        data-scene-dark={night ? 'true' : 'false'}
-        {...(pose === null ? {} : { 'data-preview-pose': pose })}
-        data-testid="start-pet"
-        style={
-          {
-            '--pet-body-top': colors.top,
-            '--pet-body-bottom': colors.bottom,
-            '--pet-face': colors.face,
-            '--halo': colors.halo,
-          } as CSSProperties
-        }
-      >
-        <button
-          type="button"
-          className="stage-theme"
-          aria-label="切换预览场景明暗"
-          aria-pressed={night}
-          onClick={() => setNight((now) => !now)}
-        >
-          <Icon name={night ? 'moon' : 'sun'} size={16} />
-        </button>
-        <button
-          type="button"
-          className="stage__pet"
-          data-size={size}
-          data-figure={figure}
-          aria-label="戳它一下"
-          data-testid="pet-poke"
-          onClick={poke}
-        >
-          <PetAvatar
-            state={live}
-            expression={expression}
-            figure={figure}
-            name={state?.snapshot?.agent.name ?? null}
-          />
-        </button>
-        <span className="stage__ground" aria-hidden="true" />
-        <div className="stage-toolbar" role="group" aria-label="预览状态">
-          {POSES.map((option) => (
-            <button
-              key={option.pose}
-              type="button"
-              className="stage-tool"
-              aria-label={option.label}
-              aria-pressed={pose === option.pose}
-              onClick={() => setPose((now) => (now === option.pose ? null : option.pose))}
-            >
-              {option.glyph}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="preview-window-actions">
-        <Button
-          variant="ghost"
-          busy={presentation.saving}
-          disabled={!presentation.available || desktop?.shown === false}
-          icon={<Icon name="eye-off" />}
-          data-testid="pet-hide"
-          onClick={() => void save({ visible: false }, '在桌面隐藏')}
-        >
-          在桌面隐藏
-        </Button>
-        <Button
-          variant="ghost"
-          busy={presentation.saving}
-          disabled={!presentation.available || desktop?.shown === true}
-          icon={<Icon name="eye" />}
-          data-testid="pet-show"
-          onClick={() => void save({ visible: true }, '在桌面显示')}
-        >
-          在桌面显示
-        </Button>
-        <span className="row__value" role="status">
-          {desktop === null ? '桌面状态未读取' : desktop.shown ? '正在桌面显示' : '当前隐藏'}
-        </span>
-      </div>
-
-      {presentation.notice === null ? null : (
-        <p className="field__error" role="alert">
-          {presentation.notice}
-        </p>
-      )}
-
-      <div className="rows">
-        <SwitchRow
-          label="允许拖动"
-          checked={preferences?.draggable ?? true}
-          disabled={!presentation.available || presentation.saving}
-          testId="pref-draggable"
-          onChange={(next) => void save({ draggable: next }, '允许拖动')}
-        />
-        <SwitchRow
-          label="减少动画"
-          checked={preferences?.reducedMotion ?? false}
-          disabled={!presentation.available || presentation.saving}
-          testId="pref-reduced-motion"
-          onChange={(next) => void save({ reducedMotion: next }, '减少动画')}
-        />
-      </div>
-    </Card>
-  );
-}
-
-function SwitchRow({
-  label,
-  checked,
-  disabled,
-  testId,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  disabled: boolean;
-  testId: string;
-  onChange: (next: boolean) => void;
-}): JSX.Element {
-  return (
-    <label className="row">
-      <span className="row__text">
-        <span className="row__label">{label}</span>
-      </span>
-      <span className="switch">
-        <input
-          type="checkbox"
-          role="switch"
-          data-testid={testId}
-          checked={checked}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        <i aria-hidden="true" />
-      </span>
-    </label>
   );
 }

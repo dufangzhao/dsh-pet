@@ -1,9 +1,9 @@
 /**
- * 人格页：服务里那个助手的只读身份 + 这台机器上的呈现细节。
+ * 人格页：服务里那个助手的只读身份与记忆。
  *
  * 人格正文属于服务，这一版只读：修订号或 agentId 与当前快照不符时只报冲突，
  * 不自动重读、不写回本地偏好。气泡字号、速度、发光、双击与状态气泡这些是本地呈现，
- * 走 presentation.save，与服务人格无关。
+ * 已经搬到「习惯」与「桌宠」两页，这里只专注 Agent 的人格与记忆。
  */
 import {
   errorMessage,
@@ -17,35 +17,20 @@ import {
 import { PersonaMemory } from '@pet/text-client/persona-memory-ui';
 import '@pet/text-client/persona-memory.css';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 
-import { Button, Card, Status } from '../minimal-ui/controls.js';
+import { Button, Card } from '../minimal-ui/controls.js';
 import type { CompanionView } from '../../shared/use-companion.js';
-import type { LocalPresentationView } from '../../shared/use-local-presentation.js';
 import { agentModeLabel, clockTime, connectionView } from '../../shared/companion-state.js';
 
 export interface PersonaPageProps {
   companion: CompanionView;
-  presentation: LocalPresentationView;
   notify: (message: string, tone: 'ok' | 'danger') => void;
 }
 
-const RANGES = [
-  { field: 'bubbleFontSize', label: '气泡字号', min: 80, max: 160, unit: '%' },
-  { field: 'bubbleSpeed', label: '气泡消失速度', min: 50, max: 200, unit: '%' },
-  { field: 'glow', label: '角色外发光', min: 0, max: 16, unit: '' },
-] as const;
-
-const SWITCHES = [
-  ['doubleClickTyping', '双击桌宠打开聊天'],
-  ['statusBubble', '显示处理状态气泡'],
-  ['saidBubble', '显示回复气泡'],
-] as const;
-
-export function PersonaPage({ companion, presentation, notify }: PersonaPageProps): JSX.Element {
+export function PersonaPage({ companion, notify }: PersonaPageProps): JSX.Element {
   const state = companion.state;
   const snapshot = state?.snapshot ?? null;
-  const preferences = presentation.snapshot?.preferences ?? null;
   const [profile, setProfile] = useState<CompanionProfileView | null>(null);
   const [memory, setMemory] = useState<CompanionMemoryView | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -135,169 +120,57 @@ export function PersonaPage({ companion, presentation, notify }: PersonaPageProp
     });
   }, [canonicalProfileRevision, companion]);
 
-  const save = async (patch: Parameters<LocalPresentationView['save']>[0], label: string) => {
-    const ok = await presentation.save(patch);
-    if (!ok) notify(`${label}没有保存。`, 'danger');
-  };
-
   const connection = state === null ? null : connectionView(state);
   const canRead = state !== null && state.connectionId !== null && state.phase === 'live';
 
   return (
-    <>
-      <Card
-        title="服务里的助手"
-        action={
-          <Button
-            size="small"
-            disabled={!canRead}
-            data-testid="persona-read"
-            onClick={() => void load()}
-          >
-            {profile === null ? '读取人格' : '重新读取'}
-          </Button>
-        }
-      >
-        {snapshot === null ? (
-          <p className="row__value" role="status">
-            {connection === null ? '正在读取连接状态…' : '还没有连上服务。'}
-          </p>
-        ) : (
-          <div className="rows rows--tight">
-            <Row label="服务身份" value={snapshot.agent.id} />
-            <Row label="模式" value={agentModeLabel(snapshot.agent)} />
-            <Row
-              label="最后确认"
-              value={state?.confirmedAt == null ? '尚未确认' : clockTime(state.confirmedAt)}
-            />
-          </div>
-        )}
+    <Card
+      title="服务里的助手"
+      action={
+        <Button
+          size="small"
+          disabled={!canRead}
+          data-testid="persona-read"
+          onClick={() => void load()}
+        >
+          {profile === null ? '读取人格' : '重新读取'}
+        </Button>
+      }
+    >
+      {snapshot === null ? (
+        <p className="row__value" role="status">
+          {connection === null ? '正在读取连接状态…' : '还没有连上服务。'}
+        </p>
+      ) : (
+        <div className="rows rows--tight">
+          <Row label="服务身份" value={snapshot.agent.id} />
+          <Row label="模式" value={agentModeLabel(snapshot.agent)} />
+          <Row
+            label="最后确认"
+            value={state?.confirmedAt == null ? '尚未确认' : clockTime(state.confirmedAt)}
+          />
+        </div>
+      )}
 
-        {failure === null ? null : (
-          <p className="field__error" role="alert" data-testid="persona-error">
-            {failure}
-          </p>
-        )}
+      {failure === null ? null : (
+        <p className="field__error" role="alert" data-testid="persona-error">
+          {failure}
+        </p>
+      )}
 
-        {/* 人格与记忆：编辑规则全在共享的 memory-form 里，这里只做 bridge 适配。 */}
-        <PersonaMemory
-          transport={transport}
-          live={state !== null && state.phase === 'live'}
-          agentStatus={snapshot?.agent.status ?? null}
-          profile={profile}
-          profileStale={profileStale}
-          profileApplication={snapshot?.agent.profileApplication}
-          memory={memoryView}
-          targetKey={state?.connectionId ?? 'none'}
-          onNotice={(message: string) => notify(message, 'ok')}
-        />
-      </Card>
-
-      <Card
-        title="聊天与气泡"
-        action={<Status>{presentation.saving ? '正在保存…' : '本机呈现'}</Status>}
-      >
-        {preferences === null ? (
-          <p className="row__value" role="status">
-            还没有读到本机的外观记录。
-          </p>
-        ) : (
-          <>
-            <div className="rows">
-              {SWITCHES.map(([field, label]) => (
-                <label className="row" key={field}>
-                  <span className="row__text">
-                    <span className="row__label">{label}</span>
-                  </span>
-                  <span className="switch">
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      data-testid={'pref-' + field}
-                      checked={Boolean(preferences[field])}
-                      disabled={presentation.saving}
-                      onChange={(event) => void save({ [field]: event.target.checked }, label)}
-                    />
-                    <i aria-hidden="true" />
-                  </span>
-                </label>
-              ))}
-            </div>
-            <div className="rows">
-              {RANGES.map((range) => (
-                <RangeRow
-                  key={range.field}
-                  label={range.label}
-                  min={range.min}
-                  max={range.max}
-                  unit={range.unit}
-                  value={Number(preferences[range.field] ?? 0)}
-                  disabled={presentation.saving}
-                  testId={'pref-' + range.field}
-                  onCommit={(next) => void save({ [range.field]: next }, range.label)}
-                />
-              ))}
-            </div>
-          </>
-        )}
-        {presentation.error === null ? null : (
-          <p className="field__error" role="alert">
-            {presentation.error}
-          </p>
-        )}
-      </Card>
-    </>
-  );
-}
-
-/** 拖动时只改本地显示，松手才写；写的是这一份记录的 revision。 */
-function RangeRow({
-  label,
-  min,
-  max,
-  unit,
-  value,
-  disabled,
-  testId,
-  onCommit,
-}: {
-  label: string;
-  min: number;
-  max: number;
-  unit: string;
-  value: number;
-  disabled: boolean;
-  testId: string;
-  onCommit: (next: number) => void;
-}): JSX.Element {
-  const id = useId();
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return (
-    <div className="row">
-      <span className="row__text">
-        <label className="row__label" htmlFor={id}>
-          {label}
-        </label>
-      </span>
-      <span className="row__value">
-        <input
-          id={id}
-          type="range"
-          min={min}
-          max={max}
-          step={1}
-          value={draft}
-          disabled={disabled}
-          data-testid={testId}
-          onChange={(event) => setDraft(Number(event.target.value))}
-          onPointerUp={() => onCommit(draft)}
-          onKeyUp={() => onCommit(draft)}
-        />
-        {draft}
-        {unit}
-      </span>
-    </div>
+      {/* 人格与记忆：编辑规则全在共享的 memory-form 里，这里只做 bridge 适配。 */}
+      <PersonaMemory
+        transport={transport}
+        live={state !== null && state.phase === 'live'}
+        agentStatus={snapshot?.agent.status ?? null}
+        profile={profile}
+        profileStale={profileStale}
+        profileApplication={snapshot?.agent.profileApplication}
+        memory={memoryView}
+        targetKey={state?.connectionId ?? 'none'}
+        onNotice={(message: string) => notify(message, 'ok')}
+      />
+    </Card>
   );
 }
 

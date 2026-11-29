@@ -209,13 +209,37 @@ export function clockTime(at: number): string {
 
 /* ---- 应用偏好 ---- */
 
-const FIGURE: Readonly<Record<ApplicationPreferences['figure'], string>> = {
+/*
+ * 内置 SVG 的两个形态有固定中文名；其余形态的名字来自形象包自己，
+ * 不能在这里再写一份（自定义包的名字只有目录里那一份是真的）。
+ */
+const FIGURE = {
   minimal: '简约',
   round: '圆头',
 };
 
 export function figureLabel(value: ApplicationPreferences['figure']): string {
-  return FIGURE[value];
+  return FIGURE[value === 'round' ? 'round' : 'minimal'];
+}
+
+/** 形象名：目录里查得到就用包自己的名字，查不到再退到内置名或原样 id。 */
+export function avatarName(
+  value: ApplicationPreferences['figure'],
+  packs: readonly { readonly manifest: { readonly id: string; readonly name: string } }[] = [],
+): string {
+  const pack = packs.find((candidate) => candidate.manifest.id === value);
+  if (pack !== undefined) return pack.manifest.name;
+  return value === 'minimal' || value === 'round' ? figureLabel(value) : value;
+}
+
+const ROAM: Readonly<Record<ApplicationPreferences['roam'], string>> = {
+  calm: '安静走动',
+  free: '自由走动',
+  off: '原地待着',
+};
+
+export function roamLabel(value: ApplicationPreferences['roam']): string {
+  return ROAM[value];
 }
 
 const PALETTE: Readonly<Record<ApplicationPreferences['palette'], string>> = {

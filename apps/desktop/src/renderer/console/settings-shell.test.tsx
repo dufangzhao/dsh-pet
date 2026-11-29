@@ -151,12 +151,23 @@ describe('极简外壳分组', () => {
     ).toBe(false);
   });
 
-  it('旧深链将 voice 映射到 asr，将 local-host 映射到待解析的 QQ 贡献', () => {
+  it('旧深链将 voice 映射到 asr，将 local-host 映射到待解析的 QQ 贡献，habits 落到习惯页', () => {
     expect(resolveConsoleView('voice')).toBe('asr');
     expect(resolveConsoleView('local-host')).toBe('qq');
     expect(resolveConsoleView('asr')).toBe('asr');
     expect(resolveConsoleView('qq')).toBe('qq');
+    // 这一栏对外叫「习惯」，内部视图 id 仍是 appearance：旧链接继续命中。
+    expect(resolveConsoleView('habits')).toBe('appearance');
     expect(resolveConsoleView('unknown')).toBeNull();
+  });
+
+  it('桌面组按「桌宠」在前、「习惯」在后，图标是猫与滑杆', () => {
+    const items = consoleNavItems();
+    const desktop = items.filter((item) => item.group === 'desktop');
+    expect(desktop.map((item) => item.id)).toEqual(['pet', 'appearance']);
+    expect(desktop.map((item) => item.label)).toEqual(['桌宠', '习惯']);
+    expect(desktop[0]?.icon).toBe('cat');
+    expect(desktop[1]?.icon).toBe('sliders');
   });
 });
 

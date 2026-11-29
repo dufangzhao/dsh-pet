@@ -1,4 +1,12 @@
-import type { DesktopCompanionState, DesktopPresentationSnapshot } from '@pet/contracts';
+import type {
+  AvatarPackDescriptor,
+  AvatarPackManifest,
+  DesktopCompanionState,
+  DesktopPresentationSnapshot,
+} from '@pet/contracts';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -11,6 +19,7 @@ import { QQPage } from './qq.js';
 import { StartPage } from './start.js';
 import { AsrPage } from './voice-settings.js';
 import { TtsPage } from './tts-settings.js';
+import type { AvatarView } from '../../shared/use-avatars.js';
 import type { CompanionView } from '../../shared/use-companion.js';
 import type { VoiceController } from '@pet/text-client/voice-input-ui';
 import { emptyVoiceState } from '@pet/text-client/voice-input-ui';
@@ -819,11 +828,134 @@ describe('对话页', () => {
   });
 });
 
+/**
+ * 对话记录里的自定义标签：只认标准词表会把第三方包的专有别名留在记录里。
+ * 这里守的是"已安装形象的词表一起参与剥离"，以及不能误伤正文里的真括号。
+ */
+describe('对话页按已安装形象词表剥离自定义标签', () => {
+  /** 第三方形象包：动作与表情各有一个标准词表里没有的别名。 */
+  function customPack(): AvatarPackDescriptor {
+    const manifest = JSON.parse(
+      readFileSync(
+        fileURLToPath(new URL('../../../../assets/avatars/dafeiyu/avatar.json', import.meta.url)),
+        'utf8',
+      ),
+    ) as AvatarPackManifest;
+    return {
+      origin: 'user',
+      manifest: {
+        ...manifest,
+        id: 'my-fish',
+        vocab: {
+          actions: { ...manifest.vocab.actions, jump: ['计个拍'] },
+          expressions: { ...manifest.vocab.expressions, happy: ['鱼鱼乐'] },
+        },
+      },
+      assetUrls: {},
+      previewUrl: null,
+    };
+  }
+
+  function avatars(packs: readonly AvatarPackDescriptor[]): AvatarView {
+    return {
+      available: true,
+      catalog: { version: 1, packs, userDirectory: 'C:/users/me/avatars', issues: [] },
+      packs,
+      loading: false,
+      busy: false,
+      error: null,
+      resolve: (id) => packs.find((pack) => pack.manifest.id === id) ?? null,
+      importFolder: async () => true,
+      importZip: async () => true,
+      remove: async () => true,
+      openFolder: async () => true,
+      refresh: noop,
+    };
+  }
+
+  function withReplies(texts: readonly string[]): DesktopCompanionState {
+    return snapshot({
+      phase: 'live',
+      connectionId: 'c1',
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1,
+        agent: {
+          id: 'a',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'scripted',
+          status: 'ready',
+          error: null,
+        },
+        messages: texts.map((text, index) => ({
+          id: `m${index}`,
+          role: 'assistant' as const,
+          text,
+          createdAt: 1_700_000_000_000 + index,
+          inputId: null,
+          taskId: null,
+        })),
+        tasks: [],
+        facts: [],
+        plugins: [],
+      },
+    });
+  }
+
+  it('自定义包别名与标准标签一起剥掉，历史回复切换形象后依然干净', () => {
+    const html = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({
+          state: withReplies(['【计个拍】你好<鱼鱼乐>', '【挥手】再见<开心>']),
+        })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+        avatars={avatars([customPack()])}
+      />,
+    );
+    expect(html).toContain('你好');
+    expect(html).toContain('再见');
+    expect(html).not.toContain('计个拍');
+    expect(html).not.toContain('鱼鱼乐');
+    expect(html).not.toContain('【挥手】');
+    expect(html).not.toContain('<开心>');
+  });
+
+  it('正文里的真方括号原样保留：不是词表里的标签就不动', () => {
+    const html = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({ state: withReplies(['【注意】Check Promise<happy>']) })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+        avatars={avatars([customPack()])}
+      />,
+    );
+    expect(html).toContain('【注意】Check Promise&lt;happy&gt;');
+  });
+
+  it('没有形象目录时退回标准词表，标准标签照样剥掉', () => {
+    const html = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({ state: withReplies(['【挥手】你好<开心>']) })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+      />,
+    );
+    expect(html).toContain('你好');
+    expect(html).not.toContain('【挥手】');
+  });
+});
+
 describe('人格页', () => {
   it('人格可编辑：有名字与正文输入、有保存按钮', () => {
-    const html = renderToStaticMarkup(
-      <PersonaPage companion={companion()} presentation={presentation()} notify={noop} />,
-    );
+    const html = renderToStaticMarkup(<PersonaPage companion={companion()} notify={noop} />);
     expect(html).toContain('data-testid="profile-name"');
     expect(html).toContain('data-testid="profile-persona"');
     expect(html).toContain('data-testid="profile-save"');
@@ -831,9 +963,7 @@ describe('人格页', () => {
 
   it('metadata 缺失时只说这一项暂不可编辑，不声称服务版本过旧', () => {
     // 快照里没有 memory、profile 也还没读到：两块各自报自己的事实。
-    const html = renderToStaticMarkup(
-      <PersonaPage companion={companion()} presentation={presentation()} notify={noop} />,
-    );
+    const html = renderToStaticMarkup(<PersonaPage companion={companion()} notify={noop} />);
     expect(html).toContain('data-testid="profile-unsupported"');
     expect(html).toContain('data-testid="memory-unsupported"');
     expect(html).toContain('服务暂未提供可编辑的人格');
@@ -846,7 +976,6 @@ describe('人格页', () => {
     const html = renderToStaticMarkup(
       <PersonaPage
         companion={companion({ state: snapshot({ phase: 'offline', connectionId: 'c1' }) })}
-        presentation={presentation()}
         notify={noop}
       />,
     );
@@ -855,17 +984,13 @@ describe('人格页', () => {
   });
 
   it('声音不在人格页：语音输出已独立成页', () => {
-    const html = renderToStaticMarkup(
-      <PersonaPage companion={companion()} presentation={presentation()} notify={noop} />,
-    );
+    const html = renderToStaticMarkup(<PersonaPage companion={companion()} notify={noop} />);
     expect(html).not.toContain('id="shared-speech-settings"');
     expect(html).not.toContain('data-testid="shared-speech-source"');
   });
 
-  it('本机呈现字段在：双击、状态气泡、回复气泡与三个范围', () => {
-    const html = renderToStaticMarkup(
-      <PersonaPage companion={companion()} presentation={presentation()} notify={noop} />,
-    );
+  it('气泡、外发光与双击这些本机呈现已经搬走，人格页只留人格与记忆', () => {
+    const html = renderToStaticMarkup(<PersonaPage companion={companion()} notify={noop} />);
     for (const id of [
       'pref-doubleClickTyping',
       'pref-statusBubble',
@@ -874,32 +999,41 @@ describe('人格页', () => {
       'pref-bubbleSpeed',
       'pref-glow',
     ])
-      expect(html).toContain(`data-testid="${id}"`);
-  });
-
-  it('没有本机记录时只说没有，不铺一份默认值', () => {
-    const html = renderToStaticMarkup(
-      <PersonaPage
-        companion={companion()}
-        presentation={presentation({ snapshot: null })}
-        notify={noop}
-      />,
-    );
-    expect(html).toContain('还没有读到本机的外观记录');
+      expect(html).not.toContain(`data-testid="${id}"`);
+    expect(html).not.toContain('聊天与气泡');
+    expect(html).toContain('data-testid="profile-name"');
   });
 });
 
-describe('外观页', () => {
-  it('两个形态、四个配色、三个大小都可选，当前值被选中', () => {
+describe('桌宠页', () => {
+  it('预览、形象卡片、帧率与全屏可点击都在这一页', () => {
     const html = renderToStaticMarkup(
-      <AppearancePage presentation={presentation()} notify={noop} />,
+      <PetPage companion={companion()} presentation={presentation()} notify={noop} />,
     );
-    for (const name of ['简约', '圆头', '晨蓝', '雪青', '松墨', '柿橙', '适中']) {
-      expect(html).toContain(name);
-    }
+    expect(html).toContain('data-testid="start-pet-card"');
+    expect(html).toContain('data-testid="start-pet"');
+    expect(html).toContain('data-testid="pet-hide"');
     expect(html).toContain('data-testid="pref-figure-minimal"');
-    expect(html).toContain('data-testid="pref-palette-morning"');
-    expect(html).toContain('data-testid="pref-visible"');
+    expect(html).toContain('data-testid="pref-fullscreen-clickable"');
+    expect(html).toContain('data-testid="pref-frame-rate-60"');
+    expect(html).toContain('data-testid="pref-lock-fps"');
+    expect(html).toContain('data-testid="pref-glow"');
+  });
+});
+
+describe('习惯页', () => {
+  it('界面配色、气泡示例、快捷按键与版本说明都在这一页', () => {
+    const html = renderToStaticMarkup(
+      <AppearancePage presentation={presentation()} notify={noop} appVersion="9.9.9" />,
+    );
+    expect(html).toContain('data-testid="theme-studio"');
+    expect(html).toContain('data-testid="bubble-preview"');
+    expect(html).toContain('data-testid="pref-hover-actions"');
+    expect(html).toContain('data-testid="habits-update-info"');
+    expect(html).toContain('9.9.9');
+    // 形象与大小不再在这一页。
+    expect(html).not.toContain('data-testid="pref-figure-minimal"');
+    expect(html).not.toContain('data-testid="pref-size-normal"');
   });
 
   it('没有本机记录：只说这件事，不画能点的开关', () => {
@@ -907,6 +1041,6 @@ describe('外观页', () => {
       <AppearancePage presentation={presentation({ snapshot: null })} notify={noop} />,
     );
     expect(html).toContain('没有可用的外观记录');
-    expect(html).not.toContain('data-testid="pref-figure-minimal"');
+    expect(html).not.toContain('data-testid="bubble-preview"');
   });
 });

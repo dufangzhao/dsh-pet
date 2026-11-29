@@ -49,6 +49,7 @@ import { connectionView } from '../shared/companion-state.js';
 import { useCompanion } from '../shared/use-companion.js';
 import { useConsoleVoice } from './use-console-voice.js';
 import { useLocalPresentation } from '../shared/use-local-presentation.js';
+import { useAvatars } from '../shared/use-avatars.js';
 import { useConsoleSnapshot } from './use-snapshot.js';
 import { actionLabel, usePluginActions } from './use-plugin-actions.js';
 import { useSecurity } from './use-security.js';
@@ -127,6 +128,8 @@ export function ConsoleApp(): JSX.Element {
   // 语音 owner 挂在外壳上：换页不打断录音，页面只拿视图。
   const voice = useConsoleVoice(companion);
   const presentation = useLocalPresentation();
+  // 形象包目录只有一个所有者：桌宠页拿它画卡片，预览拿它取帧图。
+  const avatars = useAvatars();
   const snapshotState = useConsoleSnapshot();
   const qqOwnerKey =
     configuring && isDesktopQQPlugin(configuring) ? pluginOwnerKey(configuring.owner) : null;
@@ -359,14 +362,28 @@ export function ConsoleApp(): JSX.Element {
             notify={notify}
             voice={voice.controller}
             onGoToStart={() => select('start')}
+            avatars={avatars}
           />
         );
       case 'persona':
-        return <PersonaPage companion={companion} presentation={presentation} notify={notify} />;
+        return <PersonaPage companion={companion} notify={notify} />;
       case 'appearance':
-        return <AppearancePage presentation={presentation} notify={notify} />;
+        return (
+          <AppearancePage
+            presentation={presentation}
+            notify={notify}
+            appVersion={snapshotState.snapshot?.app.version ?? null}
+          />
+        );
       case 'pet':
-        return <PetPage companion={companion} presentation={presentation} notify={notify} />;
+        return (
+          <PetPage
+            companion={companion}
+            presentation={presentation}
+            notify={notify}
+            avatars={avatars}
+          />
+        );
       case 'model':
         return <ModelPage companion={companion} />;
       case 'asr':

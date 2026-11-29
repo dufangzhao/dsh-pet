@@ -4,12 +4,20 @@
  * 只显示服务确认过的消息与本地待确认条目；命令回执不写进快照，所以这里不会
  * 出现「发送成功」的假条目。断线时保留最后确认的内容与时间，把状态标成未知。
  */
-import { errorMessage, type CompanionMessage } from '@pet/contracts';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import {
+  AVATAR_STANDARD_VOCAB,
+  errorMessage,
+  stripAvatarScriptTags,
+  type AvatarPackDescriptor,
+  type AvatarVocab,
+  type CompanionMessage,
+} from '@pet/contracts';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 
 import { VoiceInput, type VoiceController } from '@pet/text-client/voice-input-ui';
 
 import { Button, Status } from '../minimal-ui/controls.js';
+import type { AvatarView } from '../../shared/use-avatars.js';
 import type { CompanionView } from '../../shared/use-companion.js';
 import { newCommandId } from '../../shared/commands.js';
 import '@pet/text-client/voice-input.css';
@@ -26,18 +34,66 @@ import {
   taskView,
 } from '../../shared/companion-state.js';
 
+type VocabGroup = Readonly<Record<string, readonly string[]>>;
+
+/** 同组词条合并去重；顺序保留先出现的那一份（标准词表在前）。 */
+function mergeGroup(groups: readonly VocabGroup[]): Readonly<Record<string, readonly string[]>> {
+  const merged = new Map<string, string[]>();
+  for (const group of groups) {
+    for (const [key, aliases] of Object.entries(group)) {
+      const terms = merged.get(key) ?? [];
+      for (const alias of aliases) if (!terms.includes(alias)) terms.push(alias);
+      merged.set(key, terms);
+    }
+  }
+  return Object.fromEntries(merged);
+}
+
+/**
+ * 设置台对话记录要剥的标签词表：标准词表 + 所有已安装形象包的词表。
+ *
+ * 只认标准词表会把第三方包的专有别名（`【计个拍】`、`<鱼鱼乐>`）留在记录里，
+ * 看起来像消息本身带了一堆括号；而历史回复可能是在另一只形象下产生的，
+ * 所以取的是**整份已安装目录**，不是当前选中的那一只。
+ */
+export function mergeAvatarVocabs(packs: readonly AvatarPackDescriptor[]): AvatarVocab {
+  return {
+    actions: mergeGroup([
+      AVATAR_STANDARD_VOCAB.actions,
+      ...packs.map((pack) => pack.manifest.vocab.actions),
+    ]),
+    expressions: mergeGroup([
+      AVATAR_STANDARD_VOCAB.expressions,
+      ...packs.map((pack) => pack.manifest.vocab.expressions),
+    ]),
+  };
+}
+
 export interface ConversationPageProps {
   companion: CompanionView;
   /** 语音 owner 的视图；owner 在外壳上，这里只挂载，不持有设备。 */
   voice: VoiceController;
   onGoToStart: () => void;
   notify: (message: string, tone: 'ok' | 'danger') => void;
+  /** 已安装的形象目录：历史回复里的自定义标签要按它剥掉。 */
+  avatars?: AvatarView;
 }
 
 /** 一条消息一行；notice 是服务自己的通知，样式与助手区分开。 */
-function MessageRow({ message, name }: { message: CompanionMessage; name: string }): JSX.Element {
+function MessageRow({
+  message,
+  name,
+  vocab,
+}: {
+  message: CompanionMessage;
+  name: string;
+  vocab: AvatarVocab;
+}): JSX.Element {
   const mine = message.role === 'user';
   const who = mine ? '你' : message.role === 'notice' ? '通知' : name;
+  // 助手回复里的【动作】/<表情> 是给桌宠看的指令，不是给人看的正文。
+  // 用户自己的话原样显示：他打出来的标签是他写的字，不该被抹掉。
+  const text = mine ? message.text : stripAvatarScriptTags(message.text, vocab);
   return (
     <li
       className={`chat-entry chat-entry--${mine ? 'user' : 'pet'}`}
@@ -45,7 +101,7 @@ function MessageRow({ message, name }: { message: CompanionMessage; name: string
       data-role={message.role}
     >
       <div className="chat-bubble">
-        <p>{message.text}</p>
+        <p>{text}</p>
         <div className="chat-time">
           {who} · {clockTime(message.createdAt)}
         </div>
@@ -59,10 +115,14 @@ export function ConversationPage({
   voice,
   onGoToStart,
   notify,
+  avatars,
 }: ConversationPageProps): JSX.Element {
   const state = companion.state;
   const snapshot = state?.snapshot ?? null;
   const name = snapshot?.agent.name ?? '助手';
+  // 词表只随已安装目录变化；每条消息都重算一遍是白费的。
+  const packs = avatars?.packs ?? [];
+  const vocab = useMemo(() => mergeAvatarVocabs(packs), [packs]);
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -184,7 +244,7 @@ export function ConversationPage({
               </li>
             ) : null}
             {messages.map((message) => (
-              <MessageRow key={message.id} message={message} name={name} />
+              <MessageRow key={message.id} message={message} name={name} vocab={vocab} />
             ))}
             {/* 待确认条目只有 Main 的元数据，没有正文：不复制用户那句话，也不编时间。 */}
             {state.pending
