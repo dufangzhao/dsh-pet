@@ -1,21 +1,14 @@
 import { useId, useState } from 'react';
 
 import { PET_COPY } from './copy.js';
+import { PetQuickIcon, petQuickActions, type PetQuickActionProps } from './pet-quick-actions.js';
 
-export interface PetMenuProps {
+export interface PetMenuProps extends PetQuickActionProps {
   name: string | null;
   /** 服务连接的一句话事实；没有连接时说明为什么。 */
   connectionLabel?: string | null;
-  chatOpen?: boolean;
-  chatDisabled?: boolean;
-  onChat?(): void;
+  quickActions?: readonly string[];
   onPluginSettings?(): void;
-  /** 本机呈现的明暗；undefined 表示这条通道不可用。 */
-  appearance?: 'light' | 'dark';
-  onToggleAppearance?(): void;
-  soundEnabled?: boolean;
-  soundPending?: boolean;
-  onToggleSound?(): void;
   /** 停止这次回应：只打断当前前台生成，不取消任何已受理的后台任务。 */
   canStop?: boolean;
   stopping?: boolean;
@@ -29,23 +22,11 @@ export interface PetMenuProps {
   onClose?(): void;
 }
 
-type MenuIconName =
-  | 'play'
-  | 'settings'
-  | 'power'
-  | 'chat'
-  | 'sun'
-  | 'moon'
-  | 'sound'
-  | 'sound-off'
-  | 'hide'
-  | 'shirt'
-  | 'close';
+type MenuIconName = 'settings' | 'power';
 
 /** Independently drawn menu glyphs share one stroke and viewBox. */
 function MenuIcon({ name }: { name: MenuIconName }): React.JSX.Element {
   const glyphs: Record<MenuIconName, React.ReactNode> = {
-    play: <path d="m9 5 10 7-10 7Z" />,
     settings: (
       <>
         <path d="m10 3-1 3-3 1-2-1-2 3 2 2v3l-2 2 2 3 3-1 2 1 1 3h4l1-3 2-1 3 1 2-3-2-2v-3l2-2-2-3-2 1-3-1-1-3Z" />
@@ -57,33 +38,6 @@ function MenuIcon({ name }: { name: MenuIconName }): React.JSX.Element {
         <path d="M12 3v8m-5-6a8 8 0 1 0 10 0" />
       </>
     ),
-    chat: (
-      <path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a3 3 0 0 1 3-3Z" />
-    ),
-    sun: (
-      <>
-        <circle cx="12" cy="12" r="4" />
-        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
-      </>
-    ),
-    moon: <path d="M20 15.5A8.7 8.7 0 0 1 8.5 4 9 9 0 1 0 20 15.5Z" />,
-    sound: (
-      <>
-        <path d="M4 9h4l5-4v14l-5-4H4Zm12-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />
-      </>
-    ),
-    'sound-off': (
-      <>
-        <path d="M4 9h4l5-4v14l-5-4H4Zm12 1 5 5m0-5-5 5" />
-      </>
-    ),
-    hide: (
-      <>
-        <path d="M3 3l18 18M9 5.5A11 11 0 0 1 21 12a12 12 0 0 1-3 4m-3.5 2a11 11 0 0 1-12-6A14 14 0 0 1 6 8m4 2a3 3 0 0 0 4 4" />
-      </>
-    ),
-    shirt: <path d="m8 3-5 3-2 5 5 2v8h12v-8l5-2-2-5-5-3a4 4 0 0 1-8 0Z" />,
-    close: <path d="m6 6 12 12M18 6 6 18" />,
   };
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -126,15 +80,9 @@ export function PetMenu({
   quitDisabled,
   onQuit,
   onClose,
-  chatOpen,
-  chatDisabled = false,
-  onChat,
+  quickActions = ['chat', 'theme', 'sound'],
   onPluginSettings,
-  appearance,
-  onToggleAppearance,
-  soundEnabled,
-  soundPending = false,
-  onToggleSound,
+  ...controls
 }: PetMenuProps): React.JSX.Element {
   const launcher = typeof window === 'undefined' ? undefined : window.petSettings;
   const [opening, setOpening] = useState(false);
@@ -156,10 +104,7 @@ export function PetMenu({
     }
   }
 
-  const themeUnavailable = !onToggleAppearance || appearance === undefined;
-  const soundUnavailable = !onToggleSound || soundEnabled === undefined;
-  const themeLabel = appearance === 'dark' ? '切换为浅色' : '切换为深色';
-  const soundLabel = soundEnabled ? '关闭音效' : '开启音效';
+  const actions = petQuickActions(quickActions, controls);
 
   return (
     <section
@@ -231,46 +176,27 @@ export function PetMenu({
           </button>
         </div>
       </header>
-      <div className="pet-menu__grid" role="group" aria-label="桌宠快捷操作">
-        <button
-          type="button"
-          className="pet-menu__tile"
-          data-testid="pet-menu-chat"
-          aria-label="打开聊天"
-          aria-pressed={chatOpen}
-          disabled={!onChat || chatDisabled}
-          title={!onChat || chatDisabled ? '聊天暂不可用' : '打开聊天'}
-          onClick={onChat}
-        >
-          <MenuIcon name="chat" />
-        </button>
-        <button
-          type="button"
-          className="pet-menu__tile"
-          data-testid="pet-menu-theme"
-          aria-label={themeLabel}
-          aria-pressed={appearance === undefined ? undefined : appearance === 'dark'}
-          disabled={themeUnavailable}
-          title={themeUnavailable ? '主题切换暂不可用' : themeLabel}
-          onClick={onToggleAppearance}
-        >
-          <MenuIcon name={appearance === 'light' ? 'sun' : 'moon'} />
-        </button>
-        <button
-          type="button"
-          className="pet-menu__tile"
-          data-testid="pet-menu-sound"
-          aria-label={soundLabel}
-          aria-pressed={soundEnabled}
-          aria-busy={soundPending}
-          disabled={soundUnavailable || soundPending}
-          data-off={soundEnabled === false}
-          title={soundUnavailable ? '音效暂不可用' : soundLabel}
-          onClick={onToggleSound}
-        >
-          <MenuIcon name={soundEnabled === false ? 'sound-off' : 'sound'} />
-        </button>
-      </div>
+      {actions.length > 0 ? (
+        <div className="pet-menu__grid" role="group" aria-label="桌宠快捷操作">
+          {actions.map(({ id, label, icon, run, disabled, pressed, busy, unavailable }) => (
+            <button
+              key={id}
+              type="button"
+              className="pet-menu__tile"
+              data-testid={`pet-menu-${id}`}
+              aria-label={label}
+              aria-pressed={pressed}
+              aria-busy={busy}
+              disabled={!run || disabled}
+              data-off={id === 'sound' ? pressed === false : undefined}
+              title={(!run || disabled) && !busy ? (unavailable ?? label) : label}
+              onClick={run}
+            >
+              <PetQuickIcon name={icon} />
+            </button>
+          ))}
+        </div>
+      ) : null}
       {onPluginSettings ? (
         <button
           type="button"

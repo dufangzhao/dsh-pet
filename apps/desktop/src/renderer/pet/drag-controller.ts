@@ -2,8 +2,8 @@
  * 渲染器侧的拖拽状态机（纯逻辑，不依赖 DOM，便于单元测试）。
  *
  * 职责：保证“按下开始 → 无论以何种方式结束，都恰好调用一次 endDrag”。
- * 结束路径有六条，缺一条就会让窗口卡在拖拽态（主进程认为还在拖，渲染器已松手）：
- *   pointerup / pointercancel / lostpointercapture / blur / Escape / 超时。
+ * 结束路径有七条，缺一条就会让窗口卡在拖拽态（主进程认为还在拖，渲染器已松手）：
+ *   pointerup / pointercancel / lostpointercapture / blur / Escape / 超时 / 主进程收尾。
  *
  * 坐标完全不经过这里：窗口位置由主进程读 screen.getCursorScreenPoint() 计算，
  * 渲染器只上报“开始拖”和“结束拖”。
@@ -20,7 +20,14 @@ export interface PointerCaptureTarget {
 }
 
 export type DragEndReason =
-  'pointerup' | 'pointercancel' | 'lostpointercapture' | 'blur' | 'escape' | 'timeout' | 'dispose';
+  | 'pointerup'
+  | 'pointercancel'
+  | 'lostpointercapture'
+  | 'blur'
+  | 'escape'
+  | 'timeout'
+  | 'host'
+  | 'dispose';
 
 /** 与主进程看门狗一致，避免指针事件丢失后两边状态不一致。 */
 export const RENDERER_DRAG_TIMEOUT_MS = 30_000;
@@ -110,6 +117,21 @@ export class PetDragController {
 
   /** 结束拖拽；未在拖拽中时是安全空操作，保证 endDrag 恰好调用一次。 */
   end(reason: DragEndReason = 'pointerup'): void {
+    this.finish(reason, true);
+  }
+
+  /**
+   * 主进程已经单方面结束了这次拖拽（显示器拔出、看门狗、取消）。
+   *
+   * 本地必须同步收尾，否则指针捕获留在元素上、画面卡在 grab 姿态；
+   * 但绝不能再回发一次 endDrag：主进程那边已经结束了，重复调用只会让
+   * 它把“结束”当成本地的新动作。
+   */
+  endByHost(): void {
+    this.finish('host', false);
+  }
+
+  private finish(reason: DragEndReason, notifyBridge: boolean): void {
     if (!this.active) return;
     this.active = false;
     this.clearTimer();
@@ -128,6 +150,7 @@ export class PetDragController {
 
     this.lastEndReason = reason;
     this.notify(false);
+    if (!notifyBridge) return;
     try {
       this.bridge.endDrag();
     } catch {

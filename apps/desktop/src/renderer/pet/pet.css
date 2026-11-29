@@ -689,14 +689,20 @@ body {
 /* Native MVP: quiet at rest, explicit input, and transient host speech. */
 .pet-root {
   padding: 0;
-  --pet-floor: 8px;
+  --pet-floor: 0px;
 }
 .pet-root__avatar {
   position: absolute;
   left: 50%;
   bottom: var(--pet-floor);
   width: var(--pet-avatar-size);
-  height: var(--pet-avatar-size);
+  /*
+   * 高度跟随角色实际画出来的高度，不钉死成 --pet-avatar-size：
+   * 非方形雪碧图（例如 320×160 的大肥鱼）只有半个方块高，钉死会让它悬在
+   * 盒子顶部，离 bottom 还有一大截；方形 SVG 与方形雪碧图高度本来就等于
+   * 这个变量，改成 auto 后尺寸不变。
+   */
+  height: auto;
   min-height: 0;
   transform: translateX(-50%);
   gap: 0;
@@ -705,13 +711,37 @@ body {
   filter: drop-shadow(0 6px 14px rgba(28, 36, 48, 0.18))
     drop-shadow(0 0 var(--pet-glow, 0px) var(--pet-halo));
 }
-.pet-avatar:focus {
+/*
+ * 桌面角色的焦点环：鼠标点按不出现蓝框，键盘 Tab 落到角色上时必须看得见。
+ * `:focus-visible` 只在键盘/辅助技术聚焦时成立，所以这里不能用 `:focus` 一刀切掉。
+ */
+.pet-avatar:focus:not(:focus-visible) {
   outline: none;
+}
+.pet-avatar:focus-visible {
+  outline: 3px solid var(--pet-focus, #151717);
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+
+/*
+ * 雪碧图的裁剪/帧条/镜像规则在 sprite-avatar.css 里，跟着 SpriteAvatar 组件走：
+ * 设置台的预览不加载本文件，规则留在这里就只对桌面窗口生效。
+ * 这里只保留桌宠窗口自己的补充：拎起来时光标变成抓握。
+ */
+.pet-root[data-dragging='true'] .pet-sprite {
+  cursor: grabbing;
 }
 .pet-tools {
   position: absolute;
   left: calc(100% - 20px);
-  top: calc(var(--pet-avatar-size) * 0.3);
+  /*
+   * 从角色底边往上排：一列最多三行（3×34px + 2×6px = 114px），
+   * 用 top 定位时最下面那颗会贴到窗口边缘被裁掉；改成贴底 10px 后
+   * 五、六颗按钮排成三行也整组留在窗口内，非方形的矮形象旁位置同样自然。
+   */
+  top: auto;
+  bottom: 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -719,9 +749,9 @@ body {
   pointer-events: none;
 }
 .pet-tools__buttons {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, 34px);
   gap: 6px;
 }
 .pet-tools__mic {

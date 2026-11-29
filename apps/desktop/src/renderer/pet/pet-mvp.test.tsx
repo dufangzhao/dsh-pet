@@ -14,6 +14,33 @@ const tools: PetToolsProps = {
 };
 
 describe('悬停工具只画服务里真有的入口', () => {
+  it('六项配置共用圆形命中标记，旧值与缺少处理函数的项不显示', () => {
+    const noop = () => undefined;
+    const hover = ['voice', 'hide', 'chat', 'roam', 'dress', 'sound', 'theme', 'unknown'];
+    const html = renderToStaticMarkup(
+      <PetTools
+        {...tools}
+        hover={hover}
+        appearance="light"
+        onToggleAppearance={noop}
+        soundEnabled
+        onToggleSound={noop}
+        roamMode="calm"
+        onToggleRoam={noop}
+        onOpenPetSettings={noop}
+        onHide={noop}
+      />,
+    );
+    expect(
+      [...html.matchAll(/data-pet-circle="true" data-testid="pet-([^"]+)"/g)].map(
+        (match) => match[1],
+      ),
+    ).toEqual(['hide', 'chat', 'roam', 'dress', 'sound', 'theme']);
+    expect(
+      renderToStaticMarkup(<PetTools {...tools} hover={hover} />).match(/<button/g),
+    ).toHaveLength(1);
+  });
+
   it('只有文字聊天这一枚圆形按钮，状态由连接决定', () => {
     const html = renderToStaticMarkup(<PetTools {...tools} />);
     expect(html.match(/<button/g)).toHaveLength(1);

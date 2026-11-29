@@ -1,20 +1,32 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PET_STATES, type PetPrototypeBridge, type PetSnapshot } from '@pet/contracts';
+import {
+  PET_STATES,
+  type PetCursorPoint,
+  type PetPrototypeBridge,
+  type PetSnapshot,
+} from '@pet/contracts';
 
 import type { ConsoleVoice } from '../console/use-console-voice.js';
 import {
   HoverTracker,
+  NATIVE_POINTER_GRACE_MS,
   PetApp,
+  avatarKeyAction,
   continueFirstRun,
   createPetInteractionSession,
+  gestureAfterDrag,
+  processDragSnapshot,
   reconcileHover,
+  subscribeCursorHover,
+  type PressRecord,
 } from './App.js';
 import { PetAvatar } from './PetAvatar.js';
 import { PetBubble } from './PetBubble.js';
 import { PetComposer } from './PetComposer.js';
 import { PetMenu } from './PetMenu.js';
+import { PetTools } from './PetTools.js';
 import { PET_COPY, stateBubble } from './copy.js';
 import { VoiceModelField, VoiceSetupPanel } from './VoiceSetupStep.js';
 import { PetDragController, RENDERER_DRAG_TIMEOUT_MS } from './drag-controller.js';
@@ -43,6 +55,103 @@ function tag(html: string, testId: string): string {
   expect(match, '找不到 data-testid=' + testId + ' 的元素').not.toBeNull();
   return match?.[0] ?? '';
 }
+
+describe('全屏光标和拖拽回执', () => {
+  it('光标回退进入和离场会更新命中，拖拽捕获期间忽略回退事件', () => {
+    const shapes = [
+      { kind: 'rect' as const, ...toHitRect({ left: 20, top: 20, width: 40, height: 40 }) },
+    ];
+    const session = createPetInteractionSession({
+      beginDrag: vi.fn(),
+      endDrag: vi.fn(),
+      setInteraction: vi.fn(),
+      collectHitShapes: () => shapes,
+      onDraggingChange: vi.fn(),
+      isUnmounting: () => false,
+    });
+    let emit: (point: PetCursorPoint) => void = () => undefined;
+    const revealed = vi.fn();
+    const off = vi.fn();
+    const unsubscribe = subscribeCursorHover({
+      onCursor: (listener) => {
+        emit = listener;
+        return off;
+      },
+      readSession: () => session,
+      move: (point) => {
+        session.tracker.move(point, shapes);
+        revealed(session.tracker.hit);
+      },
+      leave: () => {
+        session.tracker.leave();
+        revealed(false);
+      },
+      nativeRemainingMs: () => 0,
+      lastNativeAt: () => -Infinity,
+    });
+    emit({ x: 30, y: 30 });
+    expect(session.tracker.interactive).toBe(true);
+    expect(session.begin({ button: 0, pointerId: 1 }, null)).toBe(true);
+    emit({ x: 5, y: 5 });
+    emit(null);
+    expect(session.tracker.lastPoint).toEqual({ x: 30, y: 30 });
+    expect(revealed).toHaveBeenCalledTimes(1);
+    session.end('pointerup');
+    emit(null);
+    expect(session.tracker.lastPoint).toBeNull();
+    expect(session.tracker.interactive).toBe(false);
+    expect(revealed.mock.calls).toEqual([[true], [false]]);
+    unsubscribe();
+    expect(off).toHaveBeenCalledOnce();
+    session.dispose();
+  });
+
+  it('以松手快照的最终坐标分类，回落到地面不会吞掉原地点击', () => {
+    const before = { x: 20, y: 80, width: 380, height: 420 };
+    const press = {
+      at: 0,
+      releasedAt: 100,
+      before,
+      startedDrag: true,
+      dragBounds: null,
+      zone: 'head',
+    } as const;
+    const pressed = gestureAfterDrag(
+      press,
+      { dragging: true, locomotion: 'still', bounds: { ...before, x: before.x - 1 } },
+      10,
+    ).next!;
+    // 松手快照：主进程补采后仍在原地（1 DIP 微抖），但松手那一刻刚好触发回落。
+    const released = { ...before, x: before.x - 1 };
+    const pending = gestureAfterDrag(
+      pressed,
+      { dragging: false, locomotion: 'falling', bounds: released },
+      100,
+    );
+    expect(pending).toMatchObject({ gesture: null, next: { releaseBounds: released } });
+    // 后续下落帧把 snapshot.bounds 继续下移：判定仍用钉住的松手坐标。
+    const landed = {
+      dragging: false,
+      locomotion: 'still',
+      bounds: { ...released, y: before.y + 60 },
+    } as const;
+    expect(gestureAfterDrag(pending.next!, landed, 500)).toMatchObject({
+      gesture: 'poke',
+      zone: 'head',
+    });
+    const moved = gestureAfterDrag(
+      press,
+      { dragging: true, locomotion: 'still', bounds: { ...before, y: before.y - 50 } },
+      20,
+    ).next!;
+    const dropped = gestureAfterDrag(
+      moved,
+      { dragging: false, locomotion: 'falling', bounds: { ...before, y: before.y - 50 } },
+      100,
+    );
+    expect(dropped.gesture).toBe('drag');
+  });
+});
 
 describe('文案与状态标识', () => {
   it('五种状态都有面向用户的中文气泡文案', () => {
@@ -422,6 +531,10 @@ describe('桥失败不再静默', () => {
     scaleFactor: 1,
     clickThrough: true,
     dragging: false,
+    velocityX: 0,
+    velocityY: 0,
+    locomotion: 'still',
+    facing: 'left',
   };
 
   function makeBridge(overrides: Partial<Record<string, unknown>> = {}): PetPrototypeBridge {
@@ -1066,6 +1179,389 @@ describe('边界1：缓存值不得冒充真实指针位置', () => {
   });
 });
 
+/**
+ * 回归（WP8-R1 Must-Fix #4）：原生鼠标事件必须压过较旧的光标轮询采样。
+ *
+ * 真实场景：原生 pointermove 刚把角色命中上报成 setInteraction(true)，
+ * 主进程上一拍的轮询采样（null 或旧坐标）紧接着到达。采信它就会立刻
+ * 发 setInteraction(false)，角色被打回穿透态——用户看到的是"鼠标明明在上面却点不动"。
+ */
+describe('Must-Fix #4：原生鼠标事件优先于光标轮询采样', () => {
+  const rect = { left: 20, top: 10, width: 152, height: 152 };
+  const shapes = avatarHitShapes(rect);
+  const center = { x: rect.left + 76, y: rect.top + 76 };
+
+  /** 复刻 App 的接线：原生事件更新时间戳，轮询采样受 120ms 宽限期约束。 */
+  function harness() {
+    const interactions: boolean[] = [];
+    const session = createPetInteractionSession({
+      beginDrag: vi.fn(),
+      endDrag: vi.fn(),
+      setInteraction: (value) => interactions.push(value),
+      collectHitShapes: () => shapes,
+      onDraggingChange: vi.fn(),
+      isUnmounting: () => false,
+    });
+    let nativeAt = -Infinity;
+    const nativeMove = (point: { x: number; y: number }): void => {
+      nativeAt = performance.now();
+      if (session.tracker.move(point, shapes)) interactions.push(session.tracker.interactive);
+    };
+    const nativeLeave = (): void => {
+      nativeAt = performance.now();
+      if (session.tracker.leave()) interactions.push(false);
+    };
+    let emit: (point: PetCursorPoint) => void = () => undefined;
+    const off = subscribeCursorHover({
+      onCursor: (listener) => {
+        emit = listener;
+        return () => undefined;
+      },
+      readSession: () => session,
+      move: (point) => {
+        if (session.tracker.move(point, shapes)) interactions.push(session.tracker.interactive);
+      },
+      leave: () => nativeLeave(),
+      nativeRemainingMs: () => NATIVE_POINTER_GRACE_MS - (performance.now() - nativeAt),
+      lastNativeAt: () => nativeAt,
+    });
+    return { session, interactions, nativeMove, nativeLeave, emit, off };
+  }
+
+  it('命中角色的原生 pointermove 之后，紧随的轮询 null 不得把角色打回穿透', () => {
+    const { session, interactions, nativeMove, emit, off } = harness();
+    // 1) 原生鼠标事件命中角色：上报 true。
+    nativeMove(center);
+    expect(interactions).toEqual([true]);
+    expect(session.tracker.interactive).toBe(true);
+
+    // 2) 主进程上一拍的轮询采样还是 null（光标刚到角色上，它还没跟上）。
+    emit(null);
+    // 关键断言：绝不能出现 setInteraction(false)。
+    expect(interactions).toEqual([true]);
+    expect(session.tracker.interactive).toBe(true);
+    expect(session.tracker.lastPoint).toEqual(center);
+
+    off();
+    session.dispose();
+  });
+
+  it('原生 pointermove 命中后 10ms 的轮询 null 同样不产生 setInteraction(false)', () => {
+    vi.useFakeTimers();
+    try {
+      const { session, interactions, nativeMove, emit, off } = harness();
+      nativeMove(center);
+      expect(interactions).toEqual([true]);
+
+      // 主进程的轮询周期内那条 null 恰好落在宽限期里。
+      vi.advanceTimersByTime(10);
+      emit(null);
+      // 宽限期里的 null 直接丢弃，既不发 false，也不污染暂存的坐标。
+      expect(interactions).toEqual([true]);
+      expect(session.tracker.interactive).toBe(true);
+      expect(session.tracker.lastPoint).toEqual(center);
+
+      // 补送定时器到点后仍然是同一次命中，不会反转成离开。
+      vi.advanceTimersByTime(NATIVE_POINTER_GRACE_MS);
+      expect(interactions).toEqual([true]);
+      expect(session.tracker.lastPoint).toEqual(center);
+
+      off();
+      session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('原生 pointerleave 之后唯一一次轮询命中会在宽限期满后补送，绝不永久丢失', () => {
+    vi.useFakeTimers();
+    try {
+      const { session, interactions, nativeMove, nativeLeave, emit, off } = harness();
+      // 光标先命中角色，再被全屏应用吞掉原生事件后原生 pointerleave 到窗口外。
+      nativeMove(center);
+      nativeLeave();
+      expect(interactions).toEqual([true, false]);
+      expect(session.tracker.interactive).toBe(false);
+
+      // 40ms 后主进程轮询发来唯一一次有效命中；用户停住光标，之后不再有采样。
+      vi.advanceTimersByTime(40);
+      emit(center);
+      // 宽限期内不立刻采信（它可能比原生事件旧）。
+      expect(session.tracker.interactive).toBe(false);
+
+      // 宽限期到点、期间没有更新的原生事件：补送这次命中。
+      vi.advanceTimersByTime(NATIVE_POINTER_GRACE_MS);
+      expect(session.tracker.interactive).toBe(true);
+      expect(session.tracker.lastPoint).toEqual(center);
+      expect(interactions).toEqual([true, false, true]);
+
+      // 补送只发生一次：定时器没有被重复排上。
+      vi.advanceTimersByTime(NATIVE_POINTER_GRACE_MS * 4);
+      expect(interactions).toEqual([true, false, true]);
+
+      off();
+      session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('宽限期内更新的原生 pointermove 让挂起的旧轮询采样作废', () => {
+    vi.useFakeTimers();
+    try {
+      const { session, interactions, nativeMove, emit, off } = harness();
+      // 先用一次原生命中进入 120ms 宽限期，确保随后的轮询采样确实走入挂起分支。
+      nativeMove(center);
+      expect(interactions).toEqual([true]);
+
+      // 宽限期内轮询送来一个角色外的坐标：先挂起，不立刻打回穿透。
+      vi.advanceTimersByTime(20);
+      emit({ x: rect.left + 2, y: rect.top + 2 });
+      expect(session.tracker.interactive).toBe(true);
+
+      // 原生管线活着：用户把光标移到角色内另一处，产生更新的原生事件。
+      const shifted = { x: center.x + 6, y: center.y + 4 };
+      vi.advanceTimersByTime(20);
+      nativeMove(shifted);
+      expect(interactions).toEqual([true]);
+      expect(session.tracker.lastPoint).toEqual(shifted);
+
+      // 到点后旧采样绝不能被补送：它会用过期坐标把角色打回穿透。
+      vi.advanceTimersByTime(NATIVE_POINTER_GRACE_MS * 2);
+      expect(interactions).toEqual([true]);
+      expect(session.tracker.lastPoint).toEqual(shifted);
+      expect(session.tracker.interactive).toBe(true);
+
+      off();
+      session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('暂存采样后在宽限期内完成一次短拖拽，到点绝不补送拖拽前的旧坐标', () => {
+    vi.useFakeTimers();
+    try {
+      const { session, interactions, nativeMove, emit, off } = harness();
+      const target = {
+        setPointerCapture: vi.fn(),
+        releasePointerCapture: vi.fn(),
+      };
+      // 先进入宽限期并命中角色，再让轮询暂存一条角色外的旧坐标。
+      nativeMove(center);
+      expect(interactions).toEqual([true]);
+
+      vi.advanceTimersByTime(20);
+      emit({ x: rect.left + 2, y: rect.top + 2 });
+      expect(session.tracker.interactive).toBe(true);
+
+      // 在剩余宽限期内完成一次短拖拽（期间没有任何原生 pointermove）。
+      vi.advanceTimersByTime(10);
+      expect(session.begin({ button: 0, pointerId: 1 }, target)).toBe(true);
+      vi.advanceTimersByTime(40);
+      session.end('pointerup');
+      expect(session.isActive()).toBe(false);
+
+      // 定时器到点时拖拽已结束，但 dragEpoch 已变化：拖拽前的旧坐标绝不补送。
+      vi.advanceTimersByTime(NATIVE_POINTER_GRACE_MS * 2);
+      expect(session.tracker.interactive).toBe(true);
+      expect(session.tracker.lastPoint).toEqual(center);
+      expect(interactions).not.toContain(false);
+
+      off();
+      session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('宽限期一过，轮询重新成为有效兜底（不会永久失效）', () => {
+    vi.useFakeTimers();
+    try {
+      const { session, interactions, nativeMove, emit, off } = harness();
+      nativeMove(center);
+      expect(interactions).toEqual([true]);
+
+      // 120ms 之后原生管线不再更新，轮询采样重新被采信。
+      vi.advanceTimersByTime(NATIVE_POINTER_GRACE_MS + 1);
+      emit(null);
+      expect(interactions).toEqual([true, false]);
+      expect(session.tracker.interactive).toBe(false);
+
+      off();
+      session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+/**
+ * 回归（WP8-R2 Must-Fix #5）：松手那一刻补采的最后一段位移属于这次拖动。
+ *
+ * 主进程 `endDrag()` 先补采最终光标位移，再同步发出 `dragging: false` 的释放快照。
+ * 渲染器若拿前一条 `dragging: true` 的节流快照去分类，最后那 10 DIP 就被抹掉，
+ * 一次真的拖动会被记成 `poke`。
+ */
+describe('Must-Fix #5：按松手快照的最终坐标分类', () => {
+  const before = { x: 100, y: 300, width: 200, height: 260 };
+
+  it('最后一条 dragging:true 在 x=100，松手多移 10 DIP 到 x=110，必须判为 drag', () => {
+    const press = {
+      at: 0,
+      releasedAt: 200,
+      before,
+      startedDrag: true,
+      dragBounds: null,
+      zone: 'body',
+    } as const;
+    // 拖拽中最后一条节流快照：窗口还停在 x=100。
+    const dragging = gestureAfterDrag(
+      press,
+      { dragging: true, locomotion: 'still', bounds: { ...before, x: 100 } },
+      50,
+    ).next!;
+    // 松手快照：主进程补采后窗口已经到 x=110。
+    const released = gestureAfterDrag(
+      dragging,
+      { dragging: false, locomotion: 'still', bounds: { ...before, x: 110 } },
+      200,
+    );
+    expect(released.gesture).toBe('drag');
+  });
+
+  it('原地轻点（松手位移 <= 3 DIP）仍按按住时长判 poke / pat', () => {
+    const settle = (at: number, releasedAt: number) => {
+      const pressed = gestureAfterDrag(
+        { before, at, releasedAt, startedDrag: true, dragBounds: null, zone: 'body' },
+        { dragging: true, locomotion: 'still', bounds: before },
+        50,
+      ).next!;
+      return gestureAfterDrag(
+        pressed,
+        { dragging: false, locomotion: 'still', bounds: { ...before, x: before.x + 2 } },
+        releasedAt,
+      );
+    };
+    expect(settle(0, 120).gesture).toBe('poke');
+    expect(settle(0, 600).gesture).toBe('pat');
+  });
+
+  it('松手帧与贴地帧同拍连续交付时，同步逐帧处理仍按松手坐标判为 drag', () => {
+    const target = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    const session = createPetInteractionSession({
+      collectHitShapes: () => [],
+      setInteraction: vi.fn(),
+      beginDrag: vi.fn(),
+      endDrag: vi.fn(),
+      onDraggingChange: vi.fn(),
+      isUnmounting: () => false,
+    });
+    let press: PressRecord | null = {
+      at: 0,
+      before,
+      startedDrag: true,
+      dragBounds: null,
+      zone: 'body',
+    };
+    const recorded: Array<[string, string | null]> = [];
+    const ctx = {
+      readPress: () => press,
+      writePress: (next: PressRecord | null) => {
+        press = next;
+      },
+      readSession: () => session,
+      recordGesture: (gesture: string, zone: 'head' | 'body' | null) => {
+        recorded.push([gesture, zone]);
+      },
+      now: () => 200,
+    };
+
+    expect(session.begin({ button: 0, pointerId: 1 }, target)).toBe(true);
+    // 1) 主进程确认 dragging=true（窗口在 x=100）。
+    processDragSnapshot({ dragging: true, locomotion: 'still', bounds: before }, ctx);
+    // 2) 用户松手。
+    press = { ...press!, releasedAt: 200 };
+    session.end('pointerup');
+    // 3) 主进程 stopDrag 连续发两帧：松手帧（x=110）紧接着贴地/回弹校正帧（x=100）。
+    //    两帧在同一拍同步交付，不给 React 合并渲染跳过松手帧的机会。
+    processDragSnapshot(
+      { dragging: false, locomotion: 'still', bounds: { ...before, x: 110 } },
+      ctx,
+    );
+    processDragSnapshot({ dragging: false, locomotion: 'still', bounds: before }, ctx);
+
+    expect(recorded).toEqual([['drag', 'body']]);
+    expect(press).toBeNull();
+    session.dispose();
+  });
+});
+
+/**
+ * 回归（WP8-R1 Must-Fix #5）：主进程单方面取消拖拽时，本地必须同步收尾。
+ *
+ * 显示器拔出、看门狗、主进程取消都会让权威快照直接翻成 dragging=false。
+ * 若渲染器只等自己的 pointerup，指针捕获会一直留在元素上、画面停在 grab，
+ * 按压记录也不会被清掉——用户看到的是一只"卡住拎着"的桌宠。
+ */
+describe('Must-Fix #5：主进程取消拖拽时同步结束捕获与抓取态', () => {
+  const target = {
+    setPointerCapture: vi.fn(),
+    releasePointerCapture: vi.fn(),
+  };
+
+  it('endByHost 释放指针捕获、把拖拽态复位，且绝不回发 endDrag', () => {
+    const calls: string[] = [];
+    const dragging: boolean[] = [];
+    const controller = new PetDragController({
+      bridge: {
+        beginDrag: () => calls.push('beginDrag'),
+        endDrag: () => calls.push('endDrag'),
+      },
+      onActiveChange: (active) => dragging.push(active),
+    });
+    expect(controller.begin({ button: 0, pointerId: 9 }, target)).toBe(true);
+    expect(controller.isActive()).toBe(true);
+
+    controller.endByHost();
+
+    expect(controller.isActive()).toBe(false);
+    // 抓取态复位。
+    expect(dragging).toEqual([true, false]);
+    // 指针捕获必须还回去，否则元素继续独占该指针。
+    expect(target.releasePointerCapture).toHaveBeenCalledWith(9);
+    // 主进程已经结束了这次拖拽：本地不能再发一次 endDrag。
+    expect(calls).toEqual(['beginDrag']);
+    expect(controller.endReason()).toBe('host');
+  });
+
+  it('会话层：主进程取消后 isActive 为 false，按压记录由 App 清理', () => {
+    const beginDrag = vi.fn();
+    const endDrag = vi.fn();
+    const session = createPetInteractionSession({
+      beginDrag,
+      endDrag,
+      setInteraction: vi.fn(),
+      collectHitShapes: () => [],
+      onDraggingChange: vi.fn(),
+      isUnmounting: () => false,
+    });
+    expect(session.begin({ button: 0, pointerId: 3 }, target)).toBe(true);
+    session.endByHost();
+    expect(session.isActive()).toBe(false);
+    expect(session.endReason()).toBe('host');
+    expect(beginDrag).toHaveBeenCalledOnce();
+    expect(endDrag).not.toHaveBeenCalled();
+    // 重复调用是安全空操作。
+    expect(() => session.endByHost()).not.toThrow();
+    expect(endDrag).not.toHaveBeenCalled();
+    session.dispose();
+  });
+});
+
 describe('边界2：StrictMode 下会话可重复初始化', () => {
   function makeHarness(overrides: Partial<Parameters<typeof createPetInteractionSession>[0]> = {}) {
     const calls: string[] = [];
@@ -1267,5 +1763,71 @@ describe('页面骨架', () => {
     expect(withoutNamespace).not.toMatch(/https?:\/\//);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('@import');
+  });
+});
+
+/**
+ * 回归（WP8-R1 Must-Fix #8）：6 颗悬停按钮全取消后，键盘仍能打开菜单。
+ *
+ * 悬停快捷按钮是可选装饰：全部取消之后，桌宠上唯一剩下的入口就是角色本身。
+ * Shift+F10 / 菜单键必须照常打开菜单，菜单里的设置与退出也必须仍然可用，
+ * 否则用户取消完快捷按钮就把自己关在了设置外面。
+ */
+describe('Must-Fix #8：快捷按钮全取消后菜单仍可由键盘打开', () => {
+  it('Shift+F10 与 ContextMenu 都判定为打开菜单，Enter 是打开聊天', () => {
+    expect(avatarKeyAction({ key: 'F10', shiftKey: true })).toBe('menu');
+    expect(avatarKeyAction({ key: 'ContextMenu' })).toBe('menu');
+    expect(avatarKeyAction({ key: 'Enter' })).toBe('chat');
+    // 单按 F10 是 Windows 的菜单栏快捷键，不是这只角色的快捷键。
+    expect(avatarKeyAction({ key: 'F10' })).toBeNull();
+    expect(avatarKeyAction({ key: 'F10', shiftKey: false })).toBeNull();
+    expect(avatarKeyAction({ key: 'Escape' })).toBeNull();
+  });
+
+  it('hover 为空时桌宠不画快捷按钮，但菜单仍保留设置与退出', () => {
+    // 全部取消 = 空数组：桌面那一份偏好读到 []，PetTools 整块不出现。
+    const tools = renderToStaticMarkup(
+      <PetTools
+        register={null}
+        hover={[]}
+        chatOpen={false}
+        canChat
+        onChat={() => {}}
+        onToggleAppearance={() => {}}
+        appearance="light"
+        soundEnabled
+        onToggleSound={() => {}}
+        roamMode="calm"
+        onToggleRoam={() => {}}
+        onOpenPetSettings={() => {}}
+        onHide={() => {}}
+      />,
+    );
+    expect(tools).toBe('');
+
+    // 菜单本身与悬停配置无关：设置与退出始终在。
+    vi.stubGlobal('window', { petSettings: { open: () => Promise.resolve({ ok: true }) } });
+    try {
+      const menu = renderToStaticMarkup(
+        <PetMenu
+          name={null}
+          quickActions={[]}
+          chatOpen={false}
+          onChat={() => {}}
+          quitDisabled={false}
+          onQuit={() => {}}
+        />,
+      );
+      expect(menu).toContain('data-testid="pet-menu"');
+      expect(menu).not.toContain('pet-menu__grid');
+      const settings = /<button[^>]*data-testid="pet-settings"[^>]*>/.exec(menu)?.[0] ?? '';
+      const quit = /<button[^>]*data-testid="pet-quit"[^>]*>/.exec(menu)?.[0] ?? '';
+      expect(settings).not.toBe('');
+      expect(settings).not.toContain('disabled');
+      expect(quit).not.toBe('');
+      expect(quit).not.toContain('disabled');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

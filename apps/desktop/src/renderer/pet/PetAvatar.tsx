@@ -6,7 +6,7 @@
  * 桌面窗与设置台读的是同一份快照，所以“预览即桌面”。两种形态都在这个骨架上
  * 换绘制参数，不复制第二份 SVG；命中区由 hit-regions.ts 按同样的形状计算。
  */
-import type { PetState } from '@pet/contracts';
+import type { BuiltinSvgFigure, PetState } from '@pet/contracts';
 
 import type { PetExpression } from './expression.js';
 import type { PetFigure } from './hit-regions.js';
@@ -24,6 +24,11 @@ export interface PetAvatarProps {
   name?: string | null;
   /** 供 App 计算真实命中区与拖拽捕获；不参与视觉。 */
   svgRef?: React.Ref<SVGSVGElement>;
+  /**
+   * 桌面桌宠是键盘可达的按钮；设置台预览外面已经有一层真按钮，
+   * 传 false 就不再声明角色语义，避免按钮套按钮与多余的 Tab 停靠点。
+   */
+  interactive?: boolean;
   /** 只在指针落到实际绘制形状上时才会被 App 接受。 */
   onPointerDown?: (event: React.PointerEvent<SVGSVGElement>) => void;
   /** 系统抢走指针捕获时结束拖拽，避免卡在拖拽态。 */
@@ -56,7 +61,7 @@ interface FigureGeometry {
   readonly blush: readonly [FacePoint, FacePoint];
 }
 
-const GEOMETRY: Readonly<Record<PetFigure, FigureGeometry>> = {
+const GEOMETRY: Readonly<Record<BuiltinSvgFigure, FigureGeometry>> = {
   minimal: {
     body: { cx: 80, cy: 80, rx: 52, ry: 48 },
     face: { cx: 80, cy: 86, rx: 38, ry: 34 },
@@ -90,15 +95,17 @@ const GEOMETRY: Readonly<Record<PetFigure, FigureGeometry>> = {
 export function PetAvatar({
   state,
   expression = 'neutral',
-  figure = 'minimal',
+  figure: selectedFigure = 'minimal',
   name = null,
   svgRef,
+  interactive = true,
   onPointerDown,
   onLostPointerCapture,
   onDoubleClick,
   onContextMenu,
   onKeyDown,
 }: PetAvatarProps): React.JSX.Element {
+  const figure: BuiltinSvgFigure = selectedFigure === 'round' ? 'round' : 'minimal';
   const shape = GEOMETRY[figure];
   const [leftBrow, rightBrow] = shape.brows;
   const [leftEye, rightEye] = shape.eyes;
@@ -108,10 +115,14 @@ export function PetAvatar({
       ref={svgRef}
       className={`pet-avatar pet-avatar--${state} pet-avatar--${figure}`}
       viewBox="0 0 160 160"
-      role="button"
-      tabIndex={0}
-      aria-keyshortcuts="Enter Shift+F10"
-      aria-label={name === null || name === '' ? '桌宠角色' : `桌宠 ${name}`}
+      {...(interactive
+        ? {
+            role: 'button' as const,
+            tabIndex: 0,
+            'aria-keyshortcuts': 'Enter Shift+F10',
+            'aria-label': name === null || name === '' ? '桌宠角色' : `桌宠 ${name}`,
+          }
+        : { 'aria-hidden': true as const })}
       data-testid="pet-avatar"
       data-state={state}
       data-expression={expression}

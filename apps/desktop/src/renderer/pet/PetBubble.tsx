@@ -34,6 +34,13 @@ export interface PetBubbleProps {
   speed?: number;
   reducedMotion?: boolean;
   register?: (element: HTMLDivElement | null) => void;
+  /**
+   * 每揭示一段就报一次已显示正文的 UTF-16 长度。
+   *
+   * 用 `.length` 而不是"第几个字"：剧本里的表情锚点就是按 UTF-16 偏移算的，
+   * 两边同域，遇到 emoji 代理对也不会错位。
+   */
+  onRevealProgress?: (revealedUtf16Length: number) => void;
   onGeometryChange?(): void;
   onDismiss?(): void;
   /** False for a required prompt: no close control, and Escape does not hide it. */
@@ -57,6 +64,7 @@ export function PetBubble({
   speed = 100,
   reducedMotion = false,
   register,
+  onRevealProgress,
   onGeometryChange,
   onDismiss,
   closable = true,
@@ -89,6 +97,9 @@ export function PetBubble({
     return () => clearTimeout(timer);
   }, [text, lifetimeMs, typing, streaming]);
   useEffect(() => onGeometryChange?.(), [closing, present, onGeometryChange, choicesError]);
+  useEffect(() => {
+    onRevealProgress?.(shown.length);
+  }, [shown, onRevealProgress]);
   useEffect(() => {
     if (!present && (dismissed || expired)) onExit?.();
   }, [dismissed, expired, onExit, present]);

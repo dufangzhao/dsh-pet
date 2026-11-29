@@ -10,7 +10,13 @@
  *   都会落到 notice，不再静默忽略。
  * - 任何回调都在组件卸载后失效：卸载后既不更新状态，也不再持有订阅。
  */
-import type { PetPrototypeBridge, PetSnapshot, PetState } from '@pet/contracts';
+import type {
+  PetCursorPoint,
+  PetPrototypeBridge,
+  PetSnapshot,
+  PetState,
+  PetWalkTarget,
+} from '@pet/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface PetBridgeView {
@@ -24,8 +30,14 @@ export interface PetBridgeView {
   notice: string | null;
   previewState(state: PetState): void;
   setInteraction(interactive: boolean): void;
+  onCursor(listener: (point: PetCursorPoint) => void): () => void;
+  /** 同步订阅每一帧权威快照，不因 React 合并渲染而吞掉连续到达的中间帧。 */
+  onSnapshot(listener: (snapshot: PetSnapshot) => void): () => void;
   beginDrag(): void;
   endDrag(): void;
+  /** 沿屏幕底边走到某个位置；位置由主进程按它自己的显示器算。 */
+  walkTo(target: PetWalkTarget, speedPxPerSec?: number): void;
+  stopWalk(): void;
   quit(): void;
 }
 
@@ -114,6 +126,15 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
     bridgeRef.current === null ? options.missingNotice : null,
   );
   const mounted = useRef(true);
+  const snapshotListenersRef = useRef(new Set<(snapshot: PetSnapshot) => void>());
+
+  const deliverBroadcast = useCallback((next: PetSnapshot): void => {
+    if (!mounted.current) return;
+    // 只把严格保序的 bridge.onSnapshot 广播交给同步订阅者；
+    // endDrag 等 invoke 回执可能抢先于松手广播到达，不得抢先消费拖拽手势。
+    for (const listener of snapshotListenersRef.current) listener(next);
+    setSnapshot(next);
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -128,7 +149,13 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
       if (!mounted.current) return;
       setNotice(message !== undefined && message !== '' ? message : options.failureNotice);
     };
-    const accept = (next: PetSnapshot): void => {
+    const acceptBroadcast = (next: PetSnapshot): void => {
+      if (!mounted.current) return;
+      deliverBroadcast(next);
+      setLocalState(next.state);
+      setNotice(null);
+    };
+    const acceptRead = (next: PetSnapshot): void => {
       if (!mounted.current) return;
       setSnapshot(next);
       setLocalState(next.state);
@@ -140,7 +167,7 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
       const result = bridge.onSnapshot((next) => {
         // 订阅回调同样可能被主进程的错误数据打穿，包一层避免白屏。
         try {
-          accept(next);
+          acceptBroadcast(next);
         } catch {
           fail();
         }
@@ -154,7 +181,7 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
       .then(() => bridge.getSnapshot())
       .then((reply) => {
         if (!mounted.current) return;
-        if (reply.ok) accept(reply.value);
+        if (reply.ok) acceptRead(reply.value);
         else fail(describeBridgeError(reply.error, options.failureNotice));
       })
       .catch(() => fail());
@@ -171,7 +198,7 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
       }
       unsubscribe = null;
     };
-  }, [options.failureNotice]);
+  }, [deliverBroadcast, options.failureNotice]);
 
   const failNotice = options.failureNotice;
   const quitFailureNotice = options.quitFailureNotice ?? options.failureNotice;
@@ -185,6 +212,13 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
   const applySnapshot = useCallback((value: PetSnapshot): void => {
     if (!mounted.current) return;
     setSnapshot(value);
+  }, []);
+
+  const onSnapshot = useCallback((listener: (next: PetSnapshot) => void) => {
+    snapshotListenersRef.current.add(listener);
+    return () => {
+      snapshotListenersRef.current.delete(listener);
+    };
   }, []);
 
   const previewState = useCallback(
@@ -221,10 +255,37 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
     );
   }, [applySnapshot, failNotice, report]);
 
+  const onCursor = useCallback(
+    (listener: (point: PetCursorPoint) => void) =>
+      bridgeRef.current?.onCursor?.(listener) ?? (() => undefined),
+    [],
+  );
+
   const endDrag = useCallback(() => {
     void callBridge(
       bridgeRef.current,
       (bridge) => bridge.endDrag(),
+      (message) => report(message, failNotice),
+      applySnapshot,
+    );
+  }, [applySnapshot, failNotice, report]);
+
+  const walkTo = useCallback(
+    (target: PetWalkTarget, speedPxPerSec?: number) => {
+      void callBridge(
+        bridgeRef.current,
+        (bridge) => bridge.walkTo(target, speedPxPerSec),
+        (message) => report(message, failNotice),
+        applySnapshot,
+      );
+    },
+    [applySnapshot, failNotice, report],
+  );
+
+  const stopWalk = useCallback(() => {
+    void callBridge(
+      bridgeRef.current,
+      (bridge) => bridge.stopWalk(),
       (message) => report(message, failNotice),
       applySnapshot,
     );
@@ -249,8 +310,12 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
     notice,
     previewState,
     setInteraction,
+    onCursor,
+    onSnapshot,
     beginDrag,
     endDrag,
+    walkTo,
+    stopWalk,
     quit,
   };
 }

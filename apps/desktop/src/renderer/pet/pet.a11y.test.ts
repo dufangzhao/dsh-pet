@@ -735,6 +735,86 @@ describe('紧凑视口保留实际控件与可滚动内容', () => {
 });
 
 /**
+ * 回归（WP8-R1 Must-Fix #6）：非方形雪碧图必须贴着地板站，不悬在方块盒顶部。
+ *
+ * `.pet-root__avatar` 以前把高度钉成 --pet-avatar-size（152px）。320×160 的
+ * 大肥鱼实际只有 76px 高，于是它停在 152px 盒子的顶部，离 bottom 还有一大截，
+ * 看起来像浮在半空。改成 height:auto 后方形角色尺寸不变，非方形的底边落到地板上。
+ */
+describe('Must-Fix #6：角色容器高度跟随实际形象', () => {
+  it('容器高度是 auto 且 min-height 为 0，非方形雪碧图才会贴着地板', () => {
+    const avatar = rulesFor('.pet-root__avatar').at(-1);
+    expect(avatar?.declarations['height']).toBe('auto');
+    expect(avatar?.declarations['min-height']).toBe('0');
+    // 钉死高度就是原来的 bug：任何一条规则都不能再把高度写回变量。
+    for (const rule of rulesFor('.pet-root__avatar')) {
+      expect(
+        rule.declarations['height'],
+        '.pet-root__avatar 的高度不能再钉成 --pet-avatar-size',
+      ).not.toBe('var(--pet-avatar-size)');
+    }
+  });
+
+  it('悬停快捷按钮贴底 10px，三行排满也不会被窗口裁掉', () => {
+    const tools = rulesFor('.pet-tools').at(-1);
+    expect(tools?.declarations['bottom']).toBe('10px');
+    // 用 top 定位时最下面那颗会贴到窗口边缘：这里必须显式 auto。
+    expect(tools?.declarations['top']).toBe('auto');
+    expect(tools?.declarations['position']).toBe('absolute');
+    // 旧的按形象尺寸推算 top 的规则必须彻底消失，否则会盖掉贴底定位。
+    expect(
+      rules.filter((rule) => normalizeSelector(rule.selector).startsWith('.pet-tools:has(')),
+    ).toHaveLength(0);
+  });
+});
+
+/**
+ * 回归（WP8-R1 Must-Fix #8）：桌面角色必须有可见的键盘焦点环。
+ *
+ * 原来的 `:focus { outline: none }` 把鼠标点按与键盘 Tab 一起抹掉了：
+ * 鼠标点按不出现蓝框是对的，但键盘用户因此完全看不到焦点落在哪里。
+ */
+describe('Must-Fix #8：桌面角色可见键盘焦点', () => {
+  it('pet.css 的 SVG 角色只在非 focus-visible 时去掉轮廓', () => {
+    const suppressed = rulesFor('.pet-avatar:focus:not(:focus-visible)');
+    expect(suppressed.length, '缺少 :focus:not(:focus-visible) 规则').toBeGreaterThan(0);
+    expect(suppressed.at(-1)?.declarations['outline']).toBe('none');
+    // 一刀切的 :focus { outline: none } 必须彻底消失。
+    expect(rulesFor('.pet-avatar:focus')).toHaveLength(0);
+  });
+
+  it('pet.css 的 focus-visible 焦点环是实色非 none 的 outline', () => {
+    const outline = declaration('.pet-avatar:focus-visible', 'outline');
+    expect(outline).not.toBe('none');
+    expect(outline).toContain('solid');
+    expect(outline).toContain('var(--pet-focus');
+    const widthMatch = /^(\d+(?:\.\d+)?)px/.exec(outline);
+    expect(Number.parseFloat(widthMatch?.[1] ?? '0')).toBeGreaterThanOrEqual(3);
+    expect(declarationPx('.pet-avatar:focus-visible', 'outline-offset')).toBeGreaterThan(0);
+    expect(declaration('.pet-avatar:focus-visible', 'border-radius')).toBe('16px');
+  });
+
+  it('sprite-avatar.css 的雪碧图角色有同一套焦点规则', () => {
+    const spriteCss = readFileSync(
+      fileURLToPath(new URL('./sprite-avatar.css', import.meta.url)),
+      'utf8',
+    );
+    const spriteRules = parseCssRules(spriteCss);
+    const find = (selector: string) =>
+      spriteRules.find((rule) => normalizeSelector(rule.selector) === selector)?.declarations;
+
+    expect(find('.pet-sprite:focus:not(:focus-visible)')?.['outline']).toBe('none');
+    expect(find('.pet-sprite:focus')).toBeUndefined();
+    const outline = find('.pet-sprite:focus-visible')?.['outline'] ?? '';
+    expect(outline).not.toBe('none');
+    expect(outline).toContain('solid');
+    expect(outline).toContain('var(--pet-focus');
+    expect(find('.pet-sprite:focus-visible')?.['outline-offset']).toBe('4px');
+    expect(find('.pet-sprite:focus-visible')?.['border-radius']).toBe('16px');
+  });
+});
+
+/**
  * 回归：日常气泡引入 @pet/ui-kit 的语音控件后，ui-kit 的 theme.css 会在 :root 上
  * 设不透明底色与 16px/1.5 排版。桌宠是透明窗口，若不覆盖，整窗会变成白板、
  * 气泡文字被行高撑开。这里盯住 pet.css 自己的 :root 声明，别让覆盖被删掉。

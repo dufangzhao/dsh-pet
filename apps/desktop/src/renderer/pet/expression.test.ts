@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { EXPRESSION_VISIBLE_MS, ExpressionTimeline, type PetExpression } from './expression.js';
+import {
+  EXPRESSION_VISIBLE_MS,
+  ExpressionTimeline,
+  PET_EXPRESSIONS,
+  type PetExpression,
+} from './expression.js';
 
 /**
  * 两帧才算“画出来了”：测试里手动推帧，不依赖真实浏览器。
@@ -106,5 +111,77 @@ describe('短时表情：真的画到屏幕上才算数', () => {
     vi.advanceTimersByTime(EXPRESSION_VISIBLE_MS * 3);
     expect(visible).toEqual([]);
     expect(applied).toEqual(['blush']);
+  });
+});
+
+describe('十种表情共用一条时间线', () => {
+  it('表情键就是形象包的十种，顺序一致', () => {
+    expect(PET_EXPRESSIONS).toEqual([
+      'neutral',
+      'happy',
+      'blush',
+      'surprised',
+      'thinking',
+      'sad',
+      'sleepy',
+      'dizzy',
+      'wink',
+      'pat',
+    ]);
+  });
+
+  it('show 上脸并自己收回，但默认不替宿主编回执', () => {
+    const { timeline, applied, visible } = make();
+    timeline.show('pat');
+    frames.flush();
+    frames.flush();
+    expect(applied).toEqual(['pat']);
+    // 摸头没有宿主回执：这里不该凭空记一条。
+    expect(visible).toEqual([]);
+    vi.advanceTimersByTime(EXPRESSION_VISIBLE_MS);
+    expect(applied).toEqual(['pat', 'neutral']);
+    timeline.dispose();
+  });
+
+  it('显式要求回执时才在两帧后回报', () => {
+    const { timeline, visible } = make();
+    timeline.show('blush', EXPRESSION_VISIBLE_MS, true);
+    frames.flush();
+    frames.flush();
+    expect(visible).toEqual(['blush']);
+    timeline.dispose();
+  });
+
+  it('自定义时长按给的那个走', () => {
+    const { timeline, applied } = make();
+    timeline.show('dizzy', 2000);
+    vi.advanceTimersByTime(1999);
+    expect(applied).toEqual(['dizzy']);
+    vi.advanceTimersByTime(1);
+    expect(applied).toEqual(['dizzy', 'neutral']);
+    timeline.dispose();
+  });
+
+  it('clear 立刻收回，并作废旧计时', () => {
+    const { timeline, applied } = make();
+    timeline.show('happy');
+    timeline.clear();
+    expect(applied).toEqual(['happy', 'neutral']);
+    vi.advanceTimersByTime(EXPRESSION_VISIBLE_MS * 2);
+    expect(applied).toEqual(['happy', 'neutral']);
+    timeline.dispose();
+  });
+
+  it('后一个表情作废前一个的收回计时', () => {
+    const { timeline, applied } = make();
+    timeline.show('happy');
+    vi.advanceTimersByTime(EXPRESSION_VISIBLE_MS / 2);
+    timeline.show('sleepy');
+    vi.advanceTimersByTime(EXPRESSION_VISIBLE_MS / 2);
+    // 前一个的计时点已过，但不能把 sleepy 收回。
+    expect(applied).toEqual(['happy', 'sleepy']);
+    vi.advanceTimersByTime(EXPRESSION_VISIBLE_MS / 2);
+    expect(applied).toEqual(['happy', 'sleepy', 'neutral']);
+    timeline.dispose();
   });
 });

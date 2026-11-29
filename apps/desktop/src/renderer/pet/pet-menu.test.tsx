@@ -21,6 +21,50 @@ function button(html: string, id: string): string {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('紧凑菜单投影真实动作', () => {
+  it('按保存的顺序显示六项快捷操作，过滤语音、重复和未知项', () => {
+    const selected = [
+      'hide',
+      'dress',
+      'voice',
+      'chat',
+      'theme',
+      'unknown',
+      'sound',
+      'roam',
+      'hide',
+    ];
+    const html = render({
+      quickActions: selected,
+      roamMode: 'off',
+      roamPending: true,
+      onToggleRoam: vi.fn(),
+      onOpenPetSettings: vi.fn(),
+      onHide: vi.fn(),
+    });
+    expect(
+      [...html.matchAll(/class="pet-menu__tile" data-testid="pet-menu-([^"]+)"/g)].map(
+        (match) => match[1],
+      ),
+    ).toEqual(['hide', 'dress', 'chat', 'theme', 'sound', 'roam']);
+    expect(button(html, 'pet-menu-roam')).toContain('aria-label="开启走动"');
+    expect(button(html, 'pet-menu-roam')).toContain('aria-pressed="false"');
+    expect(button(html, 'pet-menu-roam')).toContain('disabled');
+    expect(button(html, 'pet-menu-dress')).toContain('aria-label="更换形象"');
+    expect(button(html, 'pet-menu-hide')).toContain('aria-label="隐藏桌宠"');
+    const walking = render({ quickActions: ['roam'], roamMode: 'free', onToggleRoam: vi.fn() });
+    expect(button(walking, 'pet-menu-roam')).toContain('aria-label="暂停走动"');
+    expect(button(walking, 'pet-menu-roam')).toContain('aria-pressed="true"');
+  });
+
+  it('快捷操作为空时仍保留设置和退出', () => {
+    for (const quickActions of [[], ['voice', 'unknown']]) {
+      const html = render({ quickActions });
+      expect(html).not.toContain('pet-menu__grid');
+      expect(button(html, 'pet-settings')).toBeDefined();
+      expect(button(html, 'pet-quit')).not.toContain('disabled');
+    }
+  });
+
   it('日常四格是聊天、明暗、音效与设置；装扮与语音不在共享组合里', () => {
     const html = render({ chatOpen: false, onChat: () => {}, appearance: 'light' });
     for (const id of ['pet-menu-chat', 'pet-menu-theme', 'pet-settings']) {

@@ -11,7 +11,12 @@
  * 形态（figure）来自 @pet/contracts 的 ApplicationPreferences['figure']：
  * 两种形态共用同一个 160×160 viewBox，绘制面不同，命中区必须跟着不同。
  */
-import type { ApplicationPreferences } from '@pet/contracts';
+import type {
+  ApplicationPreferences,
+  AvatarHitShape,
+  AvatarPackDescriptor,
+  BuiltinSvgFigure,
+} from '@pet/contracts';
 
 export interface HitRect {
   left: number;
@@ -58,7 +63,7 @@ export type PetSize = ApplicationPreferences['size'];
  * 躯干（略大于描边本体，保证视觉上按到哪就是哪）。
  * 键与 DTO 的 figure 枚举一一对应；圆头形态是正圆，简约形态带耳朵。
  */
-export const PET_AVATAR_BODIES: Readonly<Record<PetFigure, HitEllipse>> = {
+export const PET_AVATAR_BODIES: Readonly<Record<BuiltinSvgFigure, HitEllipse>> = {
   minimal: { cx: 80, cy: 80, rx: 53, ry: 49 },
   round: { cx: 80, cy: 80, rx: 56, ry: 56 },
 };
@@ -82,7 +87,7 @@ const PET_AVATAR_EARS: readonly HitPolygon[] = [
 ];
 
 /** 每种形态在躯干之外真实画出来的附加图形：简约=两只耳朵，圆头=没有。 */
-export const PET_AVATAR_EXTRAS: Readonly<Record<PetFigure, readonly HitPolygon[]>> = {
+export const PET_AVATAR_EXTRAS: Readonly<Record<BuiltinSvgFigure, readonly HitPolygon[]>> = {
   minimal: PET_AVATAR_EARS,
   round: [],
 };
@@ -234,7 +239,8 @@ export function avatarHitShapes(
 ): HitShape[] {
   const mapping = mapViewBox(rect);
   if (mapping.scale <= 0) return [];
-  const body = PET_AVATAR_BODIES[figure];
+  const svgFigure: BuiltinSvgFigure = figure === 'round' ? 'round' : 'minimal';
+  const body = PET_AVATAR_BODIES[svgFigure];
   const center = mapPoint({ x: body.cx, y: body.cy }, mapping);
   const shapes: HitShape[] = [
     {
@@ -245,11 +251,92 @@ export function avatarHitShapes(
       ry: body.ry * mapping.scale,
     },
   ];
-  for (const ear of PET_AVATAR_EXTRAS[figure]) {
+  for (const ear of PET_AVATAR_EXTRAS[svgFigure]) {
     shapes.push({
       kind: 'polygon',
       points: ear.points.map((point) => mapPoint(point, mapping)),
     });
   }
   return shapes;
+}
+
+export interface AvatarHitZones {
+  /** 摸头区：命中这里按"摸头"处理。 */
+  readonly head: readonly HitShape[];
+  /** 戳身体区：命中这里按"戳一戳"处理。 */
+  readonly body: readonly HitShape[];
+  /** 两者的并集，交给 HoverTracker 做透明边缘穿透。 */
+  readonly all: readonly HitShape[];
+}
+
+const EMPTY_ZONES: AvatarHitZones = { head: [], body: [], all: [] };
+
+/**
+ * 形象包自己声明的命中区（`avatar.json` 里 0..1 归一化的椭圆/多边形）
+ * 映射到角色在窗口里的真实 CSS 像素矩形。
+ *
+ * 归一化坐标相对的是**整块画布**，而角色按等比缩放铺满这个矩形，
+ * 所以这里用 rect 的宽高直接乘，不需要再看 viewBox。
+ *
+ * `mirrored` 时先按 x -> 1 - x 把形状翻过来再映射：帧图是照镜子画的
+ * （见 sprite-avatar.css 的 scaleX(-1)），命中区不跟着翻，摸头和戳身体
+ * 就会落到角色的另一半身上。
+ */
+function packShapes(
+  rect: { left: number; top: number; width: number; height: number },
+  shapes: readonly AvatarHitShape[],
+  mirrored: boolean,
+): HitShape[] {
+  const flipX = (x: number): number => (mirrored ? 1 - x : x);
+  return shapes.map((shape) =>
+    shape.kind === 'ellipse'
+      ? {
+          kind: 'ellipse',
+          cx: rect.left + flipX(shape.cx) * rect.width,
+          cy: rect.top + shape.cy * rect.height,
+          rx: shape.rx * rect.width,
+          ry: shape.ry * rect.height,
+        }
+      : {
+          kind: 'polygon',
+          points: shape.points.map((point) => ({
+            x: rect.left + flipX(point.x) * rect.width,
+            y: rect.top + point.y * rect.height,
+          })),
+        },
+  );
+}
+
+/**
+ * 当前形象在窗口里的分区命中区。
+ *
+ * - `sprite` 包按它自己的 head/body 声明切分，透明边缘照样穿透；
+ * - 内置 SVG 与没声明命中区的包退到躯干椭圆 + 耳朵，head 为空、body 是整块，
+ *   这样"点身体"仍然是原来的戳一戳，不会因为换包丢掉已有互动；
+ * - `mirrored` 只影响包自己声明的形状：内置 SVG 的几何是按当前朝向画的，
+ *   它本来就没有镜像态。
+ */
+export function avatarHitZones(
+  rect: { left: number; top: number; width: number; height: number },
+  pack: Pick<AvatarPackDescriptor, 'manifest'> | null,
+  figure: PetFigure = 'minimal',
+  mirrored = false,
+): AvatarHitZones {
+  if (rect.width <= 0 || rect.height <= 0) return EMPTY_ZONES;
+  const manifest = pack?.manifest ?? null;
+  const declared = manifest !== null && manifest.renderer !== 'svg';
+  if (declared) {
+    const head = packShapes(rect, manifest.hitRegions.head, mirrored);
+    const body = packShapes(rect, manifest.hitRegions.body, mirrored);
+    if (head.length > 0 || body.length > 0) return { head, body, all: [...head, ...body] };
+  }
+  const builtin = avatarHitShapes(rect, figure);
+  return { head: [], body: builtin, all: builtin };
+}
+
+/** 一次按下落在哪个分区；null 表示落在两者之外（透明边缘）。 */
+export function hitZoneOf(point: PointLike, zones: AvatarHitZones): 'head' | 'body' | null {
+  if (isPointInHitShapes(point, zones.head)) return 'head';
+  if (isPointInHitShapes(point, zones.body)) return 'body';
+  return null;
 }

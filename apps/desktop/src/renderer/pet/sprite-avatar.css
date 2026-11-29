@@ -1,0 +1,77 @@
+/*
+ * 雪碧图形象的公共样式：桌面窗口、设置台「桌宠」卡片、桌宠页预览都读这一份。
+ *
+ * 为什么要独立成文件：裁剪窗口是渲染器能不能正确显示的前提——少一条
+ * `overflow: hidden`，一条 15 帧的横条就会整条铺出来，看起来像 15 只鱼并排。
+ * 之前这些规则只写在桌宠窗口的 pet.css 里，而设置台的入口不加载 pet.css，
+ * 于是同一只鱼在预览里永远是糊的。样式跟着组件走（SpriteAvatar.tsx 直接
+ * import），换到哪个宿主都不会漏。
+ *
+ * 尺寸只认一个变量 --pet-avatar-size：桌面窗口按 profile 的 size 设它，
+ * 设置台按预览档位设它。这里给一个 152px 的兜底，保证任何宿主都不会
+ * 退化成"整条帧图宽度"。
+ */
+
+.pet-sprite {
+  position: relative;
+  display: block;
+  width: var(--pet-avatar-size, 152px);
+  /* 画布比例由行内 aspect-ratio 给出；这里不写死高度，非方形画布也不会被压扁。 */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  filter: drop-shadow(0 6px 14px rgba(28, 36, 48, 0.18))
+    drop-shadow(0 0 var(--pet-glow, 0px) var(--pet-halo, #8fb6ff));
+}
+
+/*
+ * 键盘焦点：鼠标点按不出现蓝框，键盘 Tab 落到角色上时必须看得见。
+ * `:focus-visible` 只在键盘/辅助技术聚焦时成立，不能用 `:focus` 一刀切掉。
+ */
+.pet-sprite:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.pet-sprite:focus-visible {
+  outline: 3px solid var(--pet-focus, #151717);
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+
+/* 姿态层绕脚底旋转：拎起来晃的时候，脚才是支点，不是画布中心。 */
+.pet-sprite__pose {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% var(--pet-sprite-foot, 100%);
+  will-change: transform;
+}
+
+/* 裁剪窗口：溢出的部分就是同一张图里的其他帧，绝不露出来。 */
+.pet-sprite__clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.pet-sprite__sheet {
+  display: block;
+  width: calc(var(--pet-sprite-frames, 1) * 100%);
+  max-width: none;
+  height: 100%;
+  object-fit: fill;
+  will-change: transform;
+  /* 帧图里没有文字，禁用拖拽图片与长按菜单，避免拖角色时先拖出一张图。 */
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/*
+ * 朝向翻转翻的是裁剪窗口，不是整条帧图。
+ *
+ * 帧图是 frames 倍宽的横条：翻整条会把"窗口里该显示第几帧"也一起换掉，
+ * 看起来像换了一张片。翻窗口则是原地照镜子，帧序完全不受影响。
+ */
+.pet-sprite[data-mirrored='true'] .pet-sprite__clip {
+  transform: scaleX(-1);
+}
