@@ -90,9 +90,13 @@ describe('形象包命中区映射', () => {
     const b = avatarHitZones({ ...rect, left: rect.left + 40 }, pack);
     const head = a.head[0];
     const moved = b.head[0];
-    expect(head?.kind).toBe('polygon');
-    if (head?.kind !== 'polygon' || moved?.kind !== 'polygon') return;
-    expect(moved.points[0]?.x).toBeCloseTo((head.points[0]?.x ?? 0) + 40, 6);
+    expect(head).toBeDefined();
+    expect(moved?.kind).toBe(head?.kind);
+    if (head?.kind === 'ellipse' && moved?.kind === 'ellipse') {
+      expect(moved.cx).toBeCloseTo(head.cx + 40, 6);
+    } else if (head?.kind === 'polygon' && moved?.kind === 'polygon') {
+      expect(moved.points[0]?.x).toBeCloseTo((head.points[0]?.x ?? 0) + 40, 6);
+    }
   });
 
   it('既有 avatarHitShapes 导出保持不变：单测与旧调用照旧可用', () => {
@@ -110,11 +114,25 @@ describe('镜像命中区', () => {
   const expectedY = (y: number) => rect.top + y * rect.height;
 
   it('mirrored 时多边形的 x 全部翻到 1 - x，y 保持不变', () => {
-    const mirrored = avatarHitZones(rect, pack, 'dafeiyu', true);
+    const declared = {
+      kind: 'polygon' as const,
+      points: [
+        { x: 0.35, y: 0.12 },
+        { x: 0.65, y: 0.14 },
+        { x: 0.72, y: 0.48 },
+        { x: 0.24, y: 0.46 },
+      ],
+    };
+    const polygonPack = {
+      manifest: {
+        ...manifest,
+        hitRegions: { head: [declared], body: manifest.hitRegions.body },
+      },
+    };
+    const mirrored = avatarHitZones(rect, polygonPack, 'dafeiyu', true);
     const head = mirrored.head[0];
-    const declared = manifest.hitRegions.head[0];
     expect(head?.kind).toBe('polygon');
-    if (head?.kind !== 'polygon' || declared?.kind !== 'polygon') return;
+    if (head?.kind !== 'polygon') return;
     expect(head.points).toHaveLength(declared.points.length);
     declared.points.forEach((point, index) => {
       expect(head.points[index]?.x).toBeCloseTo(expectedX(point.x), 6);

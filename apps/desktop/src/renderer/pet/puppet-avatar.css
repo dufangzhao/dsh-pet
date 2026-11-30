@@ -1,0 +1,22 @@
+.pet-puppet[data-dragging='true'] {
+  cursor: grabbing;
+}
+
+.pet-puppet__pose {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% var(--pet-puppet-foot, 100%);
+}
+
+.pet-puppet__pose > :is(canvas, img, svg) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.pet-puppet__pose > canvas:not([hidden]) + :is(img, svg) {
+  display: none;
+}

@@ -87,7 +87,7 @@ DSH 备选：官方直连 `["deepseek-official","deepseek-v4-pro"]`，`reasoning
 - 首次派发前调用 `orchestrator_capabilities` 核对 Provider、模型与 option 枚举；缺能力按第 3 节先问用户。
 - 派单第一行写 `Active task: <任务路径>`，与 Trellis 约定保持一致。
 - 用 `delegate_task` 派发后不轮询：不反复查状态、不 sleep、不循环等待；靠完成通知唤醒，期间推进不依赖该结果的下一步。
-- Windows 上 `delegate_task` 未直接暴露为 MCP 工具、但设置了 `T3_ACP_MCP_CALL` 时，用 `'<JSON>' | & $env:T3_ACP_MCP_CALL delegate_task -` 经 stdin 派发；非 ASCII 字符写成 `\uXXXX` 转义，避免 PowerShell 编码破坏 JSON。派发后同样不轮询。
+- Windows 上 `delegate_task` 未直接暴露为 MCP 工具、但设置了 `T3_ACP_MCP_CALL` 时，优先用仓库内 [`.trellis/scripts/delegate_task.py`](../../scripts/delegate_task.py) 传入 UTF-8 JSON 派单（脚本内部自动做 ASCII 转义，避免 PowerShell 编码破坏 JSON）；也可等价使用 `'<JSON>' | & $env:T3_ACP_MCP_CALL delegate_task -`。派发后同样不轮询。
 - 被替换或不再需要的派发用 `task_cancel` 收掉，不留悬挂任务。
 - 子 Agent 看不到总指挥的对话，派单本身就是它的全部上下文；按第 6 节写全。
 

@@ -2,88 +2,40 @@
   "schemaVersion": 1,
   "id": "dafeiyu",
   "name": "大肥鱼",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "dsh-pet",
   "license": "MIT",
-  "description": "蓝发鲸鱼尾小女仆，自带眨眼呼吸、侧身走动、拎起晃腿与全套微表情。",
-  "renderer": "sprite",
+  "description": "蓝发鲸鱼尾小女仆（双视角骨骼版），支持柔和视线跟踪、侧视走动与转身、拎起晃晕、任务栏落地缓冲与全套微表情。",
+  "renderer": "puppet",
+  "rig": {
+    "src": "rig.obonb",
+    "stateMachine": "pet"
+  },
   "preview": "preview.webp",
   "canvas": {
-    "width": 320,
-    "height": 320
+    "width": 640,
+    "height": 640
   },
   "anchors": {
-    "footBaselineY": 0.94
+    "footBaselineY": 0.9437
   },
   "hitRegions": {
     "head": [
       {
-        "kind": "polygon",
-        "points": [
-          {
-            "x": 0.3781,
-            "y": 0.1125
-          },
-          {
-            "x": 0.4469,
-            "y": 0.1
-          },
-          {
-            "x": 0.6031,
-            "y": 0.1938
-          },
-          {
-            "x": 0.725,
-            "y": 0.3719
-          },
-          {
-            "x": 0.7031,
-            "y": 0.5375
-          },
-          {
-            "x": 0.2219,
-            "y": 0.5219
-          },
-          {
-            "x": 0.2125,
-            "y": 0.3688
-          }
-        ]
+        "kind": "ellipse",
+        "cx": 0.5039,
+        "cy": 0.2886,
+        "rx": 0.2026,
+        "ry": 0.1935
       }
     ],
     "body": [
       {
-        "kind": "polygon",
-        "points": [
-          {
-            "x": 0.7063,
-            "y": 0.5406
-          },
-          {
-            "x": 0.7812,
-            "y": 0.625
-          },
-          {
-            "x": 0.7281,
-            "y": 0.8406
-          },
-          {
-            "x": 0.5531,
-            "y": 0.9375
-          },
-          {
-            "x": 0.3656,
-            "y": 0.9344
-          },
-          {
-            "x": 0.2219,
-            "y": 0.5906
-          },
-          {
-            "x": 0.2531,
-            "y": 0.5406
-          }
-        ]
+        "kind": "ellipse",
+        "cx": 0.4971,
+        "cy": 0.7115,
+        "rx": 0.217,
+        "ry": 0.2322
       }
     ]
   },
@@ -96,198 +48,45 @@
     "landSquashAmp": 0.22,
     "walkSpeedPxPerSec": 78
   },
-  "states": {
-    "idle": {
-      "src": "assets/idle.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 15,
-      "fps": 10,
-      "loop": true
-    },
-    "listening": {
-      "src": "assets/listening.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "thinking": {
-      "src": "assets/thinking.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "replying": {
-      "src": "assets/replying.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 2,
-      "fps": 10,
-      "loop": true
-    },
-    "error": {
-      "src": "assets/error.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "grab": {
-      "src": "assets/grab.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 4,
-      "fps": 12,
-      "loop": true
-    },
-    "walk": {
-      "src": "assets/walk.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 4,
-      "fps": 10,
-      "loop": true,
-      "defaultFacing": "left"
-    }
-  },
-  "expressions": {
-    "happy": {
-      "src": "assets/expressions/happy.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "blush": {
-      "src": "assets/expressions/blush.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "surprised": {
-      "src": "assets/expressions/surprised.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "thinking": {
-      "src": "assets/expressions/thinking.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "sad": {
-      "src": "assets/expressions/sad.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "sleepy": {
-      "src": "assets/expressions/sleepy.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "dizzy": {
-      "src": "assets/expressions/dizzy.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "wink": {
-      "src": "assets/expressions/wink.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    },
-    "pat": {
-      "src": "assets/expressions/pat.webp",
-      "frameWidth": 320,
-      "frameHeight": 320,
-      "frames": 1,
-      "fps": 1,
-      "loop": false
-    }
-  },
+  "states": {},
+  "expressions": {},
   "actions": {
     "jump": {
       "procedural": "jump",
       "expression": "happy",
-      "durationMs": 550
+      "durationMs": 640
     },
     "wave": {
-      "clip": {
-        "src": "assets/expressions/wink.webp",
-        "frameWidth": 320,
-        "frameHeight": 320,
-        "frames": 1,
-        "fps": 1,
-        "loop": false
-      },
       "procedural": "wave",
-      "durationMs": 800
+      "expression": "wink",
+      "durationMs": 850
     },
     "nod": {
       "procedural": "nod",
-      "durationMs": 500
+      "durationMs": 560
     },
     "shake": {
       "procedural": "shake",
-      "durationMs": 550
+      "durationMs": 580
     },
     "spin": {
       "procedural": "spin",
       "expression": "happy",
-      "durationMs": 650
+      "durationMs": 640
     },
     "bounce": {
       "procedural": "bounce",
       "expression": "happy",
-      "durationMs": 600
+      "durationMs": 680
     },
     "pat": {
-      "clip": {
-        "src": "assets/expressions/pat.webp",
-        "frameWidth": 320,
-        "frameHeight": 320,
-        "frames": 1,
-        "fps": 1,
-        "loop": false
-      },
       "procedural": "pat",
+      "expression": "pat",
       "durationMs": 900
     },
     "land": {
-      "clip": {
-        "src": "assets/actions/land.webp",
-        "frameWidth": 320,
-        "frameHeight": 320,
-        "frames": 1,
-        "fps": 1,
-        "loop": false
-      },
       "procedural": "land",
-      "durationMs": 420
+      "durationMs": 560
     },
     "walk_left": {
       "locomotion": "left",

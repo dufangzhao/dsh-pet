@@ -1,0 +1,95 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "dafeiyu_front_clean.png"
+    },
+    "_meta": {
+      "title": "Load Front-View Character"
+    }
+  },
+  "2": {
+    "class_type": "SeeThrough_LoadLayerDiffModel",
+    "inputs": {
+      "model": "layerdifforg/seethroughv0.0.2_layerdiff3d",
+      "vae_ckpt": "",
+      "unet_ckpt": "",
+      "quant_mode": "none",
+      "cache_tag_embeds": true,
+      "group_offload": false,
+      "auto_download": false
+    },
+    "_meta": {
+      "title": "Load LayerDiff v3 (Local)"
+    }
+  },
+  "3": {
+    "class_type": "SeeThrough_LoadDepthModel",
+    "inputs": {
+      "model": "layerdifforg/seethroughv0.0.1_marigold",
+      "quant_mode": "none",
+      "cache_tag_embeds": true,
+      "group_offload": false,
+      "auto_download": false
+    },
+    "_meta": {
+      "title": "Load Marigold Depth (Local)"
+    }
+  },
+  "4": {
+    "class_type": "SeeThrough_GenerateLayers",
+    "inputs": {
+      "image": ["1", 0],
+      "layerdiff_model": ["2", 0],
+      "seed": 42,
+      "resolution": 1024,
+      "num_inference_steps": 25
+    },
+    "_meta": {
+      "title": "Generate 24 Semantic Layers"
+    }
+  },
+  "5": {
+    "class_type": "SeeThrough_GenerateDepth",
+    "inputs": {
+      "layers": ["4", 0],
+      "depth_model": ["3", 0],
+      "seed": 42,
+      "resolution_depth": 768
+    },
+    "_meta": {
+      "title": "Estimate Layer Z-Depth"
+    }
+  },
+  "6": {
+    "class_type": "SeeThrough_PostProcess",
+    "inputs": {
+      "layers_depth": ["5", 0],
+      "tblr_split": true,
+      "use_lama": true
+    },
+    "_meta": {
+      "title": "Split L/R & Inpaint Occlusions"
+    }
+  },
+  "7": {
+    "class_type": "SeeThrough_SavePSD",
+    "inputs": {
+      "parts": ["6", 0],
+      "filename_prefix": "dafeiyu"
+    },
+    "_meta": {
+      "title": "Export Layers JSON + Transparent PNGs"
+    }
+  },
+  "8": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["6", 1],
+      "filename_prefix": "dafeiyu_composite"
+    },
+    "_meta": {
+      "title": "Save Composite Preview"
+    }
+  }
+}

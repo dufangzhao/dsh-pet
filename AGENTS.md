@@ -24,7 +24,7 @@
 - 未完成项和重要限制一次说清，不包装、不重复。
 - 一处维护、一处引用，避免多份文档重复同一套说明。需求、交接、验收证据与长期规范按 [Trellis 归档约定](.trellis/spec/shared/project-baseline.md#documentation-and-evidence)保存。
 - 按任务需要选用相关技能。
-- 本项目固定多智能体协同。任何新加入的 Agent（总指挥或被派发子智能体）动手前先读[多智能体协同开发规范](.trellis/spec/shared/multi-agent-workflow.md)，按其中的角色、模型、强度分级与派单契约执行。
+- 本项目固定多智能体协同，总指挥（主入口）只做需求对齐、拆包派单、把关与汇总；除 1–3 处单点小修外，不直接改业务代码、样式或构建脚本。任何新加入的 Agent 动手前先读[多智能体协同开发规范](.trellis/spec/shared/multi-agent-workflow.md)，按其中的角色、模型、强度分级与派单契约执行；Windows 派单直接用 `.trellis/scripts/delegate_task.py`。
 
 每次改动都问：还能删掉什么？还能更清楚吗？
 <!-- TRELLIS:START -->

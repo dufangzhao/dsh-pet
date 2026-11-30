@@ -1,0 +1,76 @@
+{
+  "status": "passed",
+  "id": "23e2fc95",
+  "bootInfo": {
+    "renderer": "puppet",
+    "figure": "dafeiyu",
+    "canvasW": 152,
+    "canvasH": 152,
+    "canvasHidden": false,
+    "rigOk": true,
+    "rigBytes": 1320613,
+    "rigMagic": "OBNB",
+    "fetchRigBlocked": true,
+    "snap": {
+      "state": "idle",
+      "bounds": {
+        "x": 1516,
+        "y": 629,
+        "width": 380,
+        "height": 420
+      },
+      "displayId": 2157867554,
+      "displayCount": 1,
+      "scaleFactor": 1,
+      "clickThrough": true,
+      "dragging": false,
+      "velocityX": 0,
+      "velocityY": 0,
+      "locomotion": "still",
+      "facing": "left"
+    }
+  },
+  "workAreaCheck": {
+    "bounds": {
+      "x": 1516,
+      "y": 629,
+      "width": 380,
+      "height": 420
+    },
+    "workArea": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1040
+    },
+    "bottomGap": -9
+  },
+  "checks": [
+    "pet-boot-webgl2-ok (152x152, rig=1320613B, bottomGap=-9)",
+    "fullscreen-gaze-ok (samples=3, sample=[{\"x\":0.38,\"y\":0},{\"x\":-0.38,\"y\":0},{\"x\":-1,\"y\":1}])",
+    "head-pat-expression-ok",
+    "body-poke-blush-ok",
+    "walk-left-and-right-turn-front-ok (dx=87px)",
+    "drag-fall-land-ok",
+    "console-puppet-preview-poses-and-gaze-ok",
+    "reduced-motion-gaze-reset-ok",
+    "figure-switch-dafeiyu-minimal-round-dafeiyu-ok"
+  ],
+  "screenshots": [
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\01-pet-idle.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\02-pet-head-pat.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\03-pet-body-poke.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\04-pet-walk-left.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\04b-pet-walk-right.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\05-pet-after-walk-front.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\06-pet-grab.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\07-pet-fall.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\08-pet-land.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\09-console-pet-preview-gaze.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\11-console-pose-replying.png",
+    ".trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\e2e-live\\13-pet-switched-back-dafeiyu.png"
+  ],
+  "expectedCspProbeBlockedLogs": 2,
+  "consoleErrors": [],
+  "pageErrors": []
+}

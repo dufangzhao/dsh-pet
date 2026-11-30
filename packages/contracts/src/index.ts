@@ -6,7 +6,7 @@
  * Ajv or semver, and must not run code generation on import — the executable
  * validators live in `@pet/contracts/validation`.
  *
- * The M0 prototype bridge (`pet-prototype.ts`) is re-exported unchanged.
+ * The desktop pet bridge is defined in `pet-prototype.ts`.
  */
 
 export * from './pet-prototype.js';

@@ -17,7 +17,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
-from validate_avatar import _is_avatar_label
+from validate_avatar import MAX_FILE_BYTES, MAX_RIG_BYTES, _is_avatar_label, validate_pack
 
 TOOLS_DIR = Path(__file__).resolve().parent
 PROCESS = TOOLS_DIR / "process_avatar.py"
@@ -337,6 +337,80 @@ class AvatarPackEndToEndTest(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["id"], "graypet")
         self.assertEqual(payload["assets"], 2)
+
+
+class ValidateRigTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.pack = write_min_pack(Path(self._tmp.name))
+        self.manifest_file = self.pack / "avatar.json"
+        self.manifest = json.loads(self.manifest_file.read_text(encoding="utf-8"))
+        self.manifest.update(renderer="puppet", states={}, rig={"src": "assets/pet.obonb", "stateMachine": "pet"})
+        self.binary = b"OBNB\x01\x00"
+
+    def _validate(self) -> tuple[list[str], dict]:
+        self.manifest_file.write_text(json.dumps(self.manifest), encoding="utf-8")
+        return validate_pack(self.pack)
+
+    def test_reads_binary_and_json_rigs_alongside_image_preview(self) -> None:
+        for name, content in (
+            ("pet.obonb", self.binary),
+            ("pet.obone", b'{"skeleton":{},"stateMachines":[]}'),
+        ):
+            with self.subTest(name=name):
+                self.manifest["rig"]["src"] = f"assets/{name}"
+                (self.pack / "assets" / name).write_bytes(content)
+                errors, summary = self._validate()
+                self.assertEqual(errors, [])
+                self.assertEqual(summary["renderer"], "puppet")
+                self.assertEqual(summary["assets"], 2)
+
+    def test_rejects_bad_rig_declarations(self) -> None:
+        valid = self.manifest["rig"]
+        for rig, needle in (
+            (None, "puppet 必须声明 rig 对象"),
+            ({**valid, "src": "../pet.obonb"}, ".."),
+            ({**valid, "src": "pet.webp"}, ".obone 或 .obonb"),
+            ({**valid, "stateMachine": ""}, "1..64"),
+            ({**valid, "stateMachine": "x" * 65}, "1..64"),
+            (valid, "资源文件不存在"),
+        ):
+            with self.subTest(rig=rig):
+                self.manifest["rig"] = rig
+                self.assertIn(needle, "\n".join(self._validate()[0]))
+        self.manifest.update(renderer="svg", rig=valid)
+        self.assertIn("只有 puppet 渲染器可以声明 rig", self._validate()[0])
+
+    def test_rejects_corrupt_rig_headers_and_json(self) -> None:
+        for name, data in (
+            ("pet.obonb", b"OTHER\x00"),
+            ("pet.obonb", b"OBNB\x01"),
+            ("pet.obonb", b"OBNB\x02\x00"),
+            ("pet.obone", b'{"stateMachines":[]}'),
+            ("pet.obone", b'{"skeleton":{},"stateMachines":{}}'),
+            ("pet.obone", b'{"skeleton":{},"stateMachines":[],"number":NaN}'),
+        ):
+            with self.subTest(name=name, data=data):
+                self.manifest["rig"]["src"] = name
+                (self.pack / name).write_bytes(data)
+                self.assertIn("骨骼资源格式无效", "\n".join(self._validate()[0]))
+
+    def test_applies_file_and_package_limits_to_every_pack_file(self) -> None:
+        rig = self.pack / self.manifest["rig"]["src"]
+        with rig.open("wb") as file:
+            file.write(self.binary)
+            file.truncate(MAX_RIG_BYTES + 1)
+        self.assertIn("超过 8 MB 上限", "\n".join(self._validate()[0]))
+        with rig.open("r+b") as file:
+            file.truncate(MAX_RIG_BYTES)
+        self.assertEqual(self._validate()[0], [])
+        with (self.pack / "extra.obone").open("wb") as file:
+            file.truncate(MAX_RIG_BYTES)
+        self.assertIn("超过 16 MB 上限", "\n".join(self._validate()[0]))
+        with (self.pack / "preview.webp").open("r+b") as file:
+            file.truncate(MAX_FILE_BYTES + 1)
+        self.assertIn("超过 2 MB 上限", "\n".join(self._validate()[0]))
 
 
 class ValidateNegativeTest(unittest.TestCase):

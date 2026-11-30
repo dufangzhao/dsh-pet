@@ -5,6 +5,7 @@ import {
   isTrustedPetSource,
   readPetRequestSource,
   sendPetCursor,
+  sendPetGaze,
   type PetActions,
   type PetRequestSource,
 } from './ipc-request.js';
@@ -86,6 +87,21 @@ it('forwards window-local cursor events only to the exact pet URL', () => {
     sendPetCursor(contents, source.expectedUrl, point);
   }
   expect(send).toHaveBeenCalledExactlyOnceWith(PET_IPC.cursor, point);
+});
+
+it('sends gaze updates and resets only to the exact pet URL', () => {
+  const send = vi.fn();
+  const contents = { getURL: vi.fn(() => source.expectedUrl), send };
+  const gaze = { x: 1, y: -0.5 };
+  sendPetGaze(contents, source.expectedUrl, gaze);
+  sendPetGaze(contents, source.expectedUrl, null);
+  contents.getURL.mockReturnValue(source.expectedUrl + '#elsewhere');
+  sendPetGaze(contents, source.expectedUrl, gaze);
+  sendPetGaze(undefined, source.expectedUrl, gaze);
+  expect(send.mock.calls).toEqual([
+    [PET_IPC.gaze, gaze],
+    [PET_IPC.gaze, null],
+  ]);
 });
 
 const snapshot: PetSnapshot = {

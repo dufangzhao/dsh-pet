@@ -82,7 +82,7 @@ const expressionClips = object(
 );
 const expressionIds = { enum: [...AVATAR_EXPRESSION_KEYS] };
 
-export const AVATAR_PACK_MANIFEST_SCHEMA: JsonObject = object({
+const manifestProperties = {
   schemaVersion: { const: AVATAR_PACK_SCHEMA_VERSION },
   id,
   name: text(80),
@@ -121,7 +121,18 @@ export const AVATAR_PACK_MANIFEST_SCHEMA: JsonObject = object({
     },
     expressions: { type: 'object', propertyNames: expressionIds, additionalProperties: aliases },
   }),
-});
+} satisfies JsonObject;
+
+export const AVATAR_PACK_MANIFEST_SCHEMA: JsonObject = object(
+  {
+    ...manifestProperties,
+    rig: object({
+      src: { ...text(240), pattern: '\\.(?:obone|obonb)$' },
+      stateMachine: text(64),
+    }),
+  },
+  Object.keys(manifestProperties),
+);
 
 let validate: ValidateFunction<AvatarPackManifest> | undefined;
 
@@ -163,6 +174,7 @@ export function validateAvatarPackManifest(raw: unknown): Result<AvatarPackManif
 
   const manifest = json.value;
   if (manifest.renderer === 'sprite' && !manifest.states.idle) return invalid();
+  if ((manifest.renderer === 'puppet') !== (manifest.rig !== undefined)) return invalid();
   if (
     !isAvatarRelativePath(manifest.id) ||
     !avatarAssetPaths(manifest).every(isAvatarRelativePath) ||

@@ -4,6 +4,7 @@ import {
   PET_IPC,
   PET_WALK_MAX_SPEED,
   type PetCursorPoint,
+  type PetGazeVector,
   type PetReply,
   type PetSnapshot,
   type PetState,
@@ -34,6 +35,14 @@ export function sendPetCursor(
   point: PetCursorPoint,
 ): void {
   if (contents?.getURL() === petUrl) contents.send(PET_IPC.cursor, point);
+}
+
+export function sendPetGaze(
+  contents: Pick<WebContents, 'getURL' | 'send'> | undefined,
+  petUrl: string,
+  gaze: PetGazeVector | null,
+): void {
+  if (contents?.getURL() === petUrl) contents.send(PET_IPC.gaze, gaze);
 }
 
 export function readPetRequestSource(

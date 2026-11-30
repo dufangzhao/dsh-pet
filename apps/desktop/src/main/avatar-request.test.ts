@@ -37,6 +37,42 @@ describe('avatar IPC authority', () => {
     });
   });
 
+  it('returns rig bytes to Pet and console and checks the caller across the read', async () => {
+    const { registry, ports } = setup();
+    const bytes = new Uint8Array([0x4f, 0x42, 0x4e, 0x42, 1, 0]);
+    const read = vi.spyOn(registry, 'readRig').mockResolvedValue({ ok: true, value: bytes });
+    for (const role of ['pet', 'console'] as const) {
+      await expect(
+        handleAvatarRequest({ ...consoleFrame, role }, 'readRig', ['custom'], registry, ports),
+      ).resolves.toEqual({ ok: true, value: bytes });
+    }
+    await expect(
+      handleAvatarRequest(
+        { ...consoleFrame, mainFrame: false },
+        'readRig',
+        ['custom'],
+        registry,
+        ports,
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'permission-denied' } });
+    for (const args of [[], ['custom', 'rig.obonb'], ['../custom'], [4]]) {
+      await expect(
+        handleAvatarRequest(consoleFrame, 'readRig', args, registry, ports),
+      ).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'invalid-input' },
+      });
+    }
+    expect(read.mock.calls).toEqual([['custom'], ['custom']]);
+    ports.stillTrusted.mockReturnValue(false);
+    await expect(
+      handleAvatarRequest(consoleFrame, 'readRig', ['custom'], registry, ports),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'permission-denied' },
+    });
+  });
+
   it.each(['importFolder', 'importZip', 'remove', 'openFolder'] as const)(
     'rejects %s from Pet before any side effect',
     async (action) => {

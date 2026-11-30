@@ -19,7 +19,7 @@ import {
   type DesktopAvatarCatalog,
   type Result,
 } from '@pet/contracts';
-import { validateAvatarPackManifest } from '@pet/contracts/validation';
+import { isRecord, validateAvatarPackManifest } from '@pet/contracts/validation';
 import {
   pngSize,
   webpImage,
@@ -31,8 +31,10 @@ import {
   AVATAR_ENTRY_LIMIT,
   AVATAR_FILE_LIMIT,
   AVATAR_PACK_LIMIT,
+  AVATAR_RIG_FILE_LIMIT,
   AVATAR_ZIP_LIMIT,
   InvalidAvatarPack,
+  avatarFileLimit,
   avatarZipFiles,
 } from './avatar-zip.js';
 
@@ -98,6 +100,10 @@ function missing(error: unknown): boolean {
 
 function sameFile(a: Stats, b: Stats): boolean {
   return a.dev === b.dev && a.ino === b.ino;
+}
+
+function sameFileVersion(a: Stats, b: Stats): boolean {
+  return sameFile(a, b) && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
 }
 
 function assertDirectPath(absolute: string, info: Stats, resolved: string): void {
@@ -220,7 +226,7 @@ class AvatarMutationPaths {
         if (info.isDirectory()) {
           this.clean(this.directory(absolute, info, directory));
         } else {
-          checkFile(info, AVATAR_FILE_LIMIT);
+          checkFile(info, avatarFileLimit(entry.name));
           this.io.beforeMutation?.('unlink', absolute);
           this.verify(directory);
           this.inspect(absolute, info);
@@ -252,10 +258,7 @@ async function readFile(
     checkFile(current, limit);
     if (
       !sameFile(current, before) ||
-      (expected &&
-        (!sameFile(current, expected) ||
-          current.size !== expected.size ||
-          current.mtimeMs !== expected.mtimeMs)) ||
+      (expected && !sameFileVersion(current, expected)) ||
       !sameFile(current, await inspectPath(absolute))
     ) {
       throw new InvalidAvatarPack('形象文件在读取前发生了变化');
@@ -291,7 +294,7 @@ async function collectFiles(directory: string): Promise<ReadonlyMap<string, Avat
       if (stats.isDirectory()) {
         await visit(child, relative + '/');
       } else {
-        checkFile(stats, AVATAR_FILE_LIMIT);
+        checkFile(stats, avatarFileLimit(relative));
         size += stats.size;
         if (size > AVATAR_PACK_LIMIT) throw new InvalidAvatarPack('形象包总计超过 16 MB');
         files.set(relative, { absolute: child, stats });
@@ -306,6 +309,18 @@ function avatarUrl(id: string, relative: string): string {
   return (
     AVATAR_SCHEME + '://pack/' + id + '/' + relative.split('/').map(encodeURIComponent).join('/')
   );
+}
+
+function isRigFile(relative: string, bytes: Buffer): boolean {
+  if (relative.endsWith('.obonb')) {
+    return bytes.length >= 6 && bytes.readUInt32BE(0) === 0x4f424e42 && bytes.readUInt8(4) <= 1;
+  }
+  try {
+    const data: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return isRecord(data) && isRecord(data['skeleton']) && Array.isArray(data['stateMachines']);
+  } catch {
+    return false;
+  }
 }
 
 function svgSize(bytes: Buffer): ImageSize | undefined {
@@ -379,7 +394,12 @@ async function loadPack(
   for (const relative of paths) {
     const file = files.get(relative);
     if (!file) throw new InvalidAvatarAsset(manifest.id, `形象资源缺失：${relative}`);
-    const bytes = await readFile(file.absolute, AVATAR_FILE_LIMIT, file.stats);
+    const bytes = await readFile(file.absolute, avatarFileLimit(relative), file.stats);
+    if (relative === manifest.rig?.src) {
+      if (!isRigFile(relative, bytes))
+        throw new InvalidAvatarAsset(manifest.id, `形象骨骼资源格式无效：${relative}`);
+      continue;
+    }
     const extension = path.extname(relative);
     const webp = extension === '.webp' ? webpImage(bytes) : undefined;
     const actual =
@@ -411,7 +431,7 @@ async function loadPack(
       origin,
       manifest,
       assetUrls: Object.fromEntries(
-        paths.map((relative) => [relative, avatarUrl(manifest.id, relative)]),
+        Array.from(sizes.keys(), (relative) => [relative, avatarUrl(manifest.id, relative)]),
       ),
       previewUrl: manifest.preview === null ? null : avatarUrl(manifest.id, manifest.preview),
     },
@@ -539,6 +559,29 @@ export class AvatarRegistry {
     });
   }
 
+  async readRig(id: string): Promise<Result<Uint8Array>> {
+    const manifest = this.catalog.packs.find((pack) => pack.manifest.id === id)?.manifest;
+    if (!isAvatarId(id) || manifest?.renderer !== 'puppet' || !manifest.rig)
+      return { ok: false, error: makeError('invalid-input') };
+    const key = id + '/' + manifest.rig.src;
+    const file = this.routes.get(key);
+    if (!file) return { ok: false, error: makeError('unavailable') };
+    try {
+      const bytes = await readFile(file.absolute, AVATAR_RIG_FILE_LIMIT, file.stats);
+      const current = await inspectPath(file.absolute);
+      const latest = this.routes.get(key);
+      if (
+        !latest ||
+        !sameFileVersion(current, file.stats) ||
+        !sameFileVersion(latest.stats, file.stats)
+      )
+        return { ok: false, error: makeError('unavailable') };
+      return { ok: true, value: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
+    } catch {
+      return { ok: false, error: makeError('unavailable') };
+    }
+  }
+
   async serve(url: string, method = 'GET'): Promise<Response> {
     const notFound = () => new Response(null, { status: 404 });
     const match = /^pet-avatar:\/\/pack\/([a-z0-9][a-z0-9_-]{0,63})\/([^?#]+)$/.exec(url);
@@ -549,15 +592,16 @@ export class AvatarRegistry {
       const segments = encoded.split('/').map(decodeURIComponent);
       if (segments.some((segment) => segment.includes('/'))) return notFound();
       const relative = segments.join('/');
+      const contentType = MIME.get(path.extname(relative));
       const key = id + '/' + relative;
       const file = this.routes.get(key);
-      if (!file) return notFound();
+      if (!contentType || !file) return notFound();
       const bytes = await readFile(file.absolute, AVATAR_FILE_LIMIT, file.stats);
       const latest = this.routes.get(key);
       if (!latest || !sameFile(latest.stats, file.stats)) return notFound();
       return new Response(bytes, {
         headers: {
-          'Content-Type': MIME.get(path.extname(relative)) ?? 'application/octet-stream',
+          'Content-Type': contentType,
           'Content-Security-Policy': "default-src 'none'; sandbox",
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'no-store',

@@ -22,20 +22,21 @@ export async function handleAvatarRequest(
   args: readonly unknown[],
   registry: AvatarRegistry,
   ports: AvatarRequestPorts,
-): Promise<Result<DesktopAvatarCatalog | null>> {
+): Promise<Result<DesktopAvatarCatalog | Uint8Array | null>> {
   const denied = () => ({ ok: false as const, error: makeError('permission-denied') });
-  const shared = action === 'list' || action === 'refresh';
+  const shared = action === 'list' || action === 'refresh' || action === 'readRig';
   if (!isTrustedPetSource(source) || (!shared && source.role !== 'console')) return denied();
 
   const invalid = () => ({ ok: false as const, error: makeError('invalid-input') });
-  const id = args[0];
-  if (action === 'remove') {
-    if (args.length !== 1 || !isAvatarId(id)) return invalid();
-    return registry.remove(id);
-  }
-  if (args.length !== 0) return invalid();
-
   try {
+    if (action === 'remove' || action === 'readRig') {
+      const id = args[0];
+      if (args.length !== 1 || !isAvatarId(id)) return invalid();
+      if (action === 'remove') return registry.remove(id);
+      const result = await registry.readRig(id);
+      return ports.stillTrusted() ? result : denied();
+    }
+    if (args.length !== 0) return invalid();
     switch (action) {
       case 'list':
         return { ok: true, value: registry.list() };

@@ -22,6 +22,7 @@ import {
   type AvatarScriptBeat,
   type AvatarVocab,
 } from '@pet/contracts';
+import { puppetActionState } from './puppet-avatar-controller.js';
 
 /** 一个待播放的拍：动作、表情，或一段不产生动作的正文。 */
 export type ScriptStep =
@@ -98,7 +99,9 @@ export function consumeAction(
   if (spec.expression !== undefined) sink.expression?.(spec.expression, spec.durationMs);
   if (spec.locomotion !== undefined && !reducedMotion)
     sink.walk?.(spec.locomotion, pack?.manifest.physics.walkSpeedPxPerSec ?? 60);
-  if (spec.clip !== undefined || spec.procedural !== undefined) sink.render?.(id, spec);
+  const hasRigAction = pack?.manifest.renderer === 'puppet' && puppetActionState(id) !== undefined;
+  if (hasRigAction || spec.clip !== undefined || spec.procedural !== undefined)
+    sink.render?.(id, spec);
 }
 
 export interface ScriptRunnerOptions {

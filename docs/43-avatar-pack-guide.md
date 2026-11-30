@@ -1,6 +1,6 @@
 # 形象包：换一只桌宠
 
-桌宠的形象是一个目录：一份 `avatar.json` 加几张透明 WebP。装进用户目录就能在设置台「外观」里选中，和内置的「大肥鱼」「简约」「圆头」并列。规范版本是 `avatar.pack@1`。
+桌宠的形象是一个目录：一份 `avatar.json` 加透明 WebP 雪碧图，或一份 OpenBone 骨骼文件。装进用户目录就能在设置台「桌宠」里选中，和内置的「大肥鱼」「简约」「圆头」并列。规范版本是 `avatar.pack@1`。
 
 本文只讲怎么用和结构长什么样。字段级说明见 [Skill 字段参考](../.agents/skills/pet-avatar-creator/references/schema.md)，自己做形象的完整流程见 [pet-avatar-creator Skill](../.agents/skills/pet-avatar-creator/SKILL.md)。
 
@@ -8,10 +8,10 @@
 
 ```text
 <形象包目录>/
-  avatar.json              清单：身份、画布、物理、状态、动作、词表
+  avatar.json              清单：身份、渲染器、画布、物理、状态、动作、词表
   preview.webp             设置台卡片上的方图预览
   assets/
-    idle.webp              待机（必须有）
+    idle.webp              雪碧图包：待机（必须有）
     walk.webp              走动
     grab.webp              被拎起
     replying.webp          说话
@@ -20,18 +20,46 @@
     error.webp             出错
     actions/land.webp      动作素材
     expressions/happy.webp 表情素材
+  rig.obonb                骨骼包：骨骼、图集与状态机（也可以是 .obone）
 ```
 
-- 一张雪碧图是**横条**：宽度 = 单帧宽 × 帧数。
-- 画布默认 `320×320`，角色脚底落在 `0.94` 的基线上，切换状态时不跳。
-- 资源只能用 `.webp`、`.png`、`.svg`；单文件 ≤ 2 MB，整包 ≤ 16 MB。
-- 目录名必须等于 `avatar.json` 里的 `id`（小写字母/数字/`_`/`-`）。
+- 雪碧图包（`renderer: "sprite"`）：一张雪碧图是**横条**，宽度 = 单帧宽 × 帧数。
+- 骨骼包（`renderer: "puppet"`）：状态、表情与动作都在 `rig` 指向的 OpenBone 文件里，不用雪碧图帧。
+- 雪碧图画布默认 `320×320`，骨骼包用 rig 自己的画布（大肥鱼是 `640×640`）；角色脚底落在 `anchors.footBaselineY` 的基线上，切换状态时不跳。
+- 雪碧图只能用 `.webp`、`.png`、`.svg`，单文件 ≤ 2 MiB；`.obone` / `.obonb` 单文件 ≤ 8 MiB；整包 ≤ 16 MiB。
+- 已安装到内置或用户形象目录时，目录名必须等于 `avatar.json` 里的 `id`（小写字母/数字/`_`/`-`）；制作期临时目录或导入源目录不限目录名，设置台导入时会自动按 `id` 安装。
 
 `avatar.json` 里其余部分——`canvas`、`anchors`、`hitRegions`、`physics`、`states`、`expressions`、`actions`、`vocab`——由工具生成，通常不用手写。
 
+## 骨骼形象（puppet）
+
+`renderer` 为 `"puppet"` 时必须在 `rig` 里声明单文件骨骼（非 `"puppet"` 禁止声明 `rig`）；状态、表情与动作由骨骼文件驱动，常规做法将 `states` / `expressions` 留空 `{}`、动作省略 `clip`（即使保留了可选的 `clip`，两套校验器仍按图片规则校验，但骨骼渲染器不会播放雪碧图）：
+
+```json
+{
+  "renderer": "puppet",
+  "rig": { "src": "rig.obonb", "stateMachine": "pet" },
+  "states": {},
+  "expressions": {}
+}
+```
+
+- `rig.src` 是包内相对路径，只接受 `.obone`（JSON）与 `.obonb`（二进制）；单文件 ≤ 8 MiB。
+- `rig.stateMachine` 是 OpenBone 文档里的状态机名（1..64 字符），内置大肥鱼用 `pet`。
+- `actions` 仍按 `avatar.pack@1` 写 `procedural` / `locomotion` / `expression` / `durationMs`，由剧本播放器与骨骼渲染器消费，无需 `clip`。
+
+`pet` 状态机分三层（`expression` → `body` → `blink`），渲染器每帧喂 5 个输入：
+
+| 输入 | 类型 | 作用 |
+| --- | --- | --- |
+| `state` | string | 身体层（在表情层之后求值）：`idle`、`walk_l` / `walk_r`、分段 0ms 视角切换的 `turn_*` 转身、`grab`、`fall`、`land`、`listening` / `thinking` / `replying` / `error`、`act_*` 动作；所有侧视状态同步清空正面身体与正面五官槽位，避免正面五官叠到侧脸 |
+| `expression` | string | 表情层，与身体层正交；拎起时 `dizzy` 可覆盖 `grab`，松手后由 `fall` 与 `land` 接管 |
+| `blinkOn` | boolean | 眨眼层；正面闭眼表情（`grab`、`pat`、`happy`、`dizzy`、`sleepy`、`wink`）暂停眨眼，侧视走动保持侧眼正常眨眼 |
+| `gazeX` / `gazeY` | number `-1..1` | 视线滑杆，向右、向上为正；控制器平滑插值，非正面或眩晕/困倦/拎起时回中 |
+
 ## 在设置台导入
 
-打开设置台 →「外观」→「桌面形态与配色」：
+打开设置台 →「桌宠」：
 
 | 操作 | 结果 |
 | --- | --- |
@@ -67,7 +95,7 @@ pnpm avatar:process --spec recipe.json --out my-avatar
 pnpm avatar:validate my-avatar
 ```
 
-`--` 可以省略，pnpm 会把参数原样转给脚本。校验通过后把 `my-avatar` 目录改名成 `avatar.json` 里的 `id`，再从设置台导入。
+`--` 可以省略，pnpm 会把参数原样转给脚本。校验通过后可直接从设置台导入（设置台会按 `avatar.json` 里的 `id` 自动安装；若手工放进形象目录，则目录名须等于 `id`）。
 
 三步之外的细节都在 Skill 里：
 
@@ -83,7 +111,7 @@ pnpm avatar:validate my-avatar
 
 ## 参考实现
 
-`apps/desktop/assets/avatars/dafeiyu/` 是实际在用的完整包：7 个状态、9 个表情、10 个动作，15 帧待机、4 帧侧身走路、拎起挣扎与说话口型。要对照真实清单时看它的 `avatar.json`，别只看文档。
+`apps/desktop/assets/avatars/dafeiyu/` 是实际在用的骨骼包：`rig.obonb` 是一份 640×640 单图集、三层状态机带 10 种表情与正/侧双视角走动转身，`preview.webp` 是设置台卡片预览。要对照真实清单时看它的 `avatar.json`，别只看文档。
 
 ## 验证
 
@@ -91,4 +119,6 @@ pnpm avatar:validate my-avatar
 pnpm avatar:validate apps/desktop/assets/avatars/dafeiyu
 ```
 
-内置包通过时输出 `[OK] dafeiyu（sprite，18 个资源，0.76 MB）校验通过`。加 `--json` 输出机器可读结果。校验器只查结构与体积，画面质量要自己逐帧看。
+内置包通过时输出 `[OK] dafeiyu（puppet，2 个资源，1.28 MB）校验通过`。加 `--json` 输出机器可读结果。
+
+校验器逐项检查清单结构、`id`（不要求制作期临时目录名已等于 `id`；安装到桌面内置或用户目录时由桌面校验目录名等于 `id`）、路径安全、整包与单文件体积、雪碧图实测尺寸与 Alpha，以及 `puppet` 包的 `rig` 声明与文件头（`.obonb` 的 `OBNB` 魔数与版本、`.obone` 的 `skeleton` / `stateMachines` 骨架）。它不判断画面质量，表情与动作要自己逐帧看。

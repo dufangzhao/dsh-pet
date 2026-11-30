@@ -1,21 +1,14 @@
-/**
- * 统一舞台：同一处决定"这一只形象用哪种渲染器画"。
- *
- * - `renderer === 'sprite'` 且有可用帧图 → SpriteAvatar（雪碧图 + 物理）；
- * - 其余（内置 SVG、未加载、资源缺失）→ 原来的 PetAvatar。
- *
- * 这个分叉只有一处：桌面窗与设置台预览都走这里，所以 minimal/round 的
- * 既有视觉、testid 与可访问性契约不会因为新增形象包而分家。
- */
-import type { AvatarPackDescriptor, PetState } from '@pet/contracts';
+/** 桌面窗口与设置台预览共用形象渲染入口。 */
+import type { AvatarPackDescriptor, AvatarRigSpec, PetState } from '@pet/contracts';
 
 import { PetAvatar } from './PetAvatar.js';
+import { PuppetAvatar, type PuppetAvatarProps } from './PuppetAvatar.js';
 import { SpriteAvatar } from './SpriteAvatar.js';
 import type { ActiveAction } from './avatar-physics.js';
 import type { PetExpression } from './expression.js';
 import type { PetFigure } from './hit-regions.js';
 
-/** 舞台元素：SVG 与雪碧图容器都是可聚焦的按钮语义元素。 */
+/** 舞台元素：SVG 与图像容器都是可聚焦的按钮语义元素。 */
 export type AvatarElement = SVGSVGElement | HTMLDivElement;
 
 /**
@@ -46,6 +39,8 @@ export interface AvatarStageProps {
   action?: ActiveAction | null;
   /** 主进程上报的窗口快照：速度、走动与朝向都从这里来。 */
   snapshot?: Parameters<typeof SpriteAvatar>[0]['snapshot'];
+  gazeRef?: PuppetAvatarProps['gazeRef'];
+  readRig?: PuppetAvatarProps['readRig'];
   register?: ((element: AvatarElement | null) => void) | undefined;
   /**
    * 缺省 true：桌面桌宠要能被 Tab 聚焦、被键盘操作。
@@ -59,6 +54,12 @@ export interface AvatarStageProps {
   onContextMenu?: StageMouseHandler | undefined;
   onKeyDown?: StageKeyHandler | undefined;
   onShake?: ((velocityX: number) => void) | undefined;
+}
+
+export function isPuppetRenderable(
+  pack: AvatarPackDescriptor | null,
+): pack is AvatarPackDescriptor & { manifest: { renderer: 'puppet'; rig: AvatarRigSpec } } {
+  return pack !== null && pack.manifest.renderer === 'puppet' && pack.manifest.rig !== undefined;
 }
 
 /** 这个包能不能真的用雪碧图画出来：渲染器对，且至少一张帧图有 URL。 */
@@ -89,6 +90,8 @@ export function AvatarStage({
   onLand,
   action = null,
   snapshot = null,
+  gazeRef,
+  readRig,
   register,
   interactive = true,
   onPointerDown,
@@ -108,29 +111,28 @@ export function AvatarStage({
     ...(onKeyDown === undefined ? {} : { onKeyDown }),
   };
 
+  const avatarProps = {
+    state,
+    expression,
+    snapshot,
+    dragging,
+    reducedMotion,
+    frameRate,
+    lockFps,
+    hovered,
+    action,
+    name,
+    interactive,
+    ...(register === undefined ? {} : { register }),
+    ...handlers,
+    ...(onLand === undefined ? {} : { onLand }),
+    ...(onShake === undefined ? {} : { onShake }),
+  };
+  if (isPuppetRenderable(pack)) {
+    return <PuppetAvatar {...avatarProps} pack={pack} gazeRef={gazeRef} readRig={readRig} />;
+  }
   if (isSpriteRenderable(pack)) {
-    return (
-      <SpriteAvatar
-        pack={pack}
-        state={state}
-        expression={expression}
-        snapshot={snapshot}
-        dragging={dragging}
-        reducedMotion={reducedMotion}
-        frameRate={frameRate}
-        lockFps={lockFps}
-        hovered={hovered}
-        {...(onLand === undefined ? {} : { onLand })}
-        action={action}
-        name={name}
-        interactive={interactive}
-        {...(register === undefined
-          ? {}
-          : { register: register as (element: HTMLDivElement | null) => void })}
-        {...handlers}
-        {...(onShake === undefined ? {} : { onShake })}
-      />
-    );
+    return <SpriteAvatar {...avatarProps} pack={pack} />;
   }
   return (
     <PetAvatar

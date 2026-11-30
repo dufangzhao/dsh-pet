@@ -22,7 +22,7 @@ import { errorText } from './companion-state.js';
 /** 自定义包不可用时的落脚点：内置 SVG 形象不依赖任何磁盘文件。 */
 export const FALLBACK_FIGURE = 'minimal';
 
-function readAvatarBridge(): DesktopAvatarBridge | null {
+export function readAvatarBridge(): DesktopAvatarBridge | null {
   if (typeof window === 'undefined') return null;
   const candidate = (window as { petAvatars?: DesktopAvatarBridge }).petAvatars;
   return typeof candidate === 'object' && candidate !== null && candidate.version === 1

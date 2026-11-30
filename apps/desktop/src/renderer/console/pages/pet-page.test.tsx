@@ -13,7 +13,13 @@ import type { LocalPresentationView } from '../../shared/use-local-presentation.
 import type { AvatarView } from '../../shared/use-avatars.js';
 import type { CompanionView } from '../../shared/use-companion.js';
 import { initialDesktopCompanionState } from '../test-state.js';
-import { figureCards, paletteApplies, PetPage, removeSelectedPack } from './pet.js';
+import {
+  figureCards,
+  gazeFromPointer,
+  paletteApplies,
+  PetPage,
+  removeSelectedPack,
+} from './pet.js';
 
 const noop = (): void => undefined;
 
@@ -28,6 +34,44 @@ const dafeiyu: AvatarPackDescriptor = {
   origin: 'builtin',
   manifest,
   assetUrls: {},
+  previewUrl: 'pet-avatar://pack/dafeiyu/preview.webp',
+};
+
+/**
+ * 内联雪碧图夹具：内置大肥鱼已换成骨骼包，雪碧图渲染路径仍要有真实覆盖。
+ * 只留一张待机帧，其余沿用同一份清单里的物理与词表。
+ */
+const spriteDafeiyu: AvatarPackDescriptor = {
+  origin: 'builtin',
+  manifest: {
+    schemaVersion: 1,
+    id: 'dafeiyu',
+    name: '大肥鱼',
+    version: '1.0.0',
+    author: 'dsh-pet',
+    license: 'MIT',
+    description: '雪碧图夹具',
+    renderer: 'sprite',
+    preview: 'preview.webp',
+    canvas: { width: 640, height: 640 },
+    anchors: { footBaselineY: 0.9437 },
+    hitRegions: manifest.hitRegions,
+    physics: manifest.physics,
+    states: {
+      idle: {
+        src: 'assets/idle.webp',
+        frameWidth: 640,
+        frameHeight: 640,
+        frames: 1,
+        fps: 1,
+        loop: true,
+      },
+    },
+    expressions: {},
+    actions: {},
+    vocab: manifest.vocab,
+  },
+  assetUrls: { 'assets/idle.webp': 'pet-avatar://pack/dafeiyu/assets/idle.webp' },
   previewUrl: 'pet-avatar://pack/dafeiyu/preview.webp',
 };
 
@@ -160,11 +204,12 @@ describe('形象卡片列表', () => {
     expect(figureCards([], 'minimal').map((card) => card.id)).toEqual(['minimal', 'round']);
   });
 
-  it('只有 SVG 形象吃配色；雪碧图的颜色已经画在帧里', () => {
+  it('只有 SVG 形象吃配色；骨骼与雪碧图的颜色已经画在素材里', () => {
     expect(paletteApplies(minimal, 'minimal')).toBe(true);
     expect(paletteApplies(round, 'round')).toBe(true);
     expect(paletteApplies(dafeiyu, 'dafeiyu')).toBe(false);
-    // 目录还没读到时：dafeiyu 是已知的雪碧图，其余按 SVG 处理。
+    expect(paletteApplies(spriteDafeiyu, 'dafeiyu')).toBe(false);
+    // 目录还没读到时：dafeiyu 不是 SVG，其余按 SVG 处理。
     expect(paletteApplies(null, 'minimal')).toBe(true);
     expect(paletteApplies(null, 'dafeiyu')).toBe(false);
   });
@@ -181,6 +226,52 @@ describe('桌宠页：预览与形象', () => {
     expect(html).toContain('data-testid="pet-hide"');
     expect(html).toContain('data-testid="pet-show"');
     expect(html).toContain('data-testid="pet-figure-name"');
+  });
+
+  it('内置大肥鱼按骨骼渲染器画预览，不展示配色色块，并提供状态、走动、表情与动作试看入口', () => {
+    const html = renderToStaticMarkup(
+      <PetPage
+        companion={companion()}
+        presentation={presentation({}, { figure: 'dafeiyu' })}
+        notify={noop}
+        avatars={avatars()}
+      />,
+    );
+    expect(html).toContain('data-renderer="puppet"');
+    expect(html).toContain('data-figure="dafeiyu"');
+    expect(html).not.toContain('data-testid="pref-palette-morning"');
+    for (const label of ['预览待机', '预览聆听', '预览思考', '预览回应', '预览出错', '预览走动']) {
+      expect(html).toContain(`aria-label="${label}"`);
+    }
+    expect(html.match(/class="stage-tool__icon"/g)?.length).toBe(6);
+    expect(html).toContain('data-testid="preview-walk"');
+    // 走动按钮的可见文案固定为「走动」，运行态只由 aria-pressed 表达。
+    const walkButton =
+      /<button[^>]*data-testid="preview-walk"[\s\S]*?<\/button>/.exec(html)?.[0] ?? '';
+    expect(walkButton).toContain('aria-pressed="false"');
+    expect(walkButton).toContain('<span>走动</span>');
+    expect(walkButton).not.toContain('停步');
+    expect(html).toContain('data-testid="preview-expressions"');
+    expect(html).toContain('data-testid="preview-expr-happy"');
+    expect(html).toContain('data-testid="preview-expr-dizzy"');
+    expect(html).toContain('data-testid="preview-actions"');
+    expect(html).toContain('data-testid="preview-action-wave"');
+    expect(html).toContain('data-testid="preview-action-spin"');
+
+    // 开启减少动画时，骨骼形象的非默认表情与非待机态按钮应禁用，不展示“已选中但画面不变”的假反馈。
+    const reducedHtml = renderToStaticMarkup(
+      <PetPage
+        companion={companion()}
+        presentation={presentation({}, { figure: 'dafeiyu', reducedMotion: true })}
+        notify={noop}
+        avatars={avatars()}
+      />,
+    );
+    const happyChip =
+      /<button[^>]*data-testid="preview-expr-happy"[^>]*>/.exec(reducedHtml)?.[0] ?? '';
+    expect(happyChip).toContain('disabled');
+    const walkBtn = /<button[^>]*data-testid="preview-walk"[^>]*>/.exec(reducedHtml)?.[0] ?? '';
+    expect(walkBtn).toContain('disabled');
   });
 
   it('形象卡片网格保留 pref-figure-<id> 契约，内置与自定义徽章都在', () => {
@@ -268,7 +359,7 @@ describe('桌宠页：预览与形象', () => {
     expect(html).toContain('缺少 avatar.json');
   });
 
-  it('选中 SVG 形象时展示配色，选中雪碧图时不展示', () => {
+  it('选中 SVG 形象时展示配色，选中骨骼形象时不展示', () => {
     const svg = renderToStaticMarkup(
       <PetPage
         companion={companion()}
@@ -288,7 +379,7 @@ describe('桌宠页：预览与形象', () => {
       />,
     );
     expect(sprite).not.toContain('data-testid="pref-palette-morning"');
-    // 大小仍然可选：雪碧图也要跟着 small/large 变。
+    // 大小仍然可选：骨骼形象也要跟着 small/large 变。
     expect(sprite).toContain('data-testid="pref-size-normal"');
   });
 
@@ -358,11 +449,6 @@ describe('桌宠页：预览不嵌套按钮语义', () => {
   });
 
   it('雪碧图形象的预览按钮里同样没有嵌套的按钮语义', () => {
-    // 有真实帧图 URL 才会走雪碧图渲染器（assetUrls 为空的包会退回 SVG）。
-    const renderable: AvatarPackDescriptor = {
-      ...dafeiyu,
-      assetUrls: { 'assets/idle.webp': 'pet-avatar://pack/dafeiyu/assets/idle.webp' },
-    };
     const inner = pokeButton(
       renderToStaticMarkup(
         <PetPage
@@ -370,9 +456,9 @@ describe('桌宠页：预览不嵌套按钮语义', () => {
           presentation={presentation({}, { figure: 'dafeiyu' })}
           notify={noop}
           avatars={avatars({
-            packs: [minimal, round, renderable, userPack],
+            packs: [minimal, round, spriteDafeiyu, userPack],
             resolve: (id) =>
-              [minimal, round, renderable, userPack].find((pack) => pack.manifest.id === id) ??
+              [minimal, round, spriteDafeiyu, userPack].find((pack) => pack.manifest.id === id) ??
               null,
           })}
         />,
@@ -381,6 +467,24 @@ describe('桌宠页：预览不嵌套按钮语义', () => {
     expect(inner).toContain('data-renderer="sprite"');
     expect(inner).not.toContain('role="button"');
     expect(inner).not.toContain('tabindex="0"');
+    expect(inner).toContain('aria-hidden="true"');
+  });
+
+  it('骨骼形象的预览按钮里同样没有嵌套的按钮语义', () => {
+    const inner = pokeButton(
+      renderToStaticMarkup(
+        <PetPage
+          companion={companion()}
+          presentation={presentation({}, { figure: 'dafeiyu' })}
+          notify={noop}
+          avatars={avatars()}
+        />,
+      ),
+    );
+    expect(inner).toContain('data-renderer="puppet"');
+    expect(inner).not.toContain('role="button"');
+    expect(inner).not.toContain('tabindex="0"');
+    expect(inner).not.toContain('aria-keyshortcuts');
     expect(inner).toContain('aria-hidden="true"');
   });
 });
@@ -428,9 +532,22 @@ describe('桌宠页：交互、重力与帧率', () => {
     expect(html).toContain('走动、拎起、重力下落与互动时的目标渲染帧率。');
     expect(html).toContain('data-testid="pref-lock-fps"');
     expect(html).toContain('关闭时静止待机自动降到 30 FPS 省电');
-    // 帧率只影响雪碧图形象：这句必须在锁定高帧率这一项上说清，不能只写在档位里。
-    expect(html).toContain('仅适用于雪碧图形象，矢量形象不受此项影响。');
+    // 帧率只影响骨骼与雪碧图形象：这句必须在锁定高帧率这一项上说清，不能只写在档位里。
+    expect(html).toContain('适用于骨骼与雪碧图形象');
+    expect(html).toContain('仅适用于骨骼与雪碧图形象，矢量形象不受此项影响。');
     expect(html).toContain('data-testid="pref-reduced-motion"');
+  });
+
+  it('预览视线以中心为零点，向右、向上为正，超出预览区就夹住', () => {
+    const bounds = { left: 100, top: 50, width: 200, height: 100 };
+    expect(gazeFromPointer(bounds, { x: 200, y: 100 })).toEqual({ x: 0, y: 0 });
+    expect(gazeFromPointer(bounds, { x: 300, y: 50 })).toEqual({ x: 1, y: 1 });
+    expect(gazeFromPointer(bounds, { x: 0, y: 500 })).toEqual({ x: -1, y: -1 });
+    // 预览区还没量出尺寸时不动眼球，而不是算出 NaN。
+    expect(gazeFromPointer({ left: 0, top: 0, width: 0, height: 0 }, { x: 1, y: 1 })).toEqual({
+      x: 0,
+      y: 0,
+    });
   });
 
   it('自主走动仍是三选一，保留 pref-roam 契约', () => {

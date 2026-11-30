@@ -14,6 +14,7 @@ import {
   DESKTOP_AVATAR_IPC,
   type PetPrototypeBridge,
   type PetCursorPoint,
+  type PetGazeVector,
   type PetReply,
   type PetSnapshot,
   type HostStatus,
@@ -77,6 +78,10 @@ const pet: PetPrototypeBridge = {
   onCursor(listener) {
     if (typeof listener !== 'function') throw new TypeError('Expected callback');
     return subscribe<PetCursorPoint>(PET_IPC.cursor, listener);
+  },
+  onGaze(listener) {
+    if (typeof listener !== 'function') throw new TypeError('Expected callback');
+    return subscribe<PetGazeVector | null>(PET_IPC.gaze, listener);
   },
 };
 contextBridge.exposeInMainWorld('pet', Object.freeze(pet));

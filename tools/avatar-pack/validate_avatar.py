@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+import stat
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
@@ -35,8 +37,11 @@ VOCAB_MAX_ENTRIES = 24
 MAX_FRAMES = 120
 RASTER_EXTENSIONS = {".webp", ".png"}
 ALLOWED_EXTENSIONS = {".webp", ".png", ".svg"}
+RIG_EXTENSIONS = (".obone", ".obonb")
 MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_RIG_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 16 * 1024 * 1024
+MAX_ENTRIES = 1024
 MAX_MANIFEST_BYTES = 65536
 INVALID_PATH_CHARS = re.compile(r'[<>:"\\|?*%#\x00-\x1f]')
 WINDOWS_RESERVED = re.compile(r"^(?:con|prn|aux|nul|null|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\.|$)", re.IGNORECASE | re.ASCII)
@@ -97,6 +102,84 @@ def _clip_ref(value: Any) -> dict[str, Any] | None:
     if isinstance(value, dict) and isinstance(value.get("src"), str):
         return value
     return None
+
+
+def _collect_files(pack_dir: Path, errors: list[str]) -> dict[str, int]:
+    files: dict[str, int] = {}
+    paths: set[str] = set()
+    directories = [pack_dir]
+    while directories:
+        for entry in directories.pop().iterdir():
+            rel = entry.relative_to(pack_dir).as_posix()
+            problem = _safe_path(rel)
+            if problem is not None:
+                errors.append(problem)
+                continue
+            key = rel.lower()
+            if key in paths:
+                errors.append(f"形象包有重复的文件名: {rel}")
+                continue
+            if len(paths) >= MAX_ENTRIES:
+                errors.append("形象包文件或目录数量超过上限")
+                return files
+            paths.add(key)
+            info = entry.lstat()
+            if stat.S_ISLNK(info.st_mode) or entry.resolve() != entry:
+                errors.append(f"形象包不允许符号链接或目录联接: {rel}")
+            elif stat.S_ISDIR(info.st_mode):
+                directories.append(entry)
+            elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                errors.append(f"形象包需要单一普通文件: {rel}")
+            else:
+                limit = MAX_RIG_BYTES if rel.endswith(RIG_EXTENSIONS) else MAX_FILE_BYTES
+                if info.st_size > limit:
+                    limit_mb = limit // (1024 * 1024)
+                    errors.append(f"{rel} 单文件 {info.st_size} 字节，超过 {limit_mb} MB 上限")
+                files[rel] = info.st_size
+    return files
+
+
+def _rig_source(manifest: dict[str, Any], errors: list[str]) -> str | None:
+    if manifest.get("renderer") != "puppet":
+        if "rig" in manifest:
+            errors.append("只有 puppet 渲染器可以声明 rig")
+        return None
+    rig = manifest.get("rig")
+    if not isinstance(rig, dict):
+        errors.append("puppet 必须声明 rig 对象")
+        return None
+    _check_fields(rig, ("src", "stateMachine"), "rig", errors)
+    machine = rig.get("stateMachine")
+    if not isinstance(machine, str) or not 1 <= len(machine) <= 64:
+        errors.append("rig.stateMachine 必须是 1..64 字符的字符串")
+    rel = rig.get("src")
+    problem = _safe_path(rel)
+    if problem is not None:
+        errors.append(f"rig.src: {problem}")
+    elif not rel.endswith(RIG_EXTENSIONS):
+        errors.append("rig.src 必须指向 .obone 或 .obonb 文件")
+    else:
+        return rel
+    return None
+
+
+def _check_rig_file(file: Path) -> None:
+    def reject_constant(value: str) -> None:
+        raise ValueError(f"不是合法 JSON 常量: {value}")
+
+    with file.open("rb") as stream:
+        if file.name.endswith(".obonb"):
+            header = stream.read(6)
+            if len(header) < 6 or header[:4] != b"OBNB" or header[4] > 1:
+                raise ValueError("OBNB 文件头或版本无效")
+            return
+        data = stream.read(MAX_RIG_BYTES + 1)
+    if len(data) > MAX_RIG_BYTES:
+        raise ValueError("骨骼文件超过 8 MB 上限")
+    doc = json.loads(data.decode("utf-8-sig"), parse_constant=reject_constant)
+    if (not isinstance(doc, dict) or not isinstance(doc.get("skeleton"), dict)
+            or not isinstance(doc.get("stateMachines"), list)):
+        raise ValueError("需要 skeleton 对象与 stateMachines 数组")
 
 
 def _iter_assets(
@@ -377,12 +460,23 @@ def validate_pack(pack_dir: Path) -> tuple[list[str], dict[str, Any]]:
     errors: list[str] = []
     summary: dict[str, Any] = {"id": None, "renderer": None, "assets": 0, "totalBytes": 0}
 
-    manifest_path = pack_dir / "avatar.json"
-    if not manifest_path.is_file():
+    pack_dir = Path(os.path.abspath(pack_dir))
+    try:
+        if pack_dir.resolve() != pack_dir:
+            return ["形象包目录不能包含符号链接或目录联接"], summary
+        files = _collect_files(pack_dir, errors)
+    except (OSError, RuntimeError) as exc:
+        errors.append(f"无法读取形象包目录: {exc}")
+        return errors, summary
+    summary["totalBytes"] = sum(files.values())
+    if summary["totalBytes"] > MAX_TOTAL_BYTES:
+        errors.append(f"形象包合计 {summary['totalBytes']} 字节，超过 16 MB 上限")
+
+    if "avatar.json" not in files:
         errors.append("avatar.json 不存在")
         return errors, summary
     try:
-        with manifest_path.open("rb") as file:
+        with (pack_dir / "avatar.json").open("rb") as file:
             raw = file.read(MAX_MANIFEST_BYTES + 1)
     except OSError as exc:
         errors.append(f"avatar.json 无法读取: {exc}")
@@ -411,7 +505,7 @@ def validate_pack(pack_dir: Path) -> tuple[list[str], dict[str, Any]]:
 
     _check_fields(manifest, (
         "schemaVersion", "id", "name", "version", "author", "license", "description", "renderer",
-        "preview", "canvas", "anchors", "hitRegions", "physics", "states", "expressions", "actions", "vocab",
+        "preview", "canvas", "anchors", "hitRegions", "physics", "states", "expressions", "actions", "vocab", "rig",
     ), "avatar.json", errors)
 
     if not _is_integer(manifest.get("schemaVersion")) or manifest["schemaVersion"] != 1:
@@ -435,6 +529,19 @@ def validate_pack(pack_dir: Path) -> tuple[list[str], dict[str, Any]]:
         errors.append(f"renderer 必须是 {RENDERERS} 之一，实际为 {renderer!r}")
     else:
         summary["renderer"] = renderer
+
+    rig_src = _rig_source(manifest, errors)
+    if rig_src is not None:
+        rig_size = files.get(rig_src)
+        if rig_size is None:
+            errors.append(f"rig.src: 资源文件不存在: {rig_src}")
+        else:
+            summary["assets"] += 1
+            if rig_size <= MAX_RIG_BYTES:
+                try:
+                    _check_rig_file(pack_dir / rig_src)
+                except (OSError, ValueError, RecursionError) as exc:
+                    errors.append(f"rig.src: 骨骼资源格式无效: {exc}")
 
     canvas_raw = manifest.get("canvas")
     if isinstance(canvas_raw, dict):
@@ -493,7 +600,7 @@ def validate_pack(pack_dir: Path) -> tuple[list[str], dict[str, Any]]:
     if canvas["width"] <= 0:
         return errors, summary
 
-    seen: dict[str, int] = {}
+    seen: set[str] = set()
     for label, ref, is_preview in _iter_assets(manifest, errors):
         clip = None if is_preview else _clip_dimensions(ref, canvas, label, errors)
         rel = ref.get("src")
@@ -505,31 +612,17 @@ def validate_pack(pack_dir: Path) -> tuple[list[str], dict[str, Any]]:
         if suffix not in ALLOWED_EXTENSIONS:
             errors.append(f"{label}: 资源扩展名必须是 {sorted(ALLOWED_EXTENSIONS)}: {rel!r}")
             continue
-        abs_path = pack_dir / rel
-        if abs_path.is_symlink():
-            errors.append(f"{label}: {rel} 是符号链接，形象包不允许符号链接")
-            continue
-        if not abs_path.is_file():
+        size = files.get(rel)
+        if size is None:
             errors.append(f"{label}: 资源文件不存在: {rel}")
             continue
-        try:
-            resolved = abs_path.resolve()
-            if not resolved.is_relative_to(pack_dir.resolve()):
-                errors.append(f"{label}: {rel} 越出形象包目录")
-                continue
-        except OSError as exc:
-            errors.append(f"{label}: 无法解析 {rel}: {exc}")
-            continue
-        size = abs_path.stat().st_size
-        if size > MAX_FILE_BYTES:
-            errors.append(f"{label}: {rel} 单文件 {size} 字节，超过 2 MB 上限")
         if rel not in seen:
-            seen[rel] = size
+            seen.add(rel)
             summary["assets"] += 1
-            summary["totalBytes"] += size
 
         if size > MAX_FILE_BYTES:
             continue
+        abs_path = pack_dir / rel
         try:
             if suffix in RASTER_EXTENSIONS:
                 with Image.open(abs_path, formats=[suffix[1:].upper()]) as image:
@@ -547,9 +640,6 @@ def validate_pack(pack_dir: Path) -> tuple[list[str], dict[str, Any]]:
             expected_width, expected_height = frame_width * frames, frame_height
             if width != expected_width or height != expected_height:
                 errors.append(f"{label}: {rel} 实际 {width}x{height}，应为 {expected_width}x{expected_height}")
-
-    if summary["totalBytes"] > MAX_TOTAL_BYTES:
-        errors.append(f"形象包合计 {summary['totalBytes']} 字节，超过 16 MB 上限")
 
     return errors, summary
 

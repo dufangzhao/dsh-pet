@@ -17,6 +17,7 @@ export function createDesktopAvatarBridge(
     remove: call<DesktopAvatarCatalog>(invoke, DESKTOP_AVATAR_IPC.remove, 1),
     openFolder: call<null>(invoke, DESKTOP_AVATAR_IPC.openFolder, 0),
     refresh: call<DesktopAvatarCatalog>(invoke, DESKTOP_AVATAR_IPC.refresh, 0),
+    readRig: call<Uint8Array>(invoke, DESKTOP_AVATAR_IPC.readRig, 1),
     onChanged: subscription(listen),
   });
 }

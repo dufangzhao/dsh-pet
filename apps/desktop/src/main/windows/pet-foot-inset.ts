@@ -8,7 +8,7 @@ export function footInsetDip(
 ): number {
   const sizePx = AVATAR_SIZE_PX[next.size];
   const pack = packs.find(({ manifest }) => manifest.id === next.figure)?.manifest;
-  if (pack?.renderer !== 'sprite') return Math.round(sizePx * 0.06);
+  if (!pack || pack.renderer === 'svg') return Math.round(sizePx * 0.06);
 
   const { width, height } = pack.canvas;
   const renderedHeight = width > 0 ? (sizePx * height) / width : sizePx;

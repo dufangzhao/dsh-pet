@@ -91,6 +91,7 @@ import {
   isTrustedPetSource,
   readPetRequestSource,
   sendPetCursor,
+  sendPetGaze,
   type PetRequestSource,
 } from './ipc-request.js';
 import { handleSettingsOpenRequest } from './settings-open-request.js';
@@ -412,7 +413,7 @@ const startup = app
             const current = requestWithFrame(event);
             return (
               current.frame === frame &&
-              current.source.role === 'console' &&
+              current.source.role === source.role &&
               isTrustedPetSource(current.source)
             );
           },
@@ -948,6 +949,7 @@ const startup = app
         rendererPath: petEntry,
         onSnapshot: (snapshot: PetSnapshot) => petWebContents()?.send(PET_IPC.changed, snapshot),
         onCursor: (point) => sendPetCursor(petWebContents(), petUrl, point),
+        onGaze: (gaze) => sendPetGaze(petWebContents(), petUrl, gaze),
         onGroundedPosition: saveGroundedPosition,
         shouldShowOnReady: () => preferences?.visible !== false,
       },

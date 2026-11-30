@@ -12,10 +12,24 @@ import type {
   AvatarPackDescriptor,
   ApplicationPreferences,
   DesktopPresentationPreferences,
+  PetGazeVector,
+  PetState,
 } from '@pet/contracts';
-import { useEffect, useId, useRef, useState, type CSSProperties, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type JSX,
+} from 'react';
 
 import { AvatarStage } from '../../pet/AvatarStage.js';
+import { REST_DIZZY, stepDizzy, type ActiveAction } from '../../pet/avatar-physics.js';
+import { EXPRESSION_VISIBLE_MS, type PetExpression } from '../../pet/expression.js';
+import { avatarHitZones, hitZoneOf } from '../../pet/hit-regions.js';
 import { petStateOf } from '../../shared/companion-state.js';
 import type { AvatarView } from '../../shared/use-avatars.js';
 import type { CompanionView } from '../../shared/use-companion.js';
@@ -24,7 +38,21 @@ import { avatarName, paletteLabel, sizeLabel } from '../labels.js';
 import { Button, Card, Status } from '../minimal-ui/controls.js';
 import { Icon } from '../minimal-ui/icons.js';
 import { PET_PALETTES } from '../palettes.js';
-import { usePokeableAvatar } from '../preview-behavior.js';
+import {
+  PREVIEW_DRAG_THRESHOLD_PX,
+  PREVIEW_EXPRESSIONS,
+  PREVIEW_MAX_LIFT_PX,
+  PREVIEW_POSES,
+  REST_PREVIEW_MOTION,
+  clampPreviewPosition,
+  previewActionsForPack,
+  previewSnapshotOf,
+  releasePreviewDrag,
+  stepPreviewFall,
+  stepPreviewWalk,
+  type PreviewMotion,
+  type PreviewWalkPlan,
+} from './pet-preview-stage.js';
 
 export interface PetPageProps {
   companion: CompanionView;
@@ -108,10 +136,30 @@ export function figureCards(
   });
 }
 
-/** 选中的包是不是 SVG：只有 SVG 才吃配色色块，雪碧图的颜色已经画在帧里。 */
+/** 选中的包是不是 SVG：只有 SVG 才吃配色色块，骨骼与雪碧图的颜色已经画在素材里。 */
 export function paletteApplies(pack: AvatarPackDescriptor | null, figure: string): boolean {
   if (pack === null) return figure !== 'dafeiyu';
   return pack.manifest.renderer === 'svg';
+}
+
+/**
+ * 预览区的指针位置换算成归一化视线：中心是 (0, 0)，向右、向上为正。
+ * 指针移出预览区时夹在 [-1, 1]，零尺寸不产出 NaN。
+ */
+export function gazeFromPointer(
+  bounds: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  },
+  point: { readonly x: number; readonly y: number },
+): PetGazeVector {
+  const offset = (value: number, size: number): number =>
+    size > 0 ? Math.max(-1, Math.min(1, (value / size) * 2 - 1)) : 0;
+  const x = offset(point.x - bounds.left, bounds.width);
+  const vertical = offset(point.y - bounds.top, bounds.height);
+  return { x, y: vertical === 0 ? 0 : -vertical };
 }
 
 /**
@@ -133,11 +181,19 @@ export async function removeSelectedPack(
   );
 }
 
-const POSES = [
-  { pose: 'idle', glyph: '○', label: '预览待机' },
-  { pose: 'listening', glyph: '◉', label: '预览聆听' },
-  { pose: 'replying', glyph: '↗', label: '预览回应' },
-] as const;
+const PREVIEW_EXPRESSION_MS = 3500;
+
+interface PreviewDragSession {
+  pointerId: number;
+  startClientX: number;
+  startClientY: number;
+  startOffsetX: number;
+  startOffsetY: number;
+  lastClientX: number;
+  lastClientY: number;
+  lastTime: number;
+  moved: boolean;
+}
 
 export function PetPage({ companion, presentation, notify, avatars }: PetPageProps): JSX.Element {
   const preferences = presentation.snapshot?.preferences ?? null;
@@ -196,7 +252,7 @@ export function PetPage({ companion, presentation, notify, avatars }: PetPagePro
   );
 }
 
-/** 卡一：预览就是桌面那一只，明暗、姿态、隐藏都从这里改。 */
+/** 卡一：预览就是桌面那一只，明暗、姿态、摸头/拎起/晃晕/走动与表情动作都可就地实试。 */
 function PreviewCard({
   companion,
   presentation,
@@ -217,10 +273,234 @@ function PreviewCard({
   const activePack = avatars?.resolve(figure) ?? null;
   const state = companion.state;
   const live = state === null ? 'idle' : petStateOf(state);
-  const [pose, setPose] = useState<'idle' | 'listening' | 'replying' | null>(null);
+  const [pose, setPose] = useState<PetState | null>(null);
   const [night, setNight] = useState(false);
-  const { expression, sceneRef, poke } = usePokeableAvatar(undefined);
+  const [expression, setExpression] = useState<PetExpression>('neutral');
+  const [action, setAction] = useState<ActiveAction | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [walking, setWalking] = useState(false);
+  const [motion, setMotion] = useState<PreviewMotion>(REST_PREVIEW_MOTION);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const petButtonRef = useRef<HTMLButtonElement | null>(null);
+  // 视线只写 ref：鼠标划过预览不该让整页重渲染。
+  const gazeRef = useRef<PetGazeVector | null>(null);
+  const motionRef = useRef<PreviewMotion>(REST_PREVIEW_MOTION);
+  const dragRef = useRef<PreviewDragSession | null>(null);
+  const suppressClickRef = useRef(false);
+  const walkPlanRef = useRef<PreviewWalkPlan | null>(null);
+  const dizzyRef = useRef(REST_DIZZY);
+  const exprTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const actionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const previewActions = useMemo(() => previewActionsForPack(activePack), [activePack]);
+  const puppetReduced = preferences.reducedMotion && activePack?.manifest.renderer === 'puppet';
+  const effectivePose = puppetReduced ? null : pose;
+  const effectiveExpression: PetExpression = puppetReduced ? 'neutral' : expression;
+  const effectiveAction = preferences.reducedMotion ? null : action;
+  const effectiveWalking = preferences.reducedMotion ? false : walking;
   const desktop = presentation.snapshot?.desktop ?? null;
+  const activeState = effectivePose ?? live;
+  const snapshot = useMemo(
+    () => previewSnapshotOf(activeState, motion, dragging),
+    [activeState, motion, dragging],
+  );
+
+  const updateMotion = useCallback((next: PreviewMotion) => {
+    motionRef.current = next;
+    setMotion(next);
+  }, []);
+
+  const showExpression = useCallback((next: PetExpression, durationMs = PREVIEW_EXPRESSION_MS) => {
+    if (exprTimerRef.current !== null) {
+      clearTimeout(exprTimerRef.current);
+      exprTimerRef.current = null;
+    }
+    setExpression(next);
+    if (next === 'neutral') return;
+    exprTimerRef.current = setTimeout(() => {
+      exprTimerRef.current = null;
+      setExpression('neutral');
+    }, durationMs);
+  }, []);
+
+  const triggerAction = useCallback(
+    (id: string) => {
+      const spec = activePack?.manifest.actions[id];
+      if (spec === undefined) return;
+      if (actionTimerRef.current !== null) {
+        clearTimeout(actionTimerRef.current);
+        actionTimerRef.current = null;
+      }
+      const startedAtMs = Date.now();
+      setAction({ id, spec, startedAtMs });
+      if (spec.expression !== undefined) {
+        showExpression(spec.expression, Math.max(spec.durationMs + 400, EXPRESSION_VISIBLE_MS));
+      }
+      actionTimerRef.current = setTimeout(() => {
+        actionTimerRef.current = null;
+        setAction((current) => (current?.startedAtMs === startedAtMs ? null : current));
+      }, spec.durationMs);
+    },
+    [activePack, showExpression],
+  );
+
+  const stopWalk = useCallback(() => {
+    walkPlanRef.current = null;
+    setWalking(false);
+    if (motionRef.current.locomotion === 'walking') {
+      updateMotion({ ...motionRef.current, velocityX: 0, velocityY: 0, locomotion: 'still' });
+    }
+  }, [updateMotion]);
+
+  const toggleWalk = useCallback(() => {
+    if (preferences.reducedMotion) return;
+    if (walkPlanRef.current !== null) {
+      stopWalk();
+      return;
+    }
+    dragRef.current = null;
+    setDragging(false);
+    setPose(null);
+    const speed = activePack?.manifest.physics.walkSpeedPxPerSec ?? 90;
+    walkPlanRef.current = { leg: 'left', speed };
+    setWalking(true);
+    updateMotion({
+      ...motionRef.current,
+      y: 0,
+      velocityX: -speed,
+      velocityY: 0,
+      locomotion: 'walking',
+      facing: 'left',
+    });
+  }, [activePack, preferences.reducedMotion, stopWalk, updateMotion]);
+
+  const handleShake = useCallback(
+    (velocityX: number) => {
+      const next = stepDizzy(dizzyRef.current, velocityX, performance.now());
+      dizzyRef.current = next.state;
+      if (next.dizzy) showExpression('dizzy', 3000);
+    },
+    [showExpression],
+  );
+
+  const handleZoneTap = useCallback(
+    (point: { readonly x: number; readonly y: number } | null) => {
+      stopWalk();
+      if (puppetReduced) return;
+      const button = petButtonRef.current;
+      const zone =
+        point !== null && button !== null
+          ? hitZoneOf(point, avatarHitZones(button.getBoundingClientRect(), activePack, figure))
+          : null;
+      if (zone === 'head') {
+        showExpression('pat', EXPRESSION_VISIBLE_MS);
+        if (activePack?.manifest.actions['pat'] !== undefined) triggerAction('pat');
+        return;
+      }
+      showExpression('blush', EXPRESSION_VISIBLE_MS);
+    },
+    [activePack, figure, puppetReduced, showExpression, stopWalk, triggerAction],
+  );
+
+  // 舞台内的重力下落与左右巡步循环；仅在 locomotion 为 falling 或 walking 时运行。
+  useEffect(() => {
+    if (dragging || preferences.reducedMotion) return;
+    if (motion.locomotion !== 'falling' && motion.locomotion !== 'walking') return;
+    let frameId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      const stageWidth = stageRef.current?.clientWidth ?? 480;
+      const current = motionRef.current;
+      if (current.locomotion === 'falling') {
+        const { motion: next, landed } = stepPreviewFall(current, dt, stageWidth);
+        updateMotion(next);
+        if (!landed) frameId = requestAnimationFrame(tick);
+        return;
+      }
+      if (current.locomotion === 'walking' && walkPlanRef.current !== null) {
+        const { motion: next, plan } = stepPreviewWalk(
+          current,
+          walkPlanRef.current,
+          dt,
+          stageWidth,
+        );
+        walkPlanRef.current = plan;
+        updateMotion(next);
+        if (plan === null) {
+          setWalking(false);
+          return;
+        }
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [dragging, motion.locomotion, preferences.reducedMotion, updateMotion]);
+
+  // 切形象或开启减少动画时，清掉旧表情/动作计时器并把舞台复位到中心静止态。
+  useEffect(() => {
+    dragRef.current = null;
+    walkPlanRef.current = null;
+    dizzyRef.current = REST_DIZZY;
+    suppressClickRef.current = false;
+    if (actionTimerRef.current !== null) {
+      clearTimeout(actionTimerRef.current);
+      actionTimerRef.current = null;
+    }
+    setDragging(false);
+    setWalking(false);
+    setAction(null);
+    if (preferences.reducedMotion) setPose(null);
+    showExpression('neutral');
+    updateMotion(REST_PREVIEW_MOTION);
+  }, [figure, preferences.reducedMotion, showExpression, updateMotion]);
+
+  // 卸载清理预览计时器。
+  useEffect(() => {
+    return () => {
+      if (exprTimerRef.current !== null) clearTimeout(exprTimerRef.current);
+      if (actionTimerRef.current !== null) clearTimeout(actionTimerRef.current);
+    };
+  }, []);
+
+  const finishDrag = (event: React.PointerEvent<HTMLButtonElement>, cancelled: boolean) => {
+    const drag = dragRef.current;
+    if (drag === null || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // 忽略已释放的指针捕获。
+    }
+    dizzyRef.current = REST_DIZZY;
+    if (drag.moved) {
+      // 只有正常 pointerup 后浏览器才会派发 click；cancel/lostcapture 不留抑制标记，免得吞掉后续键盘激活。
+      if (!cancelled) suppressClickRef.current = true;
+      setDragging(false);
+      updateMotion(releasePreviewDrag(motionRef.current, preferences.reducedMotion || cancelled));
+      return;
+    }
+    if (!cancelled) {
+      suppressClickRef.current = true;
+      handleZoneTap({ x: event.clientX, y: event.clientY });
+    }
+  };
+
+  const liftRatio = Math.min(1, Math.max(0, -motion.y / PREVIEW_MAX_LIFT_PX));
+  const groundStyle: CSSProperties = {
+    transform: `translateX(${motion.x}px) scale(${(1 - liftRatio * 0.32).toFixed(3)})`,
+    opacity: Number((1 - liftRatio * 0.55).toFixed(3)),
+  };
+  const petTransformStyle: CSSProperties | undefined =
+    motion.x === 0 && motion.y === 0
+      ? undefined
+      : { transform: `translate3d(${motion.x}px, ${motion.y}px, 0)` };
 
   return (
     <Card title="实时预览与桌面显示" id="start-pet-card" testId="start-pet-card">
@@ -230,14 +510,31 @@ function PreviewCard({
         </p>
       )}
       <div
-        ref={sceneRef}
+        ref={stageRef}
         className="stage stage--wide"
         role="region"
         aria-label="桌宠预览"
         data-palette={palette}
         data-scene-dark={night ? 'true' : 'false'}
-        {...(pose === null ? {} : { 'data-preview-pose': pose })}
+        data-dragging={dragging ? 'true' : 'false'}
+        {...(effectivePose === null ? {} : { 'data-preview-pose': effectivePose })}
         data-testid="start-pet"
+        onPointerMove={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          // 视线原点跟随角色当前在舞台内的位移，走动或拖到左右侧时眼神仍对准光标。
+          gazeRef.current = gazeFromPointer(
+            {
+              left: rect.left + motionRef.current.x,
+              top: rect.top + motionRef.current.y,
+              width: rect.width,
+              height: rect.height,
+            },
+            { x: event.clientX, y: event.clientY },
+          );
+        }}
+        onPointerLeave={() => {
+          gazeRef.current = null;
+        }}
         style={
           {
             '--pet-body-top': colors.top,
@@ -257,44 +554,220 @@ function PreviewCard({
         >
           <Icon name={night ? 'moon' : 'sun'} size={16} />
         </button>
+        <span className="stage-hint" aria-hidden="true">
+          摸头 · 戳身 · 拎起晃晕 · 松手下落
+        </span>
         <button
+          ref={petButtonRef}
           type="button"
           className="stage__pet"
           data-size={preferences.size}
           data-figure={figure}
-          aria-label="戳它一下"
+          data-dragging={dragging ? 'true' : 'false'}
+          aria-label="互动预览：点击摸头或戳身，按住可拎起晃动并松手下落"
           data-testid="pet-poke"
-          onClick={poke}
+          style={petTransformStyle}
+          onPointerEnter={() => setHovered(true)}
+          onPointerLeave={() => setHovered(false)}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || dragRef.current !== null) return;
+            suppressClickRef.current = false;
+            dragRef.current = {
+              pointerId: event.pointerId,
+              startClientX: event.clientX,
+              startClientY: event.clientY,
+              startOffsetX: motionRef.current.x,
+              startOffsetY: motionRef.current.y,
+              lastClientX: event.clientX,
+              lastClientY: event.clientY,
+              lastTime: performance.now(),
+              moved: false,
+            };
+            if (!preferences.reducedMotion) {
+              try {
+                event.currentTarget.setPointerCapture?.(event.pointerId);
+              } catch {
+                // 某些合成指针事件不支持 capture，仍可继续按普通移动处理。
+              }
+            }
+          }}
+          onPointerMove={(event) => {
+            const drag = dragRef.current;
+            if (drag === null || drag.pointerId !== event.pointerId) return;
+            const dx = event.clientX - drag.startClientX;
+            const dy = event.clientY - drag.startClientY;
+            if (!drag.moved) {
+              if (preferences.reducedMotion || Math.hypot(dx, dy) < PREVIEW_DRAG_THRESHOLD_PX) {
+                return;
+              }
+              drag.moved = true;
+              walkPlanRef.current = null;
+              setWalking(false);
+              setDragging(true);
+            }
+            const now = performance.now();
+            const dtSec = Math.max(0.008, (now - drag.lastTime) / 1000);
+            const rawVx = (event.clientX - drag.lastClientX) / dtSec;
+            const rawVy = (event.clientY - drag.lastClientY) / dtSec;
+            drag.lastClientX = event.clientX;
+            drag.lastClientY = event.clientY;
+            drag.lastTime = now;
+            const stageWidth = stageRef.current?.clientWidth ?? 480;
+            const clamped = clampPreviewPosition(
+              drag.startOffsetX + dx,
+              drag.startOffsetY + dy,
+              stageWidth,
+            );
+            const prev = motionRef.current;
+            const smoothVx = prev.velocityX + (rawVx - prev.velocityX) * 0.45;
+            const smoothVy = prev.velocityY + (rawVy - prev.velocityY) * 0.45;
+            updateMotion({
+              x: clamped.x,
+              y: clamped.y,
+              velocityX: smoothVx,
+              velocityY: smoothVy,
+              locomotion: 'still',
+              facing: Math.abs(smoothVx) > 20 ? (smoothVx < 0 ? 'left' : 'right') : prev.facing,
+            });
+          }}
+          onPointerUp={(event) => finishDrag(event, false)}
+          onPointerCancel={(event) => finishDrag(event, true)}
+          onLostPointerCapture={(event) => finishDrag(event, true)}
+          onClick={(event) => {
+            // 键盘 Enter / Space 触发的 click 始终 detail === 0，不被指针拖拽标记吞掉。
+            if (event.detail !== 0 && suppressClickRef.current) {
+              suppressClickRef.current = false;
+              return;
+            }
+            suppressClickRef.current = false;
+            handleZoneTap(null);
+          }}
         >
           <AvatarStage
-            state={pose ?? live}
-            expression={expression}
+            state={activeState}
+            expression={effectiveExpression}
             figure={figure}
             pack={activePack}
             name={state?.snapshot?.agent.name ?? null}
+            snapshot={snapshot}
+            dragging={dragging}
+            hovered={hovered}
+            action={effectiveAction}
+            onShake={handleShake}
             // 外面这层已经是真按钮：里面不再声明按钮语义，避免嵌套与多余 Tab 停靠点。
             interactive={false}
             // 预览与桌面同一份偏好：帧率、锁定与减少动画都保持一致。
             reducedMotion={preferences.reducedMotion}
             frameRate={preferences.frameRate}
             lockFps={preferences.lockFps}
+            // 设置台预览用自己的指针位置跟踪视线，和桌面那只读主进程的全屏视线互不影响。
+            gazeRef={gazeRef}
           />
         </button>
-        <span className="stage__ground" aria-hidden="true" />
+        <span className="stage__ground" style={groundStyle} aria-hidden="true" />
         <div className="stage-toolbar" role="group" aria-label="预览状态">
-          {POSES.map((option) => (
+          {PREVIEW_POSES.map((option) => (
             <button
               key={option.pose}
               type="button"
               className="stage-tool"
               aria-label={option.label}
-              aria-pressed={pose === option.pose}
-              onClick={() => setPose((now) => (now === option.pose ? null : option.pose))}
+              aria-pressed={effectivePose === option.pose}
+              disabled={puppetReduced && option.pose !== 'idle'}
+              title={
+                puppetReduced && option.pose !== 'idle'
+                  ? '开启减少动画时骨骼形象保持静止待机'
+                  : option.label
+              }
+              onClick={() => {
+                stopWalk();
+                showExpression('neutral');
+                setPose((now) => (now === option.pose ? null : option.pose));
+              }}
             >
-              {option.glyph}
+              <Icon name={option.icon} size={14} className="stage-tool__icon" />
+              <span>{option.text}</span>
             </button>
           ))}
+          <span className="stage-toolbar__sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="stage-tool"
+            aria-label="预览走动"
+            aria-pressed={effectiveWalking}
+            disabled={preferences.reducedMotion}
+            data-testid="preview-walk"
+            title={
+              preferences.reducedMotion ? '开启减少动画时暂停走动预览' : '在预览舞台中左右走动'
+            }
+            onClick={toggleWalk}
+          >
+            <Icon name="pose-walk" size={14} className="stage-tool__icon" />
+            <span>走动</span>
+          </button>
         </div>
+      </div>
+
+      <div className="preview-showcase" aria-label="预览表情与动作">
+        <div
+          className="preview-showcase__row"
+          role="group"
+          aria-label="试看表情"
+          data-testid="preview-expressions"
+        >
+          <span className="preview-showcase__label">表情</span>
+          <div className="preview-showcase__chips">
+            {PREVIEW_EXPRESSIONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="preview-chip"
+                data-testid={`preview-expr-${item.id}`}
+                aria-pressed={effectiveExpression === item.id}
+                disabled={puppetReduced && item.id !== 'neutral'}
+                title={
+                  puppetReduced && item.id !== 'neutral'
+                    ? '开启减少动画时骨骼形象保持默认静止表情'
+                    : undefined
+                }
+                onClick={() => {
+                  stopWalk();
+                  showExpression(item.id);
+                }}
+              >
+                {item.text}
+              </button>
+            ))}
+          </div>
+        </div>
+        {previewActions.length === 0 ? null : (
+          <div
+            className="preview-showcase__row"
+            role="group"
+            aria-label="试播动作"
+            data-testid="preview-actions"
+          >
+            <span className="preview-showcase__label">动作</span>
+            <div className="preview-showcase__chips">
+              {previewActions.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="preview-chip"
+                  data-testid={`preview-action-${item.id}`}
+                  aria-pressed={effectiveAction?.id === item.id}
+                  disabled={preferences.reducedMotion}
+                  onClick={() => {
+                    stopWalk();
+                    triggerAction(item.id);
+                  }}
+                >
+                  {item.text}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="preview-window-actions">
@@ -588,7 +1061,7 @@ function BehaviorCard({
 
       <Segmented
         label="目标动画帧率"
-        note="走动、拎起、重力下落与互动时的目标渲染帧率。适用于雪碧图形象（如大肥鱼）；简约/圆头等矢量形象不受此项影响。"
+        note="走动、拎起、重力下落与互动时的目标渲染帧率。适用于骨骼与雪碧图形象（如大肥鱼）；简约/圆头等矢量形象不受此项影响。"
         name="frameRate"
         value={preferences.frameRate}
         options={FRAME_RATES}
@@ -600,7 +1073,7 @@ function BehaviorCard({
       <div className="rows">
         <ToggleRow
           label="待机保持高帧率"
-          note="关闭时静止待机自动降到 30 FPS 省电；开启后全程按目标帧率运行。仅适用于雪碧图形象，矢量形象不受此项影响。"
+          note="关闭时静止待机自动降到 30 FPS 省电；开启后全程按目标帧率运行。仅适用于骨骼与雪碧图形象，矢量形象不受此项影响。"
           checked={preferences.lockFps}
           disabled={disabled}
           testId="pref-lock-fps"

@@ -17,6 +17,7 @@ import { crc32, deflateRawSync, deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AvatarPackManifest } from '@pet/contracts';
 import { AvatarRegistry } from './avatar-registry.js';
+import { AVATAR_RIG_FILE_LIMIT, InvalidAvatarPack, avatarZipFiles } from './avatar-zip.js';
 
 let root: string;
 let user: string;
@@ -96,6 +97,12 @@ async function fixture(directory: string, id: string): Promise<void> {
   await writeFile(path.join(directory, 'avatar.json'), JSON.stringify(manifest(id)));
   await writeFile(path.join(directory, 'assets', '预览.png'), image);
 }
+
+function puppetManifest(id: string, src: string): AvatarPackManifest {
+  return { ...manifest(id), renderer: 'puppet', states: {}, rig: { src, stateMachine: 'pet' } };
+}
+
+const rigHeader = Buffer.from([0x4f, 0x42, 0x4e, 0x42, 1, 0]);
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'pet-avatars-'));
@@ -199,6 +206,63 @@ describe('desktop avatar registry', () => {
       'total',
     ]);
     expect(registry.list().packs.map(({ manifest }) => manifest.id)).toEqual(['minimal', 'round']);
+  });
+
+  it('imports a JSON rig and revokes the read when the installed file changes', async () => {
+    const selection = path.join(root, 'selected-rig');
+    await fixture(selection, 'puppet');
+    const relative = 'assets/pet.obone';
+    const data = Buffer.from(JSON.stringify({ skeleton: {}, stateMachines: [] }));
+    await writeFile(
+      path.join(selection, 'avatar.json'),
+      JSON.stringify(puppetManifest('puppet', relative)),
+    );
+    await writeFile(path.join(selection, relative), data);
+    await expect(registry.importFolder(selection)).resolves.toMatchObject({ ok: true });
+    await expect(registry.readRig('puppet')).resolves.toEqual({
+      ok: true,
+      value: Uint8Array.from(data),
+    });
+    const pack = registry.list().packs.find(({ manifest }) => manifest.id === 'puppet');
+    expect(Object.keys(pack?.assetUrls ?? {})).toEqual(['assets/预览.png']);
+    expect((await registry.serve('pet-avatar://pack/puppet/' + relative)).status).toBe(404);
+    expect((await registry.serve(pack?.previewUrl ?? '')).status).toBe(200);
+    await expect(registry.readRig('minimal')).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid-input' },
+    });
+
+    const installed = path.join(user, 'puppet', relative);
+    await rename(installed, installed + '.old');
+    await writeFile(installed, data);
+    await expect(registry.readRig('puppet')).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'unavailable' },
+    });
+  });
+
+  it.each([
+    ['pet.obonb', Buffer.from('other data')],
+    ['pet.obonb', rigHeader.subarray(0, 5)],
+    ['pet.obonb', Buffer.from([0x4f, 0x42, 0x4e, 0x42, 2, 0])],
+    ['pet.obone', Buffer.from('{"skeleton":{},"stateMachines":{}}')],
+    ['pet.obone', Buffer.from('{"stateMachines":[]}')],
+    ['pet.obone', Buffer.from('{invalid JSON')],
+  ] as const)('rejects malformed rig %s (%j)', async (name, data) => {
+    const selection = path.join(root, 'selected-rig');
+    await fixture(selection, 'puppet');
+    await writeFile(
+      path.join(selection, 'avatar.json'),
+      JSON.stringify(puppetManifest('puppet', name)),
+    );
+    await writeFile(path.join(selection, name), data);
+    await expect(registry.importFolder(selection)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid-input' },
+    });
+    expect(registry.list().issues).toEqual([
+      { id: 'puppet', reason: `形象骨骼资源格式无效：${name}` },
+    ]);
   });
 
   it('rechecks links when serving previously approved assets', async () => {
@@ -555,11 +619,44 @@ describe('desktop avatar registry', () => {
     expect(await readdir(user)).toEqual(['from-zip']);
   });
 
+  it('installs and removes a ZIP with a binary rig at the 8 MB limit', async () => {
+    const filename = path.join(root, 'rig.zip');
+    const bytes = Buffer.alloc(AVATAR_RIG_FILE_LIMIT);
+    rigHeader.copy(bytes);
+    await writeFile(
+      filename,
+      zip([
+        ['avatar.json', Buffer.from(JSON.stringify(puppetManifest('puppet', 'pet.obonb')))],
+        ['assets/预览.png', image],
+        ['pet.obonb', bytes],
+      ]),
+    );
+    await expect(registry.importZip(filename)).resolves.toMatchObject({ ok: true });
+    const result = await registry.readRig('puppet');
+    if (!result.ok) throw new Error(result.error.code);
+    expect(result.value).toBeInstanceOf(Uint8Array);
+    expect(Buffer.from(result.value).equals(bytes)).toBe(true);
+    expect((await registry.serve('pet-avatar://pack/puppet/pet.obonb')).status).toBe(404);
+    await expect(registry.remove('puppet')).resolves.toMatchObject({ ok: true });
+    expect(await readdir(user)).toEqual([]);
+  });
+
+  it('keeps the ZIP total at 16 MB even when the entries are rigs', () => {
+    const bytes = Buffer.alloc(AVATAR_RIG_FILE_LIMIT);
+    const archive = zip([
+      ['padded.obonb', bytes],
+      ['padded.obone', bytes],
+      ['avatar.json', Buffer.from('{}')],
+    ]);
+    expect(() => avatarZipFiles(archive).next()).toThrow(InvalidAvatarPack);
+  });
+
   it.each([
     { entry: ['../escape.png', image] },
     { entry: ['C:/escape.png', image] },
     { entry: ['nested\\escape.png', image] },
     { entry: ['too-big.png', image, 2 * 1024 * 1024 + 1] },
+    { entry: ['too-big.obonb', rigHeader, AVATAR_RIG_FILE_LIMIT + 1] },
     { entry: ['underdeclared.png', Buffer.alloc(150_000), 2] },
     { entry: ['link.png', image, image.length, 0xa000] },
   ] satisfies readonly { entry: ZipEntry }[])(

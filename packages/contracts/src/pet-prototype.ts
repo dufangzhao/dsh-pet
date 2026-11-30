@@ -12,6 +12,7 @@ export const PET_IPC = {
   quit: 'pet:prototype:quit',
   changed: 'pet:prototype:changed',
   cursor: 'pet:prototype:cursor',
+  gaze: 'pet:prototype:gaze',
 } as const;
 
 export const PET_STATES = ['idle', 'listening', 'thinking', 'replying', 'error'] as const;
@@ -47,6 +48,13 @@ export interface PetSnapshot {
 export type PetWalkTarget = 'left' | 'center' | 'right' | number;
 /** Window-local DIP, or null once the cursor leaves the window. */
 export type PetCursorPoint = { readonly x: number; readonly y: number } | null;
+
+/** Full-screen direction in [-1, 1], positive right and up. */
+export interface PetGazeVector {
+  readonly x: number;
+  readonly y: number;
+}
+
 export const PET_WALK_MAX_SPEED = 1000;
 
 export type PetReply<T> =
@@ -66,4 +74,5 @@ export interface PetPrototypeBridge {
   quit(): Promise<PetReply<null>>;
   onSnapshot(listener: (snapshot: PetSnapshot) => void): () => void;
   onCursor?(listener: (point: PetCursorPoint) => void): () => void;
+  onGaze?(listener: (gaze: PetGazeVector | null) => void): () => void;
 }

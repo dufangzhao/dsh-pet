@@ -6,8 +6,8 @@ import { lstat, readFile, readdir, readlink, mkdir, cp } from 'node:fs/promises'
 import path from 'node:path';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-export async function sourceFiles(repository) {
-  const git = spawn('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+async function gitLsFiles(repository, args) {
+  const git = spawn('git', ['ls-files', '-z', ...args], {
     cwd: repository,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -19,7 +19,15 @@ export async function sourceFiles(repository) {
   });
   const [code] = await once(git, 'exit');
   assert.equal(code, 0, errors);
-  return [...new Set(Buffer.concat(chunks).toString('utf8').split('\0').filter(Boolean))].sort();
+  return Buffer.concat(chunks).toString('utf8').split('\0').filter(Boolean);
+}
+export async function sourceFiles(repository) {
+  const [listed, deleted] = await Promise.all([
+    gitLsFiles(repository, ['--cached', '--others', '--exclude-standard']),
+    gitLsFiles(repository, ['--deleted']),
+  ]);
+  const removed = new Set(deleted);
+  return [...new Set(listed.filter((name) => !removed.has(name)))].sort();
 }
 export async function cloneWorkspace(repository, destination, names) {
   let copied = 0;

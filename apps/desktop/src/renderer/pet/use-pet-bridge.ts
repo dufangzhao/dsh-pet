@@ -12,6 +12,7 @@
  */
 import type {
   PetCursorPoint,
+  PetGazeVector,
   PetPrototypeBridge,
   PetSnapshot,
   PetState,
@@ -31,6 +32,7 @@ export interface PetBridgeView {
   previewState(state: PetState): void;
   setInteraction(interactive: boolean): void;
   onCursor(listener: (point: PetCursorPoint) => void): () => void;
+  onGaze(listener: (gaze: PetGazeVector | null) => void): () => void;
   /** 同步订阅每一帧权威快照，不因 React 合并渲染而吞掉连续到达的中间帧。 */
   onSnapshot(listener: (snapshot: PetSnapshot) => void): () => void;
   beginDrag(): void;
@@ -261,6 +263,12 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
     [],
   );
 
+  const onGaze = useCallback(
+    (listener: (gaze: PetGazeVector | null) => void) =>
+      bridgeRef.current?.onGaze?.(listener) ?? (() => undefined),
+    [],
+  );
+
   const endDrag = useCallback(() => {
     void callBridge(
       bridgeRef.current,
@@ -311,6 +319,7 @@ export function usePetBridge(options: UsePetBridgeOptions): PetBridgeView {
     previewState,
     setInteraction,
     onCursor,
+    onGaze,
     onSnapshot,
     beginDrag,
     endDrag,

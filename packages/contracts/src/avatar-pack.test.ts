@@ -4,11 +4,13 @@ import {
   APPLICATION_PROFILE_SCHEMA,
   AVATAR_STANDARD_VOCAB,
   DESKTOP_PRESENTATION_KEYS,
+  avatarAssetPaths,
   extractAvatarPromptVocab,
   isAvatarId,
   isAvatarLabel,
   isAvatarPromptVocab,
   type AvatarPackManifest,
+  type AvatarRigSpec,
 } from './index.js';
 import { validateAvatarPackManifest } from './validation/index.js';
 import { contractAjv } from './validation/registry.js';
@@ -66,6 +68,34 @@ describe('avatar pack v1', () => {
     const result = validateAvatarPackManifest(manifest);
     expect(result).toEqual({ ok: true, value: manifest });
     if (result.ok) expect(result.value).not.toBe(manifest);
+  });
+
+  it.each(['rigs/pet.obone', 'rigs/pet.obonb'])('validates and lists rig asset %s', (src) => {
+    const rig: AvatarRigSpec = { src, stateMachine: 'pet' };
+    const puppet = { ...manifest, renderer: 'puppet' as const, states: {}, expressions: {}, rig };
+    expect(validateAvatarPackManifest(puppet)).toEqual({ ok: true, value: puppet });
+    expect(avatarAssetPaths(puppet)).toEqual(['preview.png', src]);
+    expect(validateAvatarPackManifest({ ...puppet, preview: src }).ok).toBe(false);
+  });
+
+  it('requires a well-formed rig exclusively on puppet packs', () => {
+    const rig = { src: 'rig.obonb', stateMachine: 'pet' };
+    expect(validateAvatarPackManifest({ ...manifest, renderer: 'puppet' }).ok).toBe(false);
+    for (const renderer of ['sprite', 'svg']) {
+      expect(validateAvatarPackManifest({ ...manifest, renderer, rig }).ok).toBe(false);
+    }
+    for (const badRig of [
+      null,
+      { ...rig, src: '../rig.obonb' },
+      { ...rig, src: 'rig.png' },
+      { ...rig, stateMachine: '' },
+      { ...rig, stateMachine: 'x'.repeat(65) },
+      { ...rig, extra: true },
+    ]) {
+      expect(validateAvatarPackManifest({ ...manifest, renderer: 'puppet', rig: badRig }).ok).toBe(
+        false,
+      );
+    }
   });
 
   it.each([

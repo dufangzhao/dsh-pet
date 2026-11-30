@@ -625,7 +625,7 @@ describe('走动拍消费完整动作声明', () => {
     });
     expect(walks).toEqual([]);
     expect(rendered).toEqual(['wave']);
-    expect(expressions).toEqual([]);
+    expect(expressions).toEqual(['wink']);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
-import type { PetCursorPoint, PetSnapshot, PetState } from '@pet/contracts';
+import type { PetCursorPoint, PetGazeVector, PetSnapshot, PetState } from '@pet/contracts';
 
 import type { DisplayFacade, ElectronFacade, WindowFacade } from './electron-runtime.js';
 import type { GroundedPetPosition } from './pet-geometry.js';
@@ -199,6 +199,39 @@ describe('pet window locomotion', () => {
     window.emit('ready-to-show');
     return { ...h, controller, window, onSnapshot, onGroundedPosition };
   }
+
+  it('resets gaze for walking, dragging and falling, then resumes at rest', () => {
+    const h = createHarness({ cursor: { x: 0, y: 0 } });
+    const onGaze = vi.fn<(gaze: PetGazeVector | null) => void>();
+    const controller = createPetWindow({ ...baseOptions, onGaze }, { electron: h.electron });
+    const window = h.windows[0]!;
+    window.emit('ready-to-show');
+    vi.advanceTimersByTime(33);
+    expect(onGaze.mock.calls).toEqual([[{ x: -1, y: 1 }]]);
+
+    controller.walkTo('left');
+    expect(controller.getSnapshot().locomotion).toBe('walking');
+    vi.advanceTimersByTime(160);
+    expect(onGaze.mock.calls).toEqual([[{ x: -1, y: 1 }], [null]]);
+    controller.stopWalk();
+    vi.advanceTimersByTime(33);
+    expect(onGaze).toHaveBeenLastCalledWith({ x: -1, y: 1 });
+
+    controller.beginDrag();
+    h.moveCursor({ x: 0, y: -180 });
+    vi.advanceTimersByTime(48);
+    expect(onGaze).toHaveBeenLastCalledWith(null);
+    controller.endDrag();
+    expect(controller.getSnapshot().locomotion).toBe('falling');
+    vi.advanceTimersByTime(160);
+    expect(onGaze).toHaveBeenCalledTimes(4);
+    vi.advanceTimersByTime(1000);
+    expect(controller.getSnapshot().locomotion).toBe('still');
+    expect(onGaze).toHaveBeenCalledTimes(5);
+    expect(onGaze).toHaveBeenLastCalledWith({ x: -1, y: 1 });
+    controller.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it('restores X and reports the grounded position after a walk along the new inset', () => {
     const { controller, window, onGroundedPosition } = motionHarness(200);
@@ -532,6 +565,53 @@ describe('fullscreen pet policy', () => {
     window.showInactive();
     expect(vi.getTimerCount()).toBe(2);
     window.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('full-screen gaze', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('samples outside the window at 33 ms, deduplicates and stops when hidden or reduced', () => {
+    const h = createHarness();
+    const onGaze = vi.fn<(gaze: PetGazeVector | null) => void>();
+    const controller = createPetWindow({ ...baseOptions, onGaze }, { electron: h.electron });
+    const window = h.windows[0]!;
+    const { x, y, width, height } = window.getBounds();
+    const centerX = x + width * 0.5;
+    const centerY = y + height * 0.55;
+    controller.setTopmostPolicy({ alwaysOnTop: false, allowOverFullscreen: false });
+    h.moveCursor({ x: centerX + 250, y: centerY - 130 });
+    vi.advanceTimersByTime(100);
+    expect(onGaze).not.toHaveBeenCalled();
+
+    window.emit('ready-to-show');
+    vi.advanceTimersByTime(32);
+    expect(onGaze).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onGaze).toHaveBeenCalledExactlyOnceWith({ x: 0.7, y: 0.5 });
+    h.moveCursor({ x: centerX + 251, y: centerY - 131 });
+    vi.advanceTimersByTime(99);
+    expect(onGaze).toHaveBeenCalledTimes(1);
+    h.moveCursor({ x: centerX + 500, y: centerY + 500 });
+    vi.advanceTimersByTime(33);
+    expect(onGaze).toHaveBeenLastCalledWith({ x: 1, y: -1 });
+
+    controller.setReducedMotion(true);
+    expect(onGaze).toHaveBeenLastCalledWith(null);
+    expect(vi.getTimerCount()).toBe(0);
+    controller.setReducedMotion(false);
+    vi.advanceTimersByTime(33);
+    expect(onGaze).toHaveBeenLastCalledWith({ x: 1, y: -1 });
+    window.emit('hide');
+    expect(onGaze).toHaveBeenLastCalledWith(null);
+    expect(vi.getTimerCount()).toBe(0);
+    window.showInactive();
+    vi.advanceTimersByTime(33);
+    expect(onGaze).toHaveBeenCalledTimes(6);
+    window.destroy();
+    expect(onGaze).toHaveBeenLastCalledWith(null);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

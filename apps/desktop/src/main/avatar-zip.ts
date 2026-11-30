@@ -2,9 +2,16 @@ import { crc32, inflateRawSync } from 'node:zlib';
 import { isAvatarRelativePath } from '@pet/contracts';
 
 export const AVATAR_FILE_LIMIT = 2 * 1024 * 1024;
+export const AVATAR_RIG_FILE_LIMIT = 8 * 1024 * 1024;
 export const AVATAR_PACK_LIMIT = 16 * 1024 * 1024;
 export const AVATAR_ZIP_LIMIT = AVATAR_PACK_LIMIT + AVATAR_FILE_LIMIT;
 export const AVATAR_ENTRY_LIMIT = 1024;
+
+export function avatarFileLimit(relative: string): number {
+  return relative.endsWith('.obone') || relative.endsWith('.obonb')
+    ? AVATAR_RIG_FILE_LIMIT
+    : AVATAR_FILE_LIMIT;
+}
 
 const ZIP_END = 0x06054b50;
 const ZIP_CENTRAL = 0x02014b50;
@@ -84,7 +91,7 @@ export function* avatarZipFiles(archive: Buffer): Generator<{ name: string; byte
         !paths.has(key) &&
         (flags & ~ALLOWED_FLAGS) === 0 &&
         (method === 0 || method === 8) &&
-        size <= AVATAR_FILE_LIMIT &&
+        size <= avatarFileLimit(name) &&
         total <= AVATAR_PACK_LIMIT &&
         (attributes & 0x400) === 0 && // Windows reparse point
         (unixType === 0 || unixType === (directory ? 0x4000 : 0x8000)),

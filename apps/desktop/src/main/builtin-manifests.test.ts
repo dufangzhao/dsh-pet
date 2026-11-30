@@ -89,18 +89,22 @@ it('restores a shortcut-hidden pet through the profile revision and shows the wi
   }
 });
 
-it('uses the actual height of a 320×160 sprite for the foot inset', async () => {
-  const result = validateAvatarPackManifest(
-    JSON.parse(
-      await readFile(path.join(root, 'apps/desktop/assets/avatars/dafeiyu/avatar.json'), 'utf8'),
-    ),
-  );
-  if (!result.ok) throw new Error('Invalid avatar manifest');
-  const manifest = {
-    ...result.value,
-    canvas: { width: 320, height: 160 },
-    anchors: { footBaselineY: 0.94 },
-  };
-  const packs = [{ origin: 'builtin' as const, manifest, assetUrls: {}, previewUrl: null }];
-  expect(footInsetDip({ figure: manifest.id, size: 'normal' }, packs)).toBe(5);
-});
+it.each(['sprite', 'puppet'] as const)(
+  'uses canvas height for the %s foot inset',
+  async (renderer) => {
+    const result = validateAvatarPackManifest(
+      JSON.parse(
+        await readFile(path.join(root, 'apps/desktop/assets/avatars/dafeiyu/avatar.json'), 'utf8'),
+      ),
+    );
+    if (!result.ok) throw new Error('Invalid avatar manifest');
+    const manifest = {
+      ...result.value,
+      renderer,
+      canvas: { width: 320, height: 160 },
+      anchors: { footBaselineY: 0.94 },
+    };
+    const packs = [{ origin: 'builtin' as const, manifest, assetUrls: {}, previewUrl: null }];
+    expect(footInsetDip({ figure: manifest.id, size: 'normal' }, packs)).toBe(5);
+  },
+);

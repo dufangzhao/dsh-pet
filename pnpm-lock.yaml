@@ -217,6 +217,15 @@ importers:
         specifier: 4.23.15
         version: 4.23.15
     devDependencies:
+      '@openbone/core':
+        specifier: 0.4.13
+        version: 0.4.13
+      '@openbone/render-webgl':
+        specifier: 0.4.13
+        version: 0.4.13
+      '@openbone/runtime':
+        specifier: 0.4.13
+        version: 0.4.13
       '@tailwindcss/vite':
         specifier: 4.3.3
         version: 4.3.3(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
@@ -1339,6 +1348,15 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
+  '@openbone/core@0.4.13':
+    resolution: {integrity: sha512-7aZUPx9sfdedCy3vJFDncdUltHU8XYbZF1Q40wpCrns0jyfTogUycHvmur/9HRoxVZQDVfAD2xihuZzkvfNd2g==}
+
+  '@openbone/render-webgl@0.4.13':
+    resolution: {integrity: sha512-H7AzqlMwdIoV6X49cOJYqNJ8CiJ8VcMQRzZsYJqfBXG1nhpNNRMhzHikZfiiHxI/Y6kIalWxgHsj0aLJ/na7OQ==}
+
+  '@openbone/runtime@0.4.13':
+    resolution: {integrity: sha512-JvnAtdtOtktH7h1byon2OvnDeHIyy/dhOul6k0GLUKSI1a5vabr9jlbkMrEmxW79s8AoTSpb1vH0mLyNyvruNw==}
+
   '@oxc-project/types@0.155.0':
     resolution: {integrity: sha512-SeE8JPwW1xs1tHeNycjUtUBdhorRa8o4jlvjwk49R7/Z291i+4DQa7JJIgOm/TaYQZx+QrPQbVJ/9c8dMIZN8Q==}
 
@@ -1848,6 +1866,9 @@ packages:
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
     engines: {node: '>= 0.4'}
+
+  earcut@3.2.4:
+    resolution: {integrity: sha512-FHc6yNpnTORB0tM5kmZ03iD2mDuNakDE2lvf4Hw1XkfxtEHIGVi01B/GqUSwx+NcC1WGjidAfpTXzeALtPtfpg==}
 
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
@@ -2763,6 +2784,9 @@ packages:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
     engines: {node: '>=10'}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@babel/runtime@7.29.10': {}
@@ -2955,6 +2979,20 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@openbone/core@0.4.13':
+    dependencies:
+      earcut: 3.2.4
+      zod: 4.6.7
+
+  '@openbone/render-webgl@0.4.13':
+    dependencies:
+      '@openbone/core': 0.4.13
+      '@openbone/runtime': 0.4.13
+
+  '@openbone/runtime@0.4.13':
+    dependencies:
+      '@openbone/core': 0.4.13
 
   '@oxc-project/types@0.155.0': {}
 
@@ -3428,6 +3466,8 @@ snapshots:
       call-bind-apply-helpers: 1.0.2
       es-errors: 1.3.0
       gopd: 1.2.0
+
+  earcut@3.2.4: {}
 
   ee-first@1.1.1: {}
 
@@ -4260,3 +4300,5 @@ snapshots:
   ws@8.22.0: {}
 
   yocto-queue@0.1.0: {}
+
+  zod@4.6.7: {}

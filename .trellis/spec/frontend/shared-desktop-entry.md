@@ -45,6 +45,8 @@ Presentation is scoped: `@pet/text-client/model.css` and the ui-kit tokens are i
 
 Any new pet panel or state must enter both `collectHitShapes()` and the `geometry` key in [App.tsx](../../../apps/desktop/src/renderer/pet/App.tsx); that key already includes phase, pending count and per-task `id:status`. Otherwise the interaction region goes stale and the pet becomes unclickable.
 
+`avatar.pack@1` `puppet` packs (`renderer: "puppet"`) load their `.obonb`/`.obone` bytes only through the frozen `window.petAvatars.readRig(id)` IPC (`pet` and `console` roles only, keeping `pet-avatar://` image-only and `connect-src 'none'` intact). Full-screen gaze (`PET_IPC.gaze`, 33ms/0.02-step) stays independent of window-local `onCursor` hit-testing, writes into a ref (zero 30Hz React re-renders), and pauses/resets to `null` when hidden, dragging, walking, falling, or under `reducedMotion`. When a valid `puppet` pack has `preview: null` or WebGL2 fails/loses context (during load or runtime), `PuppetAvatar` tears down idempotently via `isReleased()` and keeps a visible fallback placeholder without duplicating `data-testid="pet-avatar"`.
+
 ### Removed first-generation material
 
 The first-generation demo and design-lab sources (`console/demo/**`, `console/start-designs/**`, `console/style-families/**`, unreferenced `console/original-ui/**`, `console/pet-preview.*`, `preview-behavior.ts`, the demo/application/model-connection/voice-input hooks and `pet/PetDialog.tsx`) were retired with the Era-1 cleanup. Do not reintroduce them or recreate their probes to make a new type pass. Production roots keep only the shared companion, voice and speech entries.

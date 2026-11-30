@@ -794,23 +794,25 @@ describe('Must-Fix #8：桌面角色可见键盘焦点', () => {
     expect(declaration('.pet-avatar:focus-visible', 'border-radius')).toBe('16px');
   });
 
-  it('sprite-avatar.css 的雪碧图角色有同一套焦点规则', () => {
+  it.each(['.pet-sprite', '.pet-puppet'])('%s 有同一套焦点规则', (renderer) => {
     const spriteCss = readFileSync(
       fileURLToPath(new URL('./sprite-avatar.css', import.meta.url)),
       'utf8',
     );
     const spriteRules = parseCssRules(spriteCss);
     const find = (selector: string) =>
-      spriteRules.find((rule) => normalizeSelector(rule.selector) === selector)?.declarations;
+      spriteRules.find((rule) => rule.selector.split(',').map(normalizeSelector).includes(selector))
+        ?.declarations;
 
-    expect(find('.pet-sprite:focus:not(:focus-visible)')?.['outline']).toBe('none');
-    expect(find('.pet-sprite:focus')).toBeUndefined();
-    const outline = find('.pet-sprite:focus-visible')?.['outline'] ?? '';
+    expect(find(`${renderer}:focus:not(:focus-visible)`)?.['outline']).toBe('none');
+    expect(find(`${renderer}:focus`)).toBeUndefined();
+    const focus = find(`${renderer}:focus-visible`);
+    const outline = focus?.['outline'] ?? '';
     expect(outline).not.toBe('none');
     expect(outline).toContain('solid');
     expect(outline).toContain('var(--pet-focus');
-    expect(find('.pet-sprite:focus-visible')?.['outline-offset']).toBe('4px');
-    expect(find('.pet-sprite:focus-visible')?.['border-radius']).toBe('16px');
+    expect(focus?.['outline-offset']).toBe('4px');
+    expect(focus?.['border-radius']).toBe('16px');
   });
 });
 

@@ -35,11 +35,12 @@ import {
   stripAvatarScriptTags,
   PET_PREFERENCE_DEFAULTS,
   type PetBounds,
+  type PetGazeVector,
   type PetSnapshot,
 } from '@pet/contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { AvatarStage, type AvatarElement } from './AvatarStage.js';
+import { AvatarStage, isPuppetRenderable, type AvatarElement } from './AvatarStage.js';
 import { PetBubble } from './PetBubble.js';
 import { PetComposer } from './PetComposer.js';
 import { PetMenu } from './PetMenu.js';
@@ -589,7 +590,25 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     failureNotice: PET_COPY.bridgeError,
     quitFailureNotice: PET_COPY.quitFailed,
   });
-  const { setInteraction, onCursor, onSnapshot, beginDrag, endDrag, walkTo, stopWalk, quit } = view;
+  const {
+    setInteraction,
+    onCursor,
+    onGaze,
+    onSnapshot,
+    beginDrag,
+    endDrag,
+    walkTo,
+    stopWalk,
+    quit,
+  } = view;
+  const gazeRef = useRef<PetGazeVector | null>(null);
+  useEffect(
+    () =>
+      onGaze((gaze) => {
+        gazeRef.current = gaze;
+      }),
+    [onGaze],
+  );
   // 服务的状态与本地呈现各一个所有者：桌宠窗口只读它们，不自己连、不自己存。
   const companion = useCompanion();
   const voice = useConsoleVoice(companion);
@@ -827,7 +846,10 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     },
     [activePack, reducedMotion, walkTo],
   );
-  const handleLand = useCallback(() => playAction('land'), [playAction]);
+  const handleLand = useCallback(() => {
+    // The rig already consumes the physical landing edge.
+    if (!isPuppetRenderable(activePack)) playAction('land');
+  }, [activePack, playAction]);
 
   /** 收集当前窗口内真实可交互的形状：角色绘制面 + 提示矩形 + 面板矩形。 */
   const composing = chatOpen;
@@ -1648,6 +1670,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
           onLand={handleLand}
           action={action}
           snapshot={view.snapshot}
+          gazeRef={gazeRef}
           register={(element) => {
             avatarRef.current = element;
           }}

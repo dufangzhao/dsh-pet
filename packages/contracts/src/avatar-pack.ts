@@ -92,6 +92,11 @@ export interface AvatarPromptVocab {
   readonly expressions: readonly string[];
 }
 
+export interface AvatarRigSpec {
+  src: string;
+  stateMachine: string;
+}
+
 export interface AvatarPackManifest {
   schemaVersion: typeof AVATAR_PACK_SCHEMA_VERSION;
   id: string;
@@ -101,6 +106,7 @@ export interface AvatarPackManifest {
   license: string;
   description: string;
   renderer: AvatarRenderer;
+  rig?: AvatarRigSpec;
   preview: string | null;
   canvas: { width: number; height: number };
   anchors: { footBaselineY: number };
@@ -133,6 +139,7 @@ export const DESKTOP_AVATAR_IPC = {
   remove: 'avatar:desktop:v1:remove',
   openFolder: 'avatar:desktop:v1:openFolder',
   refresh: 'avatar:desktop:v1:refresh',
+  readRig: 'avatar:desktop:v1:readRig',
   changed: 'avatar:desktop:v1:changed',
 } as const;
 
@@ -144,6 +151,7 @@ export interface DesktopAvatarBridge {
   remove(id: string): Promise<Result<DesktopAvatarCatalog>>;
   openFolder(): Promise<Result<null>>;
   refresh(): Promise<Result<DesktopAvatarCatalog>>;
+  readRig(id: string): Promise<Result<Uint8Array>>;
   onChanged(listener: () => void): () => void;
 }
 
@@ -249,5 +257,6 @@ export function avatarAssetPaths(manifest: AvatarPackManifest): readonly string[
   const paths = new Set<string>();
   if (manifest.preview !== null) paths.add(manifest.preview);
   for (const clip of avatarClips(manifest)) paths.add(clip.src);
+  if (manifest.rig) paths.add(manifest.rig.src);
   return [...paths];
 }

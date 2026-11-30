@@ -18,6 +18,7 @@ import {
   type AvatarFacing,
   type PetBounds,
   type PetCursorPoint,
+  type PetGazeVector,
   type PetSnapshot,
   type PetState,
   type PetWalkTarget,
@@ -49,6 +50,7 @@ export interface CreatePetWindowOptions {
   /** 状态或几何变化时的回调，由主会话广播固定事件。 */
   onSnapshot: (snapshot: PetSnapshot) => void;
   onCursor?: (point: PetCursorPoint) => void;
+  onGaze?: (gaze: PetGazeVector | null) => void;
   onGroundedPosition?: (position: GroundedPetPosition) => void;
   shouldShowOnReady?: () => boolean;
 }
@@ -88,6 +90,7 @@ export interface PetWindowDependencies {
   fallTickMs?: number;
   topmostGuardMs?: number;
   cursorPollMs?: number;
+  gazePollMs?: number;
 }
 
 export const PET_WINDOW_DEFAULT_SIZE: PetWindowSize = { width: 380, height: 420 };
@@ -132,6 +135,11 @@ function sameBounds(a: PetBounds, b: PetBounds): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+function quantizeGaze(value: number): number {
+  const steps = Math.round(Math.max(-1, Math.min(1, value)) * 50);
+  return steps === 0 ? 0 : steps / 50;
+}
+
 export function createPetWindow(
   options: CreatePetWindowOptions,
   dependencies: PetWindowDependencies = {},
@@ -154,6 +162,7 @@ export function createPetWindow(
   const fallTickMs = dependencies.fallTickMs ?? 16;
   const topmostGuardMs = dependencies.topmostGuardMs ?? 1000;
   const cursorPollMs = dependencies.cursorPollMs ?? 50;
+  const gazePollMs = dependencies.gazePollMs ?? 33;
   let footInsetDip = dependencies.footInsetDip ?? 0;
 
   const readDisplays = (): DisplayLike[] => {
@@ -214,6 +223,7 @@ export function createPetWindow(
   let alwaysOnTop = true;
   let allowOverFullscreen = true;
   let lastCursor: PetCursorPoint = null;
+  let lastGaze: PetGazeVector | null = null;
 
   let walkTick: ReturnType<typeof setInterval> | null = null;
   let fallTick: ReturnType<typeof setInterval> | null = null;
@@ -222,6 +232,7 @@ export function createPetWindow(
   let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
   let topmostGuard: ReturnType<typeof setInterval> | null = null;
   let cursorPoll: ReturnType<typeof setInterval> | null = null;
+  let gazePoll: ReturnType<typeof setInterval> | null = null;
 
   function clearTimer(
     handle: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> | null,
@@ -340,6 +351,7 @@ export function createPetWindow(
     stopFall();
     moveWindow(bounds);
     reportGroundedPosition(emitNow());
+    syncGazePoll();
   }
 
   function readDragCursor(): Point | null {
@@ -375,6 +387,7 @@ export function createPetWindow(
     if (!display) {
       stopFall();
       emitNow();
+      syncGazePoll();
       return;
     }
     const grounded = groundBounds(before, [display], footInsetDip);
@@ -464,6 +477,7 @@ export function createPetWindow(
     velocityX = 0;
     scheduleSnapshot();
     if (options.onGroundedPosition) reportGroundedPosition(buildSnapshot());
+    syncGazePoll();
   }
 
   function walkTo(target: PetWalkTarget, speed = DEFAULT_WALK_SPEED): void {
@@ -509,6 +523,7 @@ export function createPetWindow(
       if (nextX === endX) stopWalk();
       else scheduleSnapshot();
     }, WALK_TICK_MS);
+    syncGazePoll();
     scheduleSnapshot();
   }
 
@@ -555,6 +570,28 @@ export function createPetWindow(
     const x = cursor.x - bounds.x;
     const y = cursor.y - bounds.y;
     publishCursor(x >= 0 && x < bounds.width && y >= 0 && y < bounds.height ? { x, y } : null);
+  }
+
+  function syncGazePoll(): void {
+    const { onGaze } = options;
+    if (!onGaze) return;
+    if (!isAlive() || !window.isVisible() || dragging || walkTick || fallTick || reducedMotion) {
+      gazePoll = clearTimer(gazePoll, 'interval');
+      if (lastGaze !== null) {
+        lastGaze = null;
+        onGaze(null);
+      }
+      return;
+    }
+    gazePoll ??= setInterval(() => {
+      const bounds = currentBounds();
+      const cursor = electron.screen.getCursorScreenPoint();
+      const x = quantizeGaze((cursor.x - (bounds.x + bounds.width * 0.5)) / 360);
+      const y = quantizeGaze((bounds.y + bounds.height * 0.55 - cursor.y) / 260);
+      if (lastGaze?.x === x && lastGaze.y === y) return;
+      lastGaze = { x, y };
+      onGaze(lastGaze);
+    }, gazePollMs);
   }
 
   function startTopmostGuards(): void {
@@ -613,13 +650,14 @@ export function createPetWindow(
   function handleHide(): void {
     if (!isAlive()) return;
     stopTopmostGuards();
+    syncGazePoll();
     interactive = false;
     if (!dragging) applyClickThrough(true);
     recoverVisibility();
   }
 
   function handleClosed(): void {
-    // 关闭后只清理本地状态与计时器，不再回调窗口或广播。
+    // 关闭后清理本地状态与计时器，并重置视线。
     disposed = true;
     walkTick = clearTimer(walkTick, 'interval');
     stopFall();
@@ -628,10 +666,12 @@ export function createPetWindow(
     snapshotTimer = clearTimer(snapshotTimer, 'timeout');
     interactive = false;
     detachDisplayListeners();
+    syncGazePoll();
   }
 
   window.once('ready-to-show', handleReadyToShow);
   window.on('show', startTopmostGuards);
+  window.on('show', syncGazePoll);
   window.on('blur', handleBlur);
   window.on('hide', handleHide);
   window.once('unresponsive', handleBlur);
@@ -699,6 +739,7 @@ export function createPetWindow(
       stopFall();
       dragging = true;
       stopCursorPoll();
+      syncGazePoll();
       dragStartBounds = currentBounds();
       dragStartCursor = readDragCursor();
       dragSample = { x: dragStartBounds.x, y: dragStartBounds.y, time: performance.now() };
@@ -741,6 +782,7 @@ export function createPetWindow(
     setReducedMotion(reduced): void {
       if (!isAlive()) return;
       reducedMotion = reduced;
+      syncGazePoll();
       if (!reduced) return;
       if (fallTick !== null) recoverVisibility();
       stopWalk();

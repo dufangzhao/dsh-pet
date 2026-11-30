@@ -160,6 +160,7 @@ for (const renderer of ['pet', 'console']) {
     root: path.join(root, 'src/renderer', renderer),
     base: './',
     plugins: renderer === 'pet' ? [tailwindcss()] : [],
+    resolve: { alias: { '@openbone/core': '@openbone/core/lite' } },
     build: { outDir: path.join(root, 'dist/renderer', renderer), emptyOutDir: true },
   });
 }

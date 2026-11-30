@@ -29,7 +29,13 @@ export type IconName =
   | 'volume'
   | 'puzzle'
   | 'sun'
-  | 'moon';
+  | 'moon'
+  | 'pose-idle'
+  | 'pose-listening'
+  | 'pose-thinking'
+  | 'pose-replying'
+  | 'pose-error'
+  | 'pose-walk';
 
 const GLYPHS: Readonly<Record<IconName, ReactNode>> = {
   sliders: (
@@ -170,6 +176,41 @@ const GLYPHS: Readonly<Record<IconName, ReactNode>> = {
     <path d="M10 4.5a2 2 0 1 1 4 0V6h3a1.5 1.5 0 0 1 1.5 1.5v3H17a2 2 0 1 0 0 4h1.5v3A1.5 1.5 0 0 1 17 19h-3v-1.5a2 2 0 1 0-4 0V19H7a1.5 1.5 0 0 1-1.5-1.5v-3H7a2 2 0 1 0 0-4H5.5v-3A1.5 1.5 0 0 1 7 6h3Z" />
   ),
   moon: <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />,
+  // 预览舞台状态栏：6 枚等大、同线宽线性图标，保证待机/聆听/思考/回应/出错/走动视觉量级一致。
+  'pose-idle': <circle cx="12" cy="12" r="7.5" />,
+  'pose-listening': (
+    <>
+      <path d="M6.5 9.5a5.5 5.5 0 0 1 11 0c0 2.9-1.7 4.2-2.9 5.3-.8.8-1.2 1.6-1.5 2.7a2.5 2.5 0 0 1-4.8-.2" />
+      <path d="M10 9.5a2 2 0 0 1 4 0c0 1.3-1.1 1.9-1.8 2.8" />
+    </>
+  ),
+  'pose-thinking': (
+    <>
+      <path d="M8 15h8.5a3.5 3.5 0 0 0 .5-7 4.4 4.4 0 0 0-8.4-.7A3.2 3.2 0 0 0 8 15Z" />
+      <path d="M8.2 17.6h.01" strokeWidth="2.4" />
+      <path d="M5.6 19.8h.01" strokeWidth="2.4" />
+    </>
+  ),
+  'pose-replying': (
+    <>
+      <path d="M6 18 18 6" />
+      <path d="M8.5 6H18v9.5" />
+    </>
+  ),
+  'pose-error': (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8.2v4.3" />
+      <path d="M12 15.8h.01" />
+    </>
+  ),
+  'pose-walk': (
+    <>
+      <path d="M4 12h16" />
+      <path d="m8.5 7.5-4.5 4.5 4.5 4.5" />
+      <path d="m15.5 7.5 4.5 4.5-4.5 4.5" />
+    </>
+  ),
 };
 
 export interface IconProps {

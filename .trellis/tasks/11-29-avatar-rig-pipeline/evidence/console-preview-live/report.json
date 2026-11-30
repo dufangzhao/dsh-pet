@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "id": "c928a490",
+  "checks": [
+    "preview-boot-ok",
+    "head-pat-ok",
+    "body-poke-ok",
+    "expression-and-action-chips-ok",
+    "stage-walk-patrol-ok",
+    "drag-lift-shake-drop-land-ok",
+    "all-5-state-buttons-ok"
+  ],
+  "screenshots": [
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\01-console-preview-default.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\02-console-head-pat.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\03-console-body-poke.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\04-console-expr-happy.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\05-console-action-wave.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\06-console-walk-patrol.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\07-console-drag-grab.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\08-console-drag-shake.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\09-console-after-drop-land.png",
+    "C:\\Users\\kingBZ\\Documents\\DeepSeek-WorkSpace\\Projects\\dsh-pet\\.trellis\\tasks\\11-29-avatar-rig-pipeline\\evidence\\console-preview-live\\10-console-state-error.png"
+  ],
+  "consoleErrors": [],
+  "pageErrors": []
+}

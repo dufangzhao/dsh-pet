@@ -1,0 +1,5 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/shared/project-baseline.md", "reason": "Project architecture, boundaries, and Windows verification gates"}
+{"file": ".trellis/spec/shared/multi-agent-workflow.md", "reason": "Multi-agent dispatch and handoff rules"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Desktop pet frontend conventions and pre-dev checklist"}
+{"file": ".trellis/spec/frontend/shared-desktop-entry.md", "reason": "Pet window hit-shape, snapshot, and shared presentation rules"}

@@ -12,7 +12,8 @@
  * 退化成"整条帧图宽度"。
  */
 
-.pet-sprite {
+.pet-sprite,
+.pet-puppet {
   position: relative;
   display: block;
   width: var(--pet-avatar-size, 152px);
@@ -29,11 +30,13 @@
  * 键盘焦点：鼠标点按不出现蓝框，键盘 Tab 落到角色上时必须看得见。
  * `:focus-visible` 只在键盘/辅助技术聚焦时成立，不能用 `:focus` 一刀切掉。
  */
-.pet-sprite:focus:not(:focus-visible) {
+.pet-sprite:focus:not(:focus-visible),
+.pet-puppet:focus:not(:focus-visible) {
   outline: none;
 }
 
-.pet-sprite:focus-visible {
+.pet-sprite:focus-visible,
+.pet-puppet:focus-visible {
   outline: 3px solid var(--pet-focus, #151717);
   outline-offset: 4px;
   border-radius: 16px;

@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
-import type { AvatarPackDescriptor, AvatarPackManifest, PetSnapshot } from '@pet/contracts';
+import type {
+  AvatarClipSpec,
+  AvatarPackDescriptor,
+  AvatarPackManifest,
+  PetSnapshot,
+} from '@pet/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -16,12 +18,59 @@ import {
 import type { ClipChoice } from './SpriteAvatar.js';
 import { REST_POSE } from './avatar-physics.js';
 
-const manifest = JSON.parse(
-  readFileSync(
-    fileURLToPath(new URL('../../../assets/avatars/dafeiyu/avatar.json', import.meta.url)),
-    'utf8',
-  ),
-) as AvatarPackManifest;
+const clip = (id: string): AvatarClipSpec => ({
+  src: `assets/${id}.webp`,
+  frameWidth: 320,
+  frameHeight: 320,
+  frames: 15,
+  fps: 10,
+  loop: true,
+});
+
+const manifest: AvatarPackManifest = {
+  schemaVersion: 1,
+  id: 'sprite-fixture',
+  name: '大肥鱼',
+  version: '1.0.0',
+  author: 'test',
+  license: 'MIT',
+  description: 'Sprite renderer fixture',
+  renderer: 'sprite',
+  preview: 'preview.webp',
+  canvas: { width: 320, height: 320 },
+  anchors: { footBaselineY: 0.94 },
+  hitRegions: { head: [], body: [] },
+  physics: {
+    idleBreathAmp: 0.02,
+    idleBreathPeriodMs: 2800,
+    grabSwingStiffness: 0.14,
+    grabSwingDamping: 0.84,
+    grabMaxTiltDeg: 14,
+    landSquashAmp: 0.22,
+    walkSpeedPxPerSec: 78,
+  },
+  states: {
+    idle: clip('idle'),
+    grab: clip('grab'),
+    walk: { ...clip('walk'), defaultFacing: 'left' },
+    thinking: clip('thinking'),
+    replying: clip('replying'),
+  },
+  expressions: {
+    happy: clip('expressions/happy'),
+    blush: clip('expressions/blush'),
+    dizzy: clip('expressions/dizzy'),
+  },
+  actions: {
+    jump: { procedural: 'jump', durationMs: 550 },
+    wave: { procedural: 'wave', clip: clip('actions/wave'), durationMs: 800 },
+    nod: { procedural: 'nod', durationMs: 500 },
+    pat: { procedural: 'pat', durationMs: 900 },
+    land: { procedural: 'land', clip: clip('actions/land'), durationMs: 420 },
+    walk_left: { locomotion: 'left', durationMs: 2200 },
+  },
+  vocab: { actions: {}, expressions: {} },
+};
 
 /** 只给 URL、不读真实文件：静态渲染只关心 src 与属性，不关心字节。 */
 const assetUrls: Record<string, string> = {};
@@ -30,14 +79,14 @@ for (const clip of [
   ...Object.values(manifest.expressions),
   ...Object.values(manifest.actions).flatMap((action) => (action.clip ? [action.clip] : [])),
 ]) {
-  assetUrls[clip.src] = `pet-avatar://pack/dafeiyu/${clip.src}`;
+  assetUrls[clip.src] = `pet-avatar://pack/${manifest.id}/${clip.src}`;
 }
 
 const pack: AvatarPackDescriptor = {
   origin: 'builtin',
   manifest,
   assetUrls,
-  previewUrl: 'pet-avatar://pack/dafeiyu/preview.webp',
+  previewUrl: 'pet-avatar://pack/sprite-fixture/preview.webp',
 };
 
 const snapshot = (over: Partial<PetSnapshot> = {}): PetSnapshot => ({
@@ -70,7 +119,7 @@ describe('选片优先级', () => {
     const selection = selectAvatarClip(pack, choice());
     expect(selection?.layer).toBe('state');
     expect(selection?.clip.src).toBe('assets/idle.webp');
-    expect(selection?.src).toBe('pet-avatar://pack/dafeiyu/assets/idle.webp');
+    expect(selection?.src).toBe('pet-avatar://pack/sprite-fixture/assets/idle.webp');
   });
 
   it('状态没有对应帧时退到最后一级 idle', () => {
@@ -200,9 +249,13 @@ describe('朝向镜像', () => {
     expect(avatarMirrored(pack, choice({ facing: 'right' }))).toBe(false);
   });
 
-  it('SVG 包与空包永远不镜像：它的几何本来就是按朝向画的', () => {
+  it('SVG、骨骼与空包不镜像命中区', () => {
     const svgPack = { ...pack, manifest: { ...manifest, renderer: 'svg' as const } };
+    const puppetPack = { ...pack, manifest: { ...manifest, renderer: 'puppet' as const } };
     expect(avatarMirrored(svgPack, choice({ locomotion: 'walking', facing: 'right' }))).toBe(false);
+    expect(avatarMirrored(puppetPack, choice({ locomotion: 'walking', facing: 'right' }))).toBe(
+      false,
+    );
     expect(avatarMirrored(null, choice({ locomotion: 'walking', facing: 'right' }))).toBe(false);
   });
 });
@@ -284,7 +337,7 @@ describe('SpriteAvatar 静态输出', () => {
     expect(html).toContain('aria-label="桌宠 大肥鱼"');
     expect(html).toContain('data-renderer="sprite"');
     expect(html).toContain('data-layer="state"');
-    expect(html).toContain('src="pet-avatar://pack/dafeiyu/assets/idle.webp"');
+    expect(html).toContain('src="pet-avatar://pack/sprite-fixture/assets/idle.webp"');
     // 帧数写进 CSS 变量：平移按 frames 算，不依赖真实像素宽。
     expect(html).toContain('--pet-sprite-frames:15');
     // 旋转支点用包声明的脚底线，而不是画布底边。

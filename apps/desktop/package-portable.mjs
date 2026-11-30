@@ -339,9 +339,9 @@ export async function packagePortable({
   let sourceCopy;
   try {
     report.copiedFiles = await cloneWorkspace(repository, workspace, names);
-    // The source snapshot copies text files by default. Include the avatar raster assets.
+    // Include avatar images and rigs in the source snapshot.
     for (const name of names) {
-      if (!/^apps\/desktop\/assets\/avatars\/.+\.(?:webp|png)$/.test(name)) continue;
+      if (!/^apps\/desktop\/assets\/avatars\/.+\.(?:webp|png|obone|obonb)$/.test(name)) continue;
       const source = path.join(repository, name);
       const destination = path.join(workspace, name);
       assert.ok((await lstat(source)).isFile() && (await realpath(source)) === source);

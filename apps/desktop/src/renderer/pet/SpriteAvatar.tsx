@@ -120,7 +120,7 @@ export function avatarMirrored(
   pack: Pick<AvatarPackDescriptor, 'manifest' | 'assetUrls'> | null,
   choice: ClipChoice,
 ): boolean {
-  if (pack === null || pack.manifest.renderer === 'svg') return false;
+  if (pack === null || pack.manifest.renderer !== 'sprite') return false;
   return selectAvatarClip(pack, choice)?.mirrored ?? false;
 }
 

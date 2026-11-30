@@ -15,6 +15,7 @@ describe('desktop avatar preload', () => {
       'list',
       'onChanged',
       'openFolder',
+      'readRig',
       'refresh',
       'remove',
       'version',
@@ -37,5 +38,21 @@ describe('desktop avatar preload', () => {
     bridge.onChanged(callback)();
     expect(listen).toHaveBeenCalledWith(callback);
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('forwards a single pack ID and returns the binary result', async () => {
+    const bytes = new Uint8Array([0x4f, 0x42, 0x4e, 0x42, 1, 0]);
+    const invoke = vi.fn().mockResolvedValue({ ok: true, value: bytes });
+    const bridge = createDesktopAvatarBridge(invoke, vi.fn());
+    await expect(bridge.readRig('puppet')).resolves.toEqual({ ok: true, value: bytes });
+    const readWithPath = bridge.readRig as (
+      id: string,
+      path: string,
+    ) => ReturnType<typeof bridge.readRig>;
+    await expect(readWithPath('puppet', 'pet.obonb')).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid-input' },
+    });
+    expect(invoke).toHaveBeenCalledExactlyOnceWith(DESKTOP_AVATAR_IPC.readRig, 'puppet');
   });
 });

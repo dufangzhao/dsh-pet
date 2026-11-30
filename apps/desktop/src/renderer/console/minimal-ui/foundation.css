@@ -5,16 +5,19 @@
  */
 .stage.stage--wide {
   width: 100%;
-  min-height: 228px;
-  padding: 12px 12px 44px;
+  min-height: 288px;
+  padding: 56px 12px 52px;
+  overflow: hidden;
+  user-select: none;
 }
 .stage--wide .stage__ground {
-  bottom: 46px;
+  bottom: 50px;
 }
 .stage-theme {
   position: absolute;
   left: 12px;
   top: 12px;
+  z-index: 2;
   width: 32px;
   height: 32px;
   border: 1px solid var(--line);
@@ -24,30 +27,120 @@
   font: inherit;
   cursor: pointer;
 }
+.stage-hint {
+  position: absolute;
+  right: 14px;
+  top: 16px;
+  z-index: 2;
+  font-size: 12px;
+  color: var(--ink-quiet);
+  pointer-events: none;
+}
+.stage__pet[data-dragging='true'] {
+  cursor: grabbing;
+}
 .stage-toolbar {
   position: absolute;
   inset: auto 0 0;
+  z-index: 2;
   display: flex;
   justify-content: center;
-  gap: 20px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   border-top: 1px solid var(--line);
-  padding: 7px 12px;
+  padding: 6px 10px;
   background: var(--surface);
 }
+.stage-toolbar__sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+}
 .stage-tool {
-  display: grid;
-  place-items: center;
-  width: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 28px;
-  padding: 0;
-  border: 0;
-  background: none;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
   color: var(--ink-quiet);
-  font: 18px/1 var(--font);
+  font: 12px/1 var(--font);
   cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+.stage-tool:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-quiet);
 }
 .stage-tool[aria-pressed='true'] {
   color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 22%, var(--line));
+  background: var(--surface-quiet);
+  font-weight: 500;
+}
+.stage-tool:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.stage-tool__icon {
+  flex: none;
+  display: block;
+}
+.preview-showcase {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0;
+}
+.preview-showcase__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.preview-showcase__label {
+  flex: none;
+  padding-top: 5px;
+  font-size: 12px;
+  color: var(--ink-quiet);
+}
+.preview-showcase__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preview-chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-quiet);
+  font: 12px/1 var(--font);
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+.preview-chip:hover:not(:disabled):not([aria-pressed='true']) {
+  color: var(--ink);
+  border-color: var(--ink-quiet);
+}
+.preview-chip[aria-pressed='true'] {
+  color: var(--surface);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.preview-chip:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 .preview-window-actions {
   display: flex;
@@ -64,10 +157,33 @@
   background-color: #20262d;
   background-image: radial-gradient(#414b55 0.8px, transparent 0.8px);
 }
-.stage[data-preview-pose='listening'] .stage__pet {
+.stage[data-scene-dark='true'] .stage-hint {
+  color: #a8b3c2;
+}
+/* 深色舞台上工具栏不能留一条白条：底色、分隔线、文字与胶囊都换成同一套深色。 */
+.stage[data-scene-dark='true'] .stage-toolbar {
+  border-top-color: #313943;
+  background: #1b2026;
+}
+.stage[data-scene-dark='true'] .stage-toolbar__sep {
+  background: #313943;
+}
+.stage[data-scene-dark='true'] .stage-tool {
+  color: #9aa5b4;
+}
+.stage[data-scene-dark='true'] .stage-tool:hover:not(:disabled) {
+  color: #e8edf5;
+  background: #2a313b;
+}
+.stage[data-scene-dark='true'] .stage-tool[aria-pressed='true'] {
+  color: #e8edf5;
+  border-color: #3a434f;
+  background: #2a313b;
+}
+.stage[data-preview-pose='listening'] .stage__pet:has(> svg) {
   transform: rotate(-4deg);
 }
-.stage[data-preview-pose='replying'] .stage__pet {
+.stage[data-preview-pose='replying'] .stage__pet:has(> svg) {
   transform: translateY(-5px);
 }
 .theme-schemes {
