@@ -42,3 +42,9 @@
   - `06-pet-grab.png`, `07-pet-fall.png`, `08-pet-land.png`: drag grab (`><` + `〰` + level arms), airborne fall (`o` mouth), taskbar landing knee cushion (`o` mouth).
   - `09-console-pet-preview-gaze.png`, `11-console-pose-replying.png`, `13-pet-switched-back-dafeiyu.png`: Settings Console WebGL2 preview, pointer gaze, pose buttons, `reducedMotion` gaze reset (`null`), and figure switch `dafeiyu ↔ minimal ↔ round ↔ dafeiyu`.
 - Expression & rig visual sheets: `evidence/expr-v3-preview.png`, `evidence/rig-v3-contact-sheet.png`.
+
+## 5. Post-Review Polish & Skill Solidification
+
+- **WP12 (`sleepy` eyelid polish, included in `6eef00b`)**: Replaced harsh flat dark cap & thick parallel crease line with a thinner gradient skin-sampled lid (`face.png`), eyeball-clipped soft shadow, and slimmed `eyelash-r/l`, re-verified with live Electron screenshot (`1.32 MB` total pack in `pnpm avatar:validate`).
+- **WP13 (`pet-avatar-creator` dual-track skill)**: Updated `.agents/skills/pet-avatar-creator/SKILL.md` and `references/schema.md` (`rig` contract, `<= 8 MB` rig limit), added `references/puppet-rig.md` (5-stage 2D rigged puppet roadmap, open-source project recommendations, OpenBone `pet` 3-layer state machine rules, and 3-stage acceptance), and linked it from `docs/43-avatar-pack-guide.md`.
+- **Post-edit checks**: `quick_validate.py` (`PYTHONUTF8=1`) PASS; 37 relative links (`missing=0`); `pnpm avatar:validate apps/desktop/assets/avatars/dafeiyu` PASS (`1.32 MB`); `pnpm typecheck`, `pnpm format:check`, `pnpm lint`, and desktop `builtin-manifests` + `pet-page` tests (40/40) PASS.
