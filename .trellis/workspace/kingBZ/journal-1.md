@@ -1224,3 +1224,38 @@ Deliver avatar.pack@1 system, official dafeiyu pack, taskbar ground & 60fps grav
 ### Next Steps
 
 - None - task complete
+
+
+## Session 34: Deliver 2D rigged puppet avatar pipeline, dafeiyu v3, and dual-track pet-avatar-creator skill
+
+**Date**: 2026-12-01
+**Task**: Deliver 2D rigged puppet avatar pipeline, dafeiyu v3, and dual-track pet-avatar-creator skill
+**Branch**: `main`
+
+### Summary
+
+Delivered OpenBone puppet renderer, migrated dafeiyu v3 soft-lined dual-view rig, and solidified both sprite and puppet pipelines with open-source roadmap into pet-avatar-creator skill and 43-avatar-pack-guide.md; archived 11-29-avatar-rig-pipeline.
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6eef00b` | (see git log) |
+| `6ecc9f0` | (see git log) |
+| `a918715` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

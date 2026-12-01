@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 33
-- **Last Active**: 2026-11-29
+- **Total Sessions**: 34
+- **Last Active**: 2026-12-01
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1226 | Active |
+| `journal-1.md` | ~1261 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 34 | 2026-12-01 | Deliver 2D rigged puppet avatar pipeline, dafeiyu v3, and dual-track pet-avatar-creator skill | `6eef00b`, `6ecc9f0`, `a918715` | `main` |
 | 33 | 2026-11-29 | Deliver avatar.pack@1, dafeiyu, taskbar gravity, high-FPS motion, Pet/Habits console split, and fullscreen clickability | `886b159`, `28a6c8b`, `3d6eb0b`, `c676ceb`, `9834ebc` | `main` |
 | 32 | 2026-11-29 | Fix desktop local-agent-link activation, destroyed-window race, and M1 host-bridge smoke | `ae59264d283de505eca43f28acc393af21c44a71` | `main` |
 | 31 | 2026-11-29 | Establish multi-agent collaborative workflow spec | `55539e36eecbde6989de41b79c9fc26296f4fc64` | `main` |
