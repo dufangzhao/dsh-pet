@@ -6,7 +6,7 @@
 
 ## 顶层字段
 
-`schemaVersion` 固定为 `1`。其余字段全部必填，且不允许额外字段（AJV `additionalProperties: false`）。
+`schemaVersion` 固定为 `1`。除 `rig` 外其余字段全部必填，且不允许额外字段（AJV `additionalProperties: false`）。
 
 | 字段 | 类型与范围 | 说明 |
 | --- | --- | --- |
@@ -17,7 +17,8 @@
 | `author` | 1–128 字符 | 作者 |
 | `license` | 1–128 字符 | 许可证，建议 `MIT` |
 | `description` | 0–1024 字符 | 一句话简介，显示在形象卡片上 |
-| `renderer` | `sprite` \ | `svg` \ | `puppet` | `sprite` 是自制形象唯一实用选项；`svg` 供内置形态；`puppet` 为预留位 |
+| `renderer` | `sprite` \ | `svg` \ | `puppet` | `sprite` 是雪碧图路线；`svg` 供内置形态；`puppet` 是 OpenBone 骨骼偶路线，必须同时声明 `rig` |
+| `rig` | `{ src, stateMachine }`，仅 `puppet` | 骨骼文件与状态机，见下文骨骼 |
 | `preview` | 安全相对路径或 `null` | 方图预览。契约允许 `null`，但离线校验器对 `sprite` 要求非空且必须是正方形 `.webp`/`.png` |
 | `canvas` | `{ width, height }`，整数 1–2048 | 单帧画布；所有帧同尺寸 |
 | `anchors` | `{ footBaselineY }`，0–1 | 脚底基线比例，只允许这一个字段 |
@@ -28,19 +29,37 @@
 | `actions` | 最多 24 项 | 见下文动作 |
 | `vocab` | `{ actions, expressions }` | 见下文词表 |
 
-`sprite` 还要求 `states.idle` 存在——没有待机帧的形象包会被拒绝。
+`sprite` 还要求 `states.idle` 存在——没有待机帧的形象包会被拒绝。`puppet` 则要求有 `rig`，`states` / `expressions` 可以是空对象。
 
 ## 资源路径与体积
 
 所有 `src` 与 `preview` 必须是包内的**正斜杠相对路径**，并满足：
 
-- 长度 1–240，扩展名只能是 `.webp`、`.png`、`.svg`（`preview` 与 `src` 同一规则）。
+- 长度 1–240，扩展名只能是 `.webp`、`.png`、`.svg`（`preview` 与 clip 的 `src` 同一规则；`rig.src` 只接受 `.obone` / `.obonb`）。
 - 不允许绝对路径、盘符、反斜杠、`..` 或 `.` 段，不允许 `<>:"\|?*%#`、控制字符、结尾空格或点、Windows 保留名（`con`、`nul`、`com1` 等）。
 - 不允许符号链接；解析后必须仍在包目录内。
-- 单文件 ≤ 2 MB，整包 ≤ 16 MB，文件数 ≤ 1024，`avatar.json` 本身 ≤ 64 KB。
+- 图像单文件 ≤ 2 MB；`rig` 文件 `.obone` / `.obonb` 单文件 ≤ 8 MB，建议导出 `.obonb` 并控制在 2 MB 内以利加载。
+- 整包 ≤ 16 MB，文件数 ≤ 1024，`avatar.json` 本身 ≤ 64 KB。
 - 同一路径大小写不敏感地重复出现即视为冲突。
 
 雪碧图是**横条**：图片宽度必须等于 `frameWidth × frames`，高度等于 `frameHeight`。校验器会实测图片尺寸，声明与实际不符直接失败。
+
+## 骨骼（rig，仅 `puppet`）
+
+`renderer` 为 `"puppet"` 时必须带 `rig`；其余渲染器声明 `rig` 会被拒绝。AJV 与离线校验器按同一规则校验。
+
+| 字段 | 类型与范围 | 说明 |
+| --- | --- | --- |
+| `src` | 包内相对路径，1–240 字符，扩展名只能是 `.obone` 或 `.obonb` | `.obone` 是 JSON，`.obonb` 是二进制 |
+| `stateMachine` | 1–64 字符 | OpenBone 文档里的状态机名，默认写 `pet`；名字对不上，渲染器直接拒绝加载 |
+
+`puppet` 包的状态、表情与动作都在骨骼文件里：
+
+- `states` / `expressions` 可以是空对象 `{}`，不要求 `idle`。
+- `actions` 仍按 `procedural`、`locomotion`、`expression`、`durationMs` 写，由剧本播放器消费，不写 `clip`；`hitRegions` 仍是 0–1 归一化坐标。
+- `canvas` 用骨骼自己的画板尺寸，`anchors.footBaselineY` 按实际立绘量，`preview` 照常写。
+
+制作路线见 [puppet-rig.md](puppet-rig.md)，直接对照内置范例 [dafeiyu/avatar.json](../../../../apps/desktop/assets/avatars/dafeiyu/avatar.json)。
 
 ## 帧片段（clip）
 
@@ -136,7 +155,7 @@ Agent 回复里可以带两种标记，由 `parseAvatarScript()` 解析，气泡
 
 ## 精简完整示例
 
-`apps/desktop/assets/avatars/dafeiyu/avatar.json` 是实际在用的完整包（7 个状态、9 个表情、10 个动作，15 帧待机、4 帧走路）。下面是同样字段齐全的最小可运行版本，可直接改字段后使用：
+`apps/desktop/assets/avatars/dafeiyu/avatar.json` 是实际在用的骨骼包（`puppet`，`states` / `expressions` 为空对象）。下面是雪碧图路线字段齐全的最小可运行版本，可直接改字段后使用：
 
 ```json
 {

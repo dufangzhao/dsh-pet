@@ -1,11 +1,11 @@
 ---
 name: pet-avatar-creator
-description: Turn one character turnaround sheet or reference image into a working avatar.pack@1 desktop pet pack — plan the sprite beats, generate green-screen 2x2 sheets, write recipe.json, run pnpm avatar:process, check cutout and hit regions by eye, run pnpm avatar:validate, then import the folder or ZIP in the settings console. Use when someone wants to make, convert, fix or package a custom desktop pet figure, or asks why an avatar.json or sprite sheet is rejected.
+description: Turn one character turnaround sheet or reference image into a working avatar.pack@1 desktop pet pack by either route. sprite — plan the beats, generate green-screen 2x2 sheets, write recipe.json, run pnpm avatar:process, then check cutout and hit regions by eye. puppet — prepare clean front and side standees, split depth-ordered semantic layers, draw diff expressions and occlusion-split hands, rig with OpenBone and the pet 3-layer state machine, export .obone or .obonb, and check it in the real desktop pet. Both routes end with pnpm avatar:validate and importing the folder or ZIP in the settings console. Use when someone wants to make, convert, fix or package a custom desktop pet figure, or asks why an avatar.json, sprite sheet or rig is rejected.
 ---
 
 # 制作桌宠形象包
 
-一条固定流水线，从一张三视图或设定图到能导入的 `avatar.pack@1` 目录。字段含义只看 [schema.md](references/schema.md)，生图模板只看 [prompts.md](references/prompts.md)，本文件不复制它们。
+两条路线，都从一张三视图或设定图走到能导入的 `avatar.pack@1` 目录：**雪碧图**（`renderer: "sprite"`，2×2 绿幕分镜 + `recipe.json` + `pnpm avatar:process`）和**骨骼偶**（`renderer: "puppet"`，正/侧立绘 + 语义分层 + OpenBone 绑定）。字段含义只看 [schema.md](references/schema.md)，生图模板只看 [prompts.md](references/prompts.md)，骨骼偶实操只看 [puppet-rig.md](references/puppet-rig.md)，本文件不复制它们。
 
 面向用户的简短版本在 [形象包指南](../../../docs/43-avatar-pack-guide.md)。
 
@@ -14,11 +14,20 @@ description: Turn one character turnaround sheet or reference image into a worki
 动手前问清，缺一项就先补，不要边做边猜：
 
 1. **形象 ID**：小写字母、数字、`_`、`-`，首字符必须是字母或数字，最长 64。它就是导入后的目录名。
-2. **参考图**：一张正面/侧面/背面的三视图最好；只有单张设定图也能做，但侧身走路要现画。
-3. **画布尺寸**：默认 `320×320`，角色高度约占画布 82%，脚底基线 `0.94`。不是必须改，改之前先确认桌宠窗口能放得下。
+2. **参考图**：一张正面/侧面/背面的三视图最好；只有单张设定图也能做雪碧图。骨骼偶要单独出正面与侧身两张干净底图，走动时才不塌。
+3. **画布尺寸**：`sprite` 常用 `320×320`，角色高度约占画布 82%，脚底基线 `0.94`；`puppet` 常用 `640×640`，脚底按实际立绘量（内置大肥鱼是 `0.9437`）。不是必须改，改之前先确认桌宠窗口能放得下。
 4. **交付方式**：直接给目录，还是打 ZIP 给用户导入。
 
-## 流水线
+## 选路线
+
+| 路线 | 适合 | 需要 | 步骤 |
+| --- | --- | --- | --- |
+| `sprite` | 少量帧就能立住的形象；改起来快，工具链全 | 2×2 绿幕分镜、`recipe.json` | 本文下面的雪碧图步骤 |
+| `puppet` | 侧视走动、转身、多表情、发丝物理；整包只加一张图集 | 正面 + 侧身底图、OpenBone 绑定 | [puppet-rig.md](references/puppet-rig.md) |
+
+两条路线共用同一份 `avatar.json` 契约与同一个校验器，区别只在资源形态。先按「有没有侧身/转身需求」定；画风还没底时先做 `sprite`，定型后再升级 `puppet` 更省返工。
+
+## 雪碧图路线（`sprite`）
 
 ### 1. 规划分镜
 
@@ -136,10 +145,24 @@ pnpm avatar:validate <形象包目录>
 
 目录名必须等于 `avatar.json` 的 `id`，否则安装失败；同一个 `id` 已存在时返回冲突，需要先删旧的。
 
+## 骨骼偶路线（`puppet`）
+
+只列总览，实操细节全在 [puppet-rig.md](references/puppet-rig.md)：
+
+1. **双视角底图**：正面 + 侧身各一张干净立绘，同会话、同画风、脚底同基线。
+2. **语义分层**：用 [tools/comfyui/README.md](../../../tools/comfyui/README.md) 的 See-through 工作流拆成带深度的透明层，兽耳、鲸尾这类非标准部件靠残差回补补边。
+3. **差分表情与遮挡手**：闭眼改原图睫毛轮廓，困倦从原图采样肤色，跨领口的手拆 `back` / `front` 两层。
+4. **OpenBone 绑定**：视角根、发丝与尾巴物理、`pet` 三层状态机（`expression` → `body` → `blink`）加 `gazeX` / `gazeY`。
+5. **打包与验收**：预乘 alpha 打单张图集、导出 `.obonb`，写 `avatar.json` 与正方形 `preview.webp`，再跑三段验收。
+
+`rig` 契约、体积上限与 `puppet` 包的空 `states` / `expressions` 写法见 [schema.md](references/schema.md)。
+
 ## 一处维护、一处引用
 
 - **字段表只在 [schema.md](references/schema.md)**。SKILL.md、指南、README 都链接它，不抄字段。
 - **生图模板只在 [prompts.md](references/prompts.md)**。需要新分镜就往那里加，不要在别处另起一套。
+- **骨骼偶路线只在 [puppet-rig.md](references/puppet-rig.md)**：生态选型、五阶段实操与状态机防回归门禁。
+- **拆层工作流与参数只在 [tools/comfyui/README.md](../../../tools/comfyui/README.md)**，本文件只指向它。
 - 契约的唯一权威是 [packages/contracts/src/avatar-pack.ts](../../../packages/contracts/src/avatar-pack.ts) 与 [validation/avatar-pack.ts](../../../packages/contracts/src/validation/avatar-pack.ts)。文档与代码冲突时以代码为准，并回来修文档。
 - 用户可读的导入步骤只在 [docs/43-avatar-pack-guide.md](../../../docs/43-avatar-pack-guide.md)。
 
@@ -154,7 +177,10 @@ pnpm avatar:validate <形象包目录>
 | `顶点超出归一化范围` | 手改命中区时写了像素值，契约要 0–1 |
 | `vocab 标签 ... 不是合法词表标签` | 别名带了标点或空格 |
 | `形象包合计超过 16 MB` | 帧数太多或 WebP 质量过高，降 `frames` 或画布 |
+| `puppet 必须声明 rig 对象` / `只有 puppet 渲染器可以声明 rig` | `rig` 与 `renderer` 必须成对：`puppet` 带 `rig`，其余不能有 |
+| `rig.src 必须指向 .obone 或 .obonb 文件` | 骨骼文件没打进包，或扩展名写成了别的 |
+| `骨骼资源格式无效` | `.obonb` 没有 `OBNB` 文件头，或 `.obone` 缺 `skeleton` / `stateMachines` |
 
 ## 收尾
 
-交付前确认：`pnpm avatar:validate` 通过、抽检的四项都看过、目录名等于 `id`、导入后桌宠确实换了形象并会走动。只跑通校验不等于能看——画面要自己看一遍。
+交付前确认：`pnpm avatar:validate` 通过、雪碧图第 5 步的四项都看过、目录名等于 `id`、导入后桌宠确实换了形象并会走动。骨骼偶还要按 [puppet-rig.md](references/puppet-rig.md) 的三段验收过一遍。只跑通校验不等于能看——画面要自己看一遍。

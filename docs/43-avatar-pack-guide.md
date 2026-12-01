@@ -102,6 +102,7 @@ pnpm avatar:validate my-avatar
 - [pet-avatar-creator](../.agents/skills/pet-avatar-creator/SKILL.md)：从三视图到导入的完整流程、分镜规划、常见失败。
 - [字段参考](../.agents/skills/pet-avatar-creator/references/schema.md)：每个字段的类型、范围与示例清单。
 - [生图模板](../.agents/skills/pet-avatar-creator/references/prompts.md)：6 组 2x2 绿幕分镜 prompt、画风一致性约束、灰底替代方案。
+- [骨骼偶动画制作路线](../.agents/skills/pet-avatar-creator/references/puppet-rig.md)：双视角底图、语义分层、OpenBone 绑定与三段验收。
 
 ## Agent 能演什么
 
@@ -119,6 +120,6 @@ pnpm avatar:validate my-avatar
 pnpm avatar:validate apps/desktop/assets/avatars/dafeiyu
 ```
 
-内置包通过时输出 `[OK] dafeiyu（puppet，2 个资源，1.28 MB）校验通过`。加 `--json` 输出机器可读结果。
+内置包通过时输出 `[OK] dafeiyu（puppet，2 个资源，1.32 MB）校验通过`。加 `--json` 输出机器可读结果。
 
 校验器逐项检查清单结构、`id`（不要求制作期临时目录名已等于 `id`；安装到桌面内置或用户目录时由桌面校验目录名等于 `id`）、路径安全、整包与单文件体积、雪碧图实测尺寸与 Alpha，以及 `puppet` 包的 `rig` 声明与文件头（`.obonb` 的 `OBNB` 魔数与版本、`.obone` 的 `skeleton` / `stateMachines` 骨架）。它不判断画面质量，表情与动作要自己逐帧看。
