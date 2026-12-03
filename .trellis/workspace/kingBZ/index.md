@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 34
-- **Last Active**: 2026-12-01
+- **Total Sessions**: 35
+- **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1261 | Active |
+| `journal-1.md` | ~1323 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 35 | 2026-12-03 | Agent Capability Closure & Onboarding Bubble v2 | `33dddbf`, `6ba1db8`, `f405c0d`, `18ffe53`, `a370f26`, `3d5561d`, `e64b1b5` | `main` |
 | 34 | 2026-12-01 | Deliver 2D rigged puppet avatar pipeline, dafeiyu v3, and dual-track pet-avatar-creator skill | `6eef00b`, `6ecc9f0`, `a918715` | `main` |
 | 33 | 2026-11-29 | Deliver avatar.pack@1, dafeiyu, taskbar gravity, high-FPS motion, Pet/Habits console split, and fullscreen clickability | `886b159`, `28a6c8b`, `3d6eb0b`, `c676ceb`, `9834ebc` | `main` |
 | 32 | 2026-11-29 | Fix desktop local-agent-link activation, destroyed-window race, and M1 host-bridge smoke | `ae59264d283de505eca43f28acc393af21c44a71` | `main` |

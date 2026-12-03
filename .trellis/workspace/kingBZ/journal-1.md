@@ -1259,3 +1259,65 @@ Delivered OpenBone puppet renderer, migrated dafeiyu v3 soft-lined dual-view rig
 ### Next Steps
 
 - None - task complete
+
+
+## Session 35: Agent Capability Closure & Onboarding Bubble v2
+
+**Date**: 2026-12-03
+**Task**: Agent Capability Closure & Onboarding Bubble v2
+**Branch**: `main`
+
+### Summary
+
+Delivered full built-in Agent capability closure, Onboarding Bubble v2 redesign with Ghost Sizer typewriter, and unified custom Select across Pet, Console, UIKit, and Text Client.
+
+### Main Changes
+
+## Summary
+
+Completed `12-01-agent-capability-closure` across Batches 1–6:
+
+- **Contracts & Runtime (`33dddbf`)**: Agent permission policy, approval/prompt protocol, skill catalog, model capability/image types, and runtime tool registry + approval broker.
+- **Companion Service (`6ba1db8`)**: Agent file/shell/approval HTTP endpoints, Magpie image model discovery (`/v1/models?kind=image` + `magpie_label`), and MiMo native ASR/TTS model discovery.
+- **Built-in Plugins (`f405c0d`)**: New `agent-tools`, `skill-filesystem`, `model-connection-manual`, and `tool-avatar` plugins, plus Magpie gateway, Cortico harness, and SQLite state updates.
+- **UI Kit & Text Client (`18ffe53`)**: New `@pet/ui-kit` accessible custom `Select` (top-layer `<dialog>` safe, search >6, `focusin` dismiss), `@pet/text-client` persona/memory redesign (`hideProfileHeader`, visibility segmented control), and full replacement of all 10 native `<select>` controls.
+- **Desktop App (`a370f26`)**: Built-in Agent closure UI (PetMenu single-row workspace & inline presets, frameless PetComposer, full-height Console Conversation, AgentPermissionsSection in StartPage, PersonaPage auto-load + reset, High-Risk full-access dialog, dev `--user-data-dir` support, startup reply baselining), plus **Onboarding Bubble v2** (`420x540` transparent default window, 4-segment progress rail, `PetSpeechLine` Ghost Sizer zero-shift typewriter across all 4 steps, icon-forward concise controls, full default workspace path, Step 4 toggle switch cards & `PetModelComboBox`, and shared `CustomSelect` synced across Pet bubble and Console Settings).
+- **QA & Specs (`3d5561d`, `e64b1b5`)**: Updated voice QA fixtures for custom comboboxes and archived UX design specs (`design-bubble-ux.md`, `design-onboarding-bubble-v2.md`) and Windows acceptance evidence.
+
+## Verification
+
+- `pnpm typecheck` (40 workspace projects), `pnpm lint`, `pnpm format:check`: PASS
+- `@pet/ui-kit` (10/10), `@pet/text-client` (338/338), `@pet/desktop` (1,691/1,691 including 56 `pet.a11y.test.ts` cases): PASS
+- Edge Playwright suites: `apps/desktop/tests/browser/qq-onboarding.browser.mjs` (380x420 & 420x540) and `plugins/text-client/tests/browser/voice-app.browser.mjs` (10/10): PASS
+- 11-scene Playwright visual screenshot audit (`verticalShiftPx: 0`, `nativeSelects: 0`, `bubbleFitsContent: true`): PASS
+- Independent read-only Codex reviews across all batches through Batch 6 R2: all findings fixed and verified.
+
+## Remaining Note
+
+- Local Windows portable bundle (`Pet.exe` referenced by `qa/Start Pet First Use.cmd`) was not rebuilt in this session; dev entry works directly via `node apps/desktop/start.mjs --user-data-dir=...`.
+- Not pushed to remote (`git push` awaits explicit user confirmation).
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `33dddbf` | (see git log) |
+| `6ba1db8` | (see git log) |
+| `f405c0d` | (see git log) |
+| `18ffe53` | (see git log) |
+| `a370f26` | (see git log) |
+| `3d5561d` | (see git log) |
+| `e64b1b5` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
