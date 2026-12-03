@@ -32,9 +32,13 @@ export * from './config.js';
 export * from './security.js';
 export * from './application.js';
 export * from './avatar-pack.js';
+export * from './avatar-svg.js';
 export * from './avatar-script.js';
 export * from './pet-preferences.js';
 export * from './presentation.js';
+export * from './agent-policy.js';
+export * from './agent-approval.js';
+export * from './agent-skill.js';
 export * from './companion.js';
 export * from './companion-profile.js';
 export * from './companion-memory.js';
@@ -53,8 +57,21 @@ export * from './local-host-qq.js';
 export * from './local-host-console.js';
 export * from './desktop-local-host.js';
 export * from './qq-setup.js';
-export { COMPANION_MAGPIE_CONNECTOR_ID, isCompanionMagpieSource } from './companion-model.js';
+export {
+  COMPANION_MAGPIE_CONNECTOR_ID,
+  COMPANION_MANUAL_CONNECTOR_ID,
+  isCompanionMagpieSource,
+} from './companion-model.js';
 export type {
+  ModelCapabilitiesMeta,
+  ManualProviderModelEntry,
+  ManualProviderProfile,
+  ManualConnectionSettings,
+  CompanionModelCatalogEntry,
+  CompanionModelFetchCommand,
+  CompanionModelFetchResult,
+  CompanionImageModelEntry,
+  CompanionImageCatalog,
   CompanionMagpieCatalog,
   CompanionMagpieModel,
   CompanionMagpieSelection,

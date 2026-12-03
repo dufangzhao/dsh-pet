@@ -1,6 +1,13 @@
 /** Versioned, browser-safe text-service contract. Execution Sessions stay internal. */
 import type { KernelError } from './errors.js';
-import type { CompanionModelView } from './companion-model.js';
+import type {
+  AgentApprovalPrompt,
+  AgentInteractivePrompt,
+  AgentToolActivityView,
+} from './agent-approval.js';
+import type { AgentPermissionPolicyView } from './agent-policy.js';
+import type { AgentSkillCatalogEntry } from './agent-skill.js';
+import type { CompanionImageCatalog, CompanionModelView } from './companion-model.js';
 import type { JsonObject } from './json.js';
 import type { QQStatus } from './companion-qq.js';
 import type {
@@ -17,6 +24,9 @@ import type {
 } from './companion-memory.js';
 
 export const COMPANION_PROTOCOL_VERSION = 1 as const;
+export const COMPANION_DEFAULT_NAME = '同伴';
+export const COMPANION_DEFAULT_PERSONA =
+  'You are a consistent, helpful personal assistant. Distinguish accepted work from completed work and use recorded facts accurately.';
 export const COMPANION_MAX_TEXT = 8_000;
 export const COMPANION_MAX_CODE = 16_000;
 export const COMPANION_EVENT_PAGE_SIZE = 200;
@@ -113,6 +123,12 @@ export interface CompanionSnapshot {
   readonly qq?: QQStatus;
   /** Absent only for a service predating explicit model connection management. */
   readonly model?: CompanionModelView;
+  readonly agentPolicy?: AgentPermissionPolicyView;
+  readonly pendingApprovals?: readonly AgentApprovalPrompt[];
+  readonly pendingPrompts?: readonly AgentInteractivePrompt[];
+  readonly toolActivity?: readonly AgentToolActivityView[];
+  readonly skills?: readonly AgentSkillCatalogEntry[];
+  readonly imageModels?: CompanionImageCatalog;
   readonly projection?: {
     readonly hasMoreMessages: boolean;
     readonly hasMoreTasks: boolean;
@@ -126,7 +142,17 @@ export interface CompanionEvent {
   readonly epoch: string;
   readonly sequence: number;
   readonly time: number;
-  readonly kind: 'message' | 'task' | 'fact' | 'profile' | 'runtime';
+  readonly kind:
+    | 'message'
+    | 'task'
+    | 'fact'
+    | 'profile'
+    | 'runtime'
+    | 'approval'
+    | 'prompt'
+    | 'tool'
+    | 'policy'
+    | 'skill';
   readonly data: JsonObject;
 }
 
@@ -147,6 +173,17 @@ export interface CompanionCommandReceipt {
 export interface CompanionMessageCommand {
   readonly commandId: string;
   readonly text: string;
+  readonly materialIds?: readonly string[];
+  readonly skillHint?: string;
+}
+
+export type CompanionPetInteractionKind = 'poke' | 'pat' | 'grab' | 'move' | 'throw' | 'dizzy';
+
+export interface CompanionPetInteractionCommand {
+  readonly commandId: string;
+  readonly kind: CompanionPetInteractionKind;
+  readonly x?: number;
+  readonly y?: number;
 }
 
 export interface CompanionTaskCommand {

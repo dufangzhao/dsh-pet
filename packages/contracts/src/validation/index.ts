@@ -7,10 +7,14 @@
  */
 
 export { AVATAR_PACK_MANIFEST_SCHEMA, validateAvatarPackManifest } from './avatar-pack.js';
+export * from './companion-agent.js';
+export * from './companion-model.js';
+export { schemaValidator } from './contract-schema.js';
 
 export {
   checkCompatibility,
   validateControlMessage,
+  validateDesktopMaterialUpload,
   validateManifest,
   validateMediaFrame,
   validateStreamHeader,

@@ -11,11 +11,69 @@ export interface ResponsesConnectionSettings {
 export interface CompanionModelCredentialView {
   readonly required: boolean;
   readonly available: boolean;
-  readonly source: 'none' | 'local-client-id' | 'not-required' | 'environment' | 'memory';
+  readonly source:
+    'none' | 'local-client-id' | 'not-required' | 'environment' | 'memory' | 'stored';
   readonly version: string;
   readonly writable: boolean;
 }
 export const COMPANION_MAGPIE_CONNECTOR_ID = 'pet.model-connection-magpie/magpie';
+export const COMPANION_MANUAL_CONNECTOR_ID = 'pet.model-connection-manual/manual';
+
+export interface ModelCapabilitiesMeta {
+  readonly contextWindow?: number;
+  readonly maxOutputTokens?: number;
+  readonly supportsImages?: boolean;
+  readonly supportsImageGeneration?: boolean;
+}
+
+export interface ManualProviderModelEntry extends Required<
+  Pick<ModelCapabilitiesMeta, 'contextWindow' | 'maxOutputTokens' | 'supportsImages'>
+> {
+  readonly id: string;
+  readonly label: string;
+  readonly supportsImageGeneration?: boolean;
+}
+
+export interface ManualProviderProfile {
+  readonly id: string;
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly authMode: 'api-key' | 'none';
+  readonly models: readonly ManualProviderModelEntry[];
+}
+
+export interface ManualConnectionSettings {
+  readonly providers: readonly ManualProviderProfile[];
+  readonly activeProviderId: string | null;
+  readonly activeModelId: string | null;
+}
+
+export interface CompanionModelCatalogEntry {
+  readonly id: string;
+  readonly label: string;
+  readonly capabilities?: ModelCapabilitiesMeta;
+}
+
+/** Fetches a saved provider's catalog using its current credential binding. */
+export interface CompanionModelFetchCommand {
+  readonly providerId: string;
+  readonly expectedConfigRevision: number;
+  readonly expectedCredentialVersion: string;
+}
+
+export interface CompanionModelFetchResult {
+  readonly providerId: string;
+  readonly models: readonly CompanionModelCatalogEntry[];
+}
+
+export type CompanionImageModelEntry = Pick<CompanionModelCatalogEntry, 'id' | 'label'>;
+
+export interface CompanionImageCatalog {
+  readonly status: 'ready' | 'unlinked' | 'empty' | 'invalid';
+  readonly connectorId: string | null;
+  readonly models: readonly CompanionImageModelEntry[];
+  readonly defaultModelId: string | null;
+}
 
 export type CompanionMagpieSource = 'handoff' | 'local-gateway';
 export function isCompanionMagpieSource(value: unknown): value is CompanionMagpieSource {
@@ -25,6 +83,7 @@ export function isCompanionMagpieSource(value: unknown): value is CompanionMagpi
 export interface CompanionMagpieModel {
   readonly id: string;
   readonly label: string;
+  readonly capabilities?: ModelCapabilitiesMeta;
 }
 export interface CompanionMagpieCatalog {
   readonly status: 'ready' | 'unlinked' | 'empty' | 'invalid';
@@ -46,6 +105,10 @@ export interface CompanionModelConnectorView {
   readonly settings: ResponsesConnectionSettings | null;
   readonly model: string | null;
   readonly credential: CompanionModelCredentialView;
+  /** Credential availability and version for each saved manual provider. */
+  readonly providerCredentials?: Readonly<Record<string, CompanionModelCredentialView>>;
+  readonly capabilities?: ModelCapabilitiesMeta;
+  readonly manual?: ManualConnectionSettings | null;
   /** Present when the saved model depends on the Magpie catalog. */
   readonly magpie?: { readonly available: boolean; readonly source?: CompanionMagpieSource };
 }
@@ -53,6 +116,8 @@ export interface CompanionModelBindingView {
   readonly connectorId: string;
   readonly configRevision: number;
   readonly credentialVersion: string;
+  readonly providerId?: string;
+  readonly modelId?: string;
 }
 export interface CompanionModelCheckView {
   readonly state: 'unconfigured' | 'configured' | 'validating' | 'verified' | 'failed';
@@ -71,9 +136,12 @@ export interface CompanionModelView {
   readonly enabled: boolean;
   readonly connectors: readonly CompanionModelConnectorView[];
   readonly check: CompanionModelCheckView;
+  /** Latest test of a saved model outside the applied binding. */
+  readonly diagnosticCheck?: CompanionModelCheckView | null;
   readonly error: KernelError | null;
 }
 export interface CompanionModelSaveCommand {
+  readonly activate?: boolean;
   readonly commandId: string;
   readonly expectedProfileRevision: number;
   readonly connectorId: string;
@@ -85,11 +153,15 @@ export interface CompanionModelSaveCommand {
 }
 export interface CompanionModelCredentialCommand {
   readonly connectorId: string;
+  /** Selects the manual provider's credential slot. */
+  readonly providerId?: string;
   readonly expectedConfigRevision: number;
   readonly expectedCredentialVersion: string;
   readonly apiKey: string | null;
 }
 export interface CompanionModelTestCommand {
+  readonly providerId?: string;
+  readonly modelId?: string;
   readonly commandId: string;
   readonly connectorId: string;
   readonly expectedConfigRevision: number;

@@ -18,6 +18,8 @@ import type { JsonValue } from '../json.js';
 import type { ControlMessage } from '../control.js';
 import { CONTROL_MAX_MESSAGE_BYTES } from '../control.js';
 import type { MediaFrame, StreamHeader } from '../media.js';
+import { COMPANION_MATERIAL_FILE_MAX_BYTES } from '../companion-material.js';
+import type { DesktopMaterialUpload } from '../desktop-companion.js';
 import type { LocalHostSourceBinding, LocalHostTaskReference } from '../local-host.js';
 import type { LocalHostProcessIdentity } from '../local-host-process.js';
 import type { PluginManifest, PlatformTarget } from '../manifest.js';
@@ -25,6 +27,7 @@ import { PLATFORM_TARGETS } from '../manifest.js';
 import { SEMVER_PATTERN } from '../patterns.js';
 import { jsonPreflight, utf8ByteLength, type JsonPreflightCode } from './json-preflight.js';
 import { contractValidators } from './registry.js';
+import { validateDesktopMaterialUploadMetadata } from './companion-agent.js';
 import {
   SemanticFailure,
   assertOnlyKeys,
@@ -340,6 +343,46 @@ export function validateLocalHostProcessIdentity(input: unknown): Result<LocalHo
   });
 }
 
+function copyPayload(payload: unknown, minBytes: number, maxBytes: number): Uint8Array | null {
+  if (!types.isUint8Array(payload) || types.isProxy(payload)) return null;
+  const typed = Object.getPrototypeOf(Uint8Array.prototype) as object;
+  const backing: unknown = Object.getOwnPropertyDescriptor(typed, 'buffer')?.get?.call(payload);
+  const offset: unknown = Object.getOwnPropertyDescriptor(typed, 'byteOffset')?.get?.call(payload);
+  const length: unknown = Object.getOwnPropertyDescriptor(typed, 'byteLength')?.get?.call(payload);
+  if (
+    !types.isArrayBuffer(backing) ||
+    typeof offset !== 'number' ||
+    typeof length !== 'number' ||
+    length < minBytes ||
+    length > maxBytes
+  )
+    return null;
+  return new Uint8Array(new Uint8Array(backing, offset, length));
+}
+
+/** Validate closed JSON metadata and take ownership of bounded upload bytes. */
+export function validateDesktopMaterialUpload(input: unknown): Result<DesktopMaterialUpload> {
+  const invalid = (): Result<DesktopMaterialUpload> => ({
+    ok: false,
+    error: makeError('invalid-input', false),
+  });
+  try {
+    if (!input || typeof input !== 'object' || types.isProxy(input) || Array.isArray(input))
+      return invalid();
+    const proto = Object.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) return invalid();
+    const descriptors = Object.getOwnPropertyDescriptors(input);
+    const { bytes, ...metadata } = descriptors;
+    if (!bytes || !bytes.enumerable || !('value' in bytes)) return invalid();
+    const checked = validateDesktopMaterialUploadMetadata(Object.create(proto, metadata));
+    if (!checked.ok) return checked;
+    const payload = copyPayload(bytes.value, 1, COMPANION_MATERIAL_FILE_MAX_BYTES);
+    return payload ? { ok: true, value: { ...checked.value, bytes: payload } } : invalid();
+  } catch {
+    return invalid();
+  }
+}
+
 /** Media is not JSON: inspect descriptors and native typed-array slots, then own a copy. */
 export function validateMediaFrame(input: unknown): Result<MediaFrame> {
   const invalid = (): Result<MediaFrame> => ({
@@ -363,26 +406,9 @@ export function validateMediaFrame(input: unknown): Result<MediaFrame> {
       return invalid();
     const header = validateStreamHeader(h.value);
     if (!header.ok) return { ok: false, error: header.error };
-    const payload: unknown = p.value;
-    if (!types.isUint8Array(payload) || types.isProxy(payload)) return invalid();
-    const typed = Object.getPrototypeOf(Uint8Array.prototype) as object;
-    const backing: unknown = Object.getOwnPropertyDescriptor(typed, 'buffer')?.get?.call(payload);
-    const offset: unknown = Object.getOwnPropertyDescriptor(typed, 'byteOffset')?.get?.call(
-      payload,
-    );
-    const length: unknown = Object.getOwnPropertyDescriptor(typed, 'byteLength')?.get?.call(
-      payload,
-    );
-    if (
-      !types.isArrayBuffer(backing) ||
-      typeof offset !== 'number' ||
-      length !== header.value.byteLength
-    )
-      return invalid();
-    const source = new Uint8Array(backing, offset, header.value.byteLength);
-    const owned = new Uint8Array(header.value.byteLength);
-    owned.set(source);
-    return { ok: true, value: { header: header.value, payload: owned } };
+    const { byteLength } = header.value;
+    const payload = copyPayload(p.value, byteLength, byteLength);
+    return payload ? { ok: true, value: { header: header.value, payload } } : invalid();
   } catch {
     return invalid();
   }

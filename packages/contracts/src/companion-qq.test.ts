@@ -729,8 +729,13 @@ it('validates bounded principal pages without converting display labels into rol
     }),
   ).toBe(false);
 });
-it('keeps ordinary message/task command and receipt keys unchanged', () => {
-  expectTypeOf<keyof CompanionMessageCommand>().toEqualTypeOf<'commandId' | 'text'>();
+it('keeps ordinary message commands independent of QQ and accepts legacy callers', () => {
+  expectTypeOf<CompanionMessageCommand>().toEqualTypeOf<{
+    readonly commandId: string;
+    readonly text: string;
+    readonly materialIds?: readonly string[];
+    readonly skillHint?: string;
+  }>();
   expectTypeOf<keyof CompanionTaskCommand>().toEqualTypeOf<
     'commandId' | 'title' | 'code' | 'files' | 'outputs' | 'timeoutMs'
   >();

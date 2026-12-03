@@ -88,6 +88,37 @@ describe('root entry performs no work at import time', () => {
     expect(root.isPetState('recording')).toBe(false);
   });
 
+  it('exports the Agent contract separately from host-only validation', async () => {
+    const root = await import('./index.js');
+    expect(root.deriveAgentPermissionPreset('workspace-write', 'ask')).toBe('workspace-ask');
+    expect(root.isSkillName('pet-avatar-creator')).toBe(true);
+    expect(root.COMPANION_MANUAL_CONNECTOR_ID).toBe('pet.model-connection-manual/manual');
+    expect(root).not.toHaveProperty('validateAgentPermissionPolicyView');
+    expect(root).not.toHaveProperty('validateCompanionModelFetchCommand');
+    expect(root).not.toHaveProperty('validateCompanionModelCredentialCommand');
+    expect(root).not.toHaveProperty('validateCompanionPetInteractionCommand');
+    expect(root.DESKTOP_COMPANION_IPC.recordPetInteraction).toBe(
+      'companion:desktop:v1:recordPetInteraction',
+    );
+    expect(root.DESKTOP_COMPANION_IPC).not.toHaveProperty('pickWorkspaceDirectory');
+    expect(root.DESKTOP_COMPANION_AGENT_IPC.pickWorkspaceDirectory).toBe(
+      'companion:desktop:v1:pickWorkspaceDirectory',
+    );
+  });
+
+  it('exports the desktop workspace, credential, audit and image catalog channels', async () => {
+    const root = await import('./index.js');
+    expect(root.DESKTOP_COMPANION_IPC.completeLocalWorkspaceSetup).toBe(
+      'companion:desktop:v1:completeLocalWorkspaceSetup',
+    );
+    expect(root.DESKTOP_COMPANION_AGENT_IPC).toMatchObject({
+      useDefaultWorkspace: 'companion:desktop:v1:useDefaultWorkspace',
+      writeModelCredential: 'companion:desktop:v1:writeModelCredential',
+      readAgentAudit: 'companion:desktop:v1:readAgentAudit',
+      readImageCatalog: 'companion:desktop:v1:readImageCatalog',
+    });
+  });
+
   it('freezes the exported error copy table', async () => {
     const root = await import('./index.js');
     expect(Object.isFrozen(root.ERROR_MESSAGES)).toBe(true);

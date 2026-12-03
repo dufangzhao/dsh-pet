@@ -1,20 +1,36 @@
 /** Browser-safe desktop projections. Service state and local presentation have distinct owners. */
 import type { ApplicationPreferences } from './application.js';
+import type {
+  AgentApprovalDecisionCommand,
+  AgentAuditPage,
+  AgentPromptAnswerCommand,
+} from './agent-approval.js';
+import type {
+  AgentPermissionPolicyUpdateCommand,
+  AgentPermissionPolicyView,
+} from './agent-policy.js';
+import type { AgentSkillCatalogView, AgentSkillToggleCommand } from './agent-skill.js';
 import type { AvatarPromptVocab } from './avatar-pack.js';
 import type {
   CompanionSnapshot,
   CompanionMessageCommand,
+  CompanionPetInteractionCommand,
   CompanionCommandReceipt,
   CompanionStopCommand,
   CompanionTask,
 } from './companion.js';
 import type {
+  CompanionImageCatalog,
   CompanionMagpieCatalog,
   CompanionMagpieSource,
+  CompanionModelCredentialCommand,
+  CompanionModelFetchCommand,
+  CompanionModelFetchResult,
   CompanionModelSaveCommand,
   CompanionModelTestCommand,
   CompanionModelView,
 } from './companion-model.js';
+import type { CompanionMaterialRef } from './companion-material.js';
 import type { CompanionProfileSaveCommand, CompanionProfileView } from './companion-profile.js';
 import type {
   CompanionMemoryView,
@@ -45,6 +61,8 @@ export interface DesktopCompanionState {
   readonly source: 'ready' | 'disabled' | 'unavailable';
   readonly mode: 'local-host' | 'remote' | null;
   readonly localAgent: DesktopLocalAgentState;
+  /** Main's recommended workspace path, available for the local Agent. */
+  readonly defaultWorkspacePath?: string;
   /** Saved address for manual connections. The owned Agent's address belongs to Main. */
   readonly baseUrl: string;
   readonly configRevision: number;
@@ -64,8 +82,15 @@ export interface DeploymentChoice {
   readonly mode: DeploymentMode;
   readonly timestamp: number;
   readonly pendingLocalModel?: true;
+  readonly pendingLocalWorkspace?: true;
   readonly pendingLocalVoice?: true;
+  readonly pendingRemoteModel?: true;
+  readonly pendingRemoteWorkspace?: true;
 }
+export interface DesktopWorkspaceSetupCompletion extends DesktopCompanionTarget {
+  readonly expectedWorkspaceRoot?: string;
+}
+
 export interface DesktopAgentSetupCompletion extends DesktopCompanionTarget {
   /** Required for a verified local model; omitted for remote deployment. */
   readonly commandId?: string;
@@ -78,7 +103,84 @@ export interface DesktopArtifactSave {
   readonly name: string;
   readonly sizeBytes: number;
 }
-export interface DesktopCompanionBridge {
+export interface DesktopWorkspacePickRequest extends DesktopCompanionTarget {
+  readonly expectedRevision: number;
+  /** When present, Main also answers the corresponding workspace-pick prompt. */
+  readonly promptId?: string;
+}
+
+export interface DesktopMaterialUpload extends DesktopCompanionTarget {
+  readonly name: string;
+  /** Main and the service verify the supplied bytes and content type. */
+  readonly mediaType: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface DesktopAgentPolicyUpdateRequest extends DesktopCompanionTarget {
+  readonly command: Omit<AgentPermissionPolicyUpdateCommand, 'workspaceRoot'>;
+  readonly expectedAgentId?: string;
+  readonly expectedEpoch?: string;
+}
+
+export interface DesktopCompanionAgentBridge {
+  uploadMaterial(input: DesktopMaterialUpload): Promise<Result<CompanionMaterialRef>>;
+  updateAgentPolicy(
+    input: DesktopAgentPolicyUpdateRequest,
+  ): Promise<Result<AgentPermissionPolicyView>>;
+  /** Null when the native dialog was cancelled without applying a new path. */
+  pickWorkspaceDirectory(
+    input: DesktopWorkspacePickRequest,
+  ): Promise<Result<AgentPermissionPolicyView | null>>;
+  /** Main selects the local default path and saves it at the supplied policy revision. */
+  useDefaultWorkspace?(
+    input: DesktopCompanionTarget & { readonly expectedRevision: number },
+  ): Promise<Result<AgentPermissionPolicyView>>;
+  decideAgentApproval(
+    input: DesktopCompanionTarget & { readonly command: AgentApprovalDecisionCommand },
+  ): Promise<Result<null>>;
+  answerAgentPrompt(
+    input: DesktopCompanionTarget & {
+      readonly command: Omit<AgentPromptAnswerCommand, 'workspacePath'>;
+    },
+  ): Promise<Result<null>>;
+  readAgentAudit?(
+    input: DesktopCompanionTarget & { readonly cursor?: string | null; readonly limit?: number },
+  ): Promise<Result<AgentAuditPage>>;
+  readSkills(input: DesktopCompanionTarget): Promise<Result<AgentSkillCatalogView>>;
+  rescanSkills?(input: DesktopCompanionTarget): Promise<Result<AgentSkillCatalogView>>;
+  toggleSkill(
+    input: DesktopCompanionTarget & { readonly command: AgentSkillToggleCommand },
+  ): Promise<Result<AgentSkillCatalogView>>;
+  openUserSkillsDirectory(input: DesktopCompanionTarget): Promise<Result<null>>;
+  fetchModels(
+    input: DesktopCompanionTarget & { readonly command: CompanionModelFetchCommand },
+  ): Promise<Result<CompanionModelFetchResult>>;
+  /** Sets or clears the manual provider key and returns only the model view. */
+  writeModelCredential?(
+    input: DesktopCompanionTarget & { readonly command: CompanionModelCredentialCommand },
+  ): Promise<Result<CompanionModelView>>;
+  readImageCatalog?(input: DesktopCompanionTarget): Promise<Result<CompanionImageCatalog>>;
+}
+
+/** Main and preload opt into this channel table once their handlers are installed. */
+export const DESKTOP_COMPANION_AGENT_IPC = {
+  uploadMaterial: 'companion:desktop:v1:uploadMaterial',
+  updateAgentPolicy: 'companion:desktop:v1:updateAgentPolicy',
+  pickWorkspaceDirectory: 'companion:desktop:v1:pickWorkspaceDirectory',
+  useDefaultWorkspace: 'companion:desktop:v1:useDefaultWorkspace',
+  decideAgentApproval: 'companion:desktop:v1:decideAgentApproval',
+  answerAgentPrompt: 'companion:desktop:v1:answerAgentPrompt',
+  readAgentAudit: 'companion:desktop:v1:readAgentAudit',
+  readSkills: 'companion:desktop:v1:readSkills',
+  rescanSkills: 'companion:desktop:v1:rescanSkills',
+  toggleSkill: 'companion:desktop:v1:toggleSkill',
+  openUserSkillsDirectory: 'companion:desktop:v1:openUserSkillsDirectory',
+  fetchModels: 'companion:desktop:v1:fetchModels',
+  writeModelCredential: 'companion:desktop:v1:writeModelCredential',
+  readImageCatalog: 'companion:desktop:v1:readImageCatalog',
+} as const satisfies Readonly<Record<keyof DesktopCompanionAgentBridge, string>>;
+
+export interface DesktopCompanionBridge extends Partial<DesktopCompanionAgentBridge> {
   readonly version: 1;
   getState(): Promise<Result<DesktopCompanionState>>;
   /** The saved first-run answer; `unset` until the user picks where the Agent runs. */
@@ -86,6 +188,10 @@ export interface DesktopCompanionBridge {
   /** Saves the answer. `local` starts the bundled Agent here; `remote` only records it. */
   setDeploymentChoice(mode: Exclude<DeploymentMode, 'unset'>): Promise<Result<DeploymentChoice>>;
   completeAgentSetup(input: DesktopAgentSetupCompletion): Promise<Result<DeploymentChoice>>;
+  /** Saves completion after a workspace is bound on the current local Agent. */
+  completeLocalWorkspaceSetup?(
+    input: DesktopWorkspaceSetupCompletion,
+  ): Promise<Result<DeploymentChoice>>;
   /** Saves completion after the user finishes or skips voice on the current local Agent. */
   completeLocalVoiceSetup(input: DesktopCompanionTarget): Promise<Result<DeploymentChoice>>;
   /** Fires after a deployment choice or first-run step is saved. */
@@ -106,6 +212,9 @@ export interface DesktopCompanionBridge {
     input: DesktopCompanionTarget &
       CompanionMessageCommand & { readonly avatarVocab?: AvatarPromptVocab },
   ): Promise<Result<CompanionCommandReceipt>>;
+  recordPetInteraction(
+    input: DesktopCompanionTarget & { readonly command: CompanionPetInteractionCommand },
+  ): Promise<Result<null>>;
   stopTask(
     input: DesktopCompanionTarget & CompanionStopCommand & { readonly taskId: string },
   ): Promise<Result<CompanionCommandReceipt>>;
@@ -146,6 +255,7 @@ export const DESKTOP_COMPANION_IPC = {
   getDeploymentChoice: 'companion:desktop:v1:getDeploymentChoice',
   setDeploymentChoice: 'companion:desktop:v1:setDeploymentChoice',
   completeAgentSetup: 'companion:desktop:v1:completeAgentSetup',
+  completeLocalWorkspaceSetup: 'companion:desktop:v1:completeLocalWorkspaceSetup',
   completeLocalVoiceSetup: 'companion:desktop:v1:completeLocalVoiceSetup',
   deploymentChoiceChanged: 'companion:desktop:v1:deploymentChoiceChanged',
   changed: 'companion:desktop:v1:changed',
@@ -155,6 +265,7 @@ export const DESKTOP_COMPANION_IPC = {
   refresh: 'companion:desktop:v1:refresh',
   openWeb: 'companion:desktop:v1:openWeb',
   sendMessage: 'companion:desktop:v1:sendMessage',
+  recordPetInteraction: 'companion:desktop:v1:recordPetInteraction',
   stopTask: 'companion:desktop:v1:stopTask',
   stopForeground: 'companion:desktop:v1:stopForeground',
   readProfile: 'companion:desktop:v1:readProfile',

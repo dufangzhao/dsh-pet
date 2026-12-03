@@ -101,9 +101,11 @@ const STATIC_SETTINGS_DESTINATIONS = [
   'appearance',
   'pet',
   'conversation',
+  'model',
   'voice',
   'qq',
   'plugins',
+  'permissions',
   'about',
 ] as const;
 const pluginIdPattern = new RegExp(PLUGIN_ID_PATTERN);
@@ -113,9 +115,20 @@ export type SettingsDestination = (typeof STATIC_SETTINGS_DESTINATIONS)[number] 
 export interface SettingsOpenRequest {
   readonly view: SettingsDestination;
 }
+export interface SettingsSectionOpenRequest {
+  readonly section: 'model';
+}
+export type SettingsLauncherOpenRequest = SettingsOpenRequest | SettingsSectionOpenRequest;
 export interface SettingsLauncher {
-  open(request?: SettingsOpenRequest): Promise<Result<null>>;
+  open(request?: SettingsLauncherOpenRequest): Promise<Result<null>>;
   onNavigate(listener: (request: SettingsOpenRequest) => void): () => void;
+}
+export function isSettingsSectionOpenRequest(value: unknown): value is SettingsSectionOpenRequest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== 1 || keys[0] !== 'section') return false;
+  const section = Object.getOwnPropertyDescriptor(value, 'section');
+  return section?.enumerable === true && section.value === 'model';
 }
 export function isSettingsOpenRequest(value: unknown): value is SettingsOpenRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;

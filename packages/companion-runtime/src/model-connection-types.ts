@@ -1,6 +1,9 @@
 import {
   COMPANION_MAGPIE_CONNECTOR_ID,
+  COMPANION_MANUAL_CONNECTOR_ID,
   type JsonObject,
+  type ManualConnectionSettings,
+  type ModelCapabilitiesMeta,
   type ResponsesConnectionSettings,
 } from '@pet/contracts';
 import type { PluginContext, PluginDefinition } from '@pet/plugin-sdk';
@@ -10,6 +13,7 @@ import type { ServicePluginRegistration } from './plugin-host.js';
 export type { ResponseClient } from '@pet/harness-cortico';
 export const MODEL_CONNECTION_CAPABILITY = 'companion.model.connection@1';
 export const MAGPIE_CONNECTION = COMPANION_MAGPIE_CONNECTOR_ID;
+export const MANUAL_CONNECTION = COMPANION_MANUAL_CONNECTOR_ID;
 export type ModelConnectionPurpose = 'foreground' | 'qq-participation';
 
 export interface TextModelBinding {
@@ -32,6 +36,8 @@ export interface ModelConnectionDescription {
   readonly model: string | null;
   readonly credentialRequired: boolean;
   readonly credentialWritable: boolean;
+  readonly capabilities?: ModelCapabilitiesMeta;
+  readonly manual?: ManualConnectionSettings | null;
 }
 export type NativeResponseProviderFactory = (baseUrl: string, apiKey: string) => ResponseClient;
 

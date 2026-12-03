@@ -1,6 +1,11 @@
 import { definePlugin } from '@pet/plugin-sdk';
-import type { PluginManifest } from '@pet/contracts';
+import {
+  COMPANION_DEFAULT_NAME,
+  COMPANION_DEFAULT_PERSONA,
+  type PluginManifest,
+} from '@pet/contracts';
 import { COMPANION_HOST_ID } from './plugin-host.js';
+import { MODEL_IMAGE_CAPABILITY } from './model-image-types.js';
 
 export const STATE_CAPABILITY = 'companion.state@1';
 export const EXECUTION_CAPABILITY = 'execution.javascript@1';
@@ -29,6 +34,7 @@ export const companionHostManifest: PluginManifest = {
     DOCUMENT_EXECUTION_CAPABILITY,
     HARNESS_CAPABILITY,
     MODEL_CONNECTION_CAPABILITY,
+    MODEL_IMAGE_CAPABILITY,
     VOICE_INPUT_CAPABILITY,
     SPEECH_CONTROL_CAPABILITY,
   ].map((capability) => ({
@@ -42,6 +48,7 @@ export const companionHostManifest: PluginManifest = {
       DOCUMENT_EXECUTION_CAPABILITY,
       HARNESS_CAPABILITY,
       MODEL_CONNECTION_CAPABILITY,
+      MODEL_IMAGE_CAPABILITY,
       VOICE_INPUT_CAPABILITY,
       SPEECH_CONTROL_CAPABILITY,
     ].map((capability) => ({
@@ -57,13 +64,12 @@ export const companionHostManifest: PluginManifest = {
       additionalProperties: false,
       required: ['name', 'persona', 'harness', 'disabledPlugins'],
       properties: {
-        name: { type: 'string', minLength: 1, maxLength: 80, default: '同伴' },
+        name: { type: 'string', minLength: 1, maxLength: 80, default: COMPANION_DEFAULT_NAME },
         persona: {
           type: 'string',
           minLength: 1,
           maxLength: 16384,
-          default:
-            'You are a consistent, helpful personal assistant. Distinguish accepted work from completed work and use recorded facts accurately.',
+          default: COMPANION_DEFAULT_PERSONA,
         },
         harness: {
           type: 'string',

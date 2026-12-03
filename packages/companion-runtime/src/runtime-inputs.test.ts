@@ -17,6 +17,7 @@ import {
   type CompanionAudience,
   type CompanionInputOrigin,
   type CompanionMaterialRef,
+  type CompanionPetInteractionCommand,
   type PluginManifest,
 } from '@pet/contracts';
 import { FileConfigStore, KernelFault } from '@pet/host-kernel';
@@ -205,6 +206,7 @@ async function setup(
               inputId: request.input.id,
               contextId: request.contextId,
               status: 'cancelled',
+              replied: false,
               cleanup: 'settled',
               error: makeError('cancelled'),
             });
@@ -424,6 +426,7 @@ async function setup(
         inputId: id,
         contextId: request.contextId,
         status: 'completed',
+        replied: false,
         cleanup,
         error: cleanup === 'failed' ? makeError('unavailable') : null,
       });
@@ -567,6 +570,54 @@ it('keeps owner bootstrap real and binds only admitted inputs with a single dura
   expect(await f.runtime.dispatchReadyInput('alice-ready', authority.value)).toEqual({
     queued: false,
   });
+});
+
+it('records pet interactions once and includes them in the next owner turn', async () => {
+  const f = await setup();
+  const before = await f.runtime.snapshot();
+  const notices: readonly [CompanionPetInteractionCommand, string][] = [
+    [{ commandId: 'poke', kind: 'poke' }, '用户戳了戳你'],
+    [{ commandId: 'pat', kind: 'pat' }, '用户摸了摸你的头'],
+    [{ commandId: 'grab', kind: 'grab' }, '用户拎起了你'],
+    [{ commandId: 'dizzy', kind: 'dizzy' }, '用户晃得你头晕了'],
+    [{ commandId: 'move', kind: 'move', x: -12.4, y: 45.6 }, '用户将你移到了屏幕 (-12, 46) 处'],
+    [{ commandId: 'throw', kind: 'throw', x: 0, y: -2.6 }, '用户将你扔到了屏幕 (0, -3) 处'],
+  ];
+  for (const [command] of notices) {
+    expect(
+      await Promise.all([
+        f.runtime.recordPetInteraction(command),
+        f.runtime.recordPetInteraction(command),
+      ]),
+    ).toEqual([null, null]);
+  }
+  await expect(
+    f.runtime.recordPetInteraction({ commandId: 'poke', kind: 'pat' }),
+  ).rejects.toMatchObject({ error: { code: 'conflict' } });
+  const expected = notices.map(([{ commandId }, text]) => ({
+    id: `interaction-${commandId}`,
+    role: 'notice',
+    inputId: null,
+    text,
+    audience: { kind: 'owner-private' },
+  }));
+  const recorded = await f.runtime.snapshot();
+  expect(recorded.messages).toMatchObject(expected);
+  const { events } = await f.runtime.events(before.cursor, before.epoch);
+  expect(
+    events.filter(({ kind }) => kind === 'message').map(({ data }) => data['messageId']),
+  ).toEqual(expected.map(({ id }) => id));
+  expect(f.requests.size).toBe(0);
+
+  const { messageId } = await f.runtime.message({
+    commandId: 'owner-next',
+    text: '刚才发生了什么？',
+  });
+  if (!messageId) throw new Error('missing admitted message');
+  expect((await (await f.bind(messageId)).ports.context()).messages).toEqual(
+    expect.arrayContaining(expected.map((entry) => expect.objectContaining(entry))),
+  );
+  await f.finish(messageId);
 });
 
 it('captures avatar words for the admitted owner binding only', async () => {

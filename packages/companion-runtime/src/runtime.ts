@@ -41,6 +41,7 @@ import {
   type CompanionEventPage,
   type CompanionFactCommand,
   type CompanionMessageCommand,
+  type CompanionPetInteractionCommand,
   isAvatarPromptVocab,
   type AvatarPromptVocab,
   type CompanionSnapshot,
@@ -50,6 +51,11 @@ import {
   type JsonValue,
   type KernelError,
 } from '@pet/contracts';
+import {
+  jsonPreflight,
+  validateCompanionMessageCommand,
+  validateCompanionPetInteractionCommand,
+} from '@pet/contracts/validation';
 import { KernelFault, type TaskHandle } from '@pet/host-kernel';
 import type {
   CloudExecutionResult,
@@ -128,6 +134,16 @@ const READ_METHODS = new Set([
   'passiveReplyBudget',
 ]);
 const TERMINAL = new Set(['completed', 'cancelled', 'failed', 'interrupted', 'unknown']);
+const snapshotSkillsBytes = 16 * 1024;
+const snapshotImageModelsBytes = 8 * 1024;
+const petInteractionNotices = {
+  poke: '用户戳了戳你',
+  pat: '用户摸了摸你的头',
+  grab: '用户拎起了你',
+  dizzy: '用户晃得你头晕了',
+};
+const resultBytes = (value: object): number =>
+  Buffer.byteLength(JSON.stringify({ ok: true, value }));
 const fault = (error: unknown): KernelError =>
   error instanceof KernelFault ? error.error : makeError('internal', false);
 
@@ -163,6 +179,7 @@ interface RuntimeInput {
   readonly message: CompanionMessage;
   readonly grant: RuntimeInputGrant;
   readonly avatarVocab?: AvatarPromptVocab;
+  readonly skillHint?: string;
   readonly controller: AbortController;
   readonly signal: AbortSignal;
   readonly source: string;
@@ -213,14 +230,52 @@ function admission(): ActiveWork {
   };
 }
 
+function sameInputMaterial(
+  current: CompanionMaterialRef | null,
+  expected: CompanionMaterialRef,
+  inputId: string | null,
+): boolean {
+  if (!current || !inputId) return false;
+  const { originInputIds, ...currentFields } = current;
+  if (!originInputIds.includes(inputId)) return false;
+  if (expected.audience.kind !== 'owner-private') return isDeepStrictEqual(current, expected);
+  const { originInputIds: acceptedOrigins, ...acceptedFields } = expected;
+  return acceptedOrigins.includes(inputId) && isDeepStrictEqual(currentFields, acceptedFields);
+}
+
 const executionIdentity = (commandId: string): string =>
   `exec-${createHash('sha256').update(commandId).digest('hex').slice(0, 48)}`;
 
 export interface RuntimeModelControls {
   view(): Promise<CompanionModelView>;
   admitForeground(): Promise<void>;
+  supportsImages?(): Promise<boolean>;
   isChecking(): boolean;
   close(): Promise<void>;
+}
+
+export type RuntimeAgentChange = Extract<
+  CompanionEventPage['events'][number]['kind'],
+  'approval' | 'prompt' | 'tool' | 'policy' | 'skill'
+>;
+
+export type RuntimeAgentProjection = Pick<
+  CompanionSnapshot,
+  'agentPolicy' | 'pendingApprovals' | 'pendingPrompts' | 'toolActivity' | 'skills' | 'imageModels'
+>;
+
+export type RuntimeAgentTurnOutcome = Pick<HarnessInputTerminal, 'status' | 'replied'>;
+
+export interface RuntimeAgentHost {
+  snapshot?(): RuntimeAgentProjection | Promise<RuntimeAgentProjection>;
+  bindOwnerInput?(input: {
+    readonly inputId: string;
+    readonly signal: AbortSignal;
+    readonly skillHint?: string;
+  }): Pick<HarnessInputBinding, 'extraSystemSegments' | 'agentTools'>;
+  hasTurnControls?(inputId?: string): boolean;
+  onTurnSettled?(inputId: string, outcome: RuntimeAgentTurnOutcome): void | Promise<void>;
+  stopShell?(taskId: string): Promise<boolean>;
 }
 
 export class CompanionRuntime {
@@ -231,8 +286,11 @@ export class CompanionRuntime {
   private readonly memoryAdmissions = new Map<string, MemoryAdmission>();
   private memoryReservations = 0;
   private modelControls: RuntimeModelControls | undefined;
+  private agentHost: RuntimeAgentHost | undefined;
+  private readonly settledAgentTurns = new Map<string, RuntimeAgentTurnOutcome>();
+  private agentTurnWork: Promise<void> | undefined;
   private qqStatusProvider: (() => Promise<QQStatus>) | undefined;
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(change?: RuntimeAgentChange) => void>();
   private readonly work = new Map<string, ActiveWork>();
   private readonly inputs = new Map<string, RuntimeInput>();
   private readonly recentAvatarVocab = new Map<string, AvatarPromptVocab>();
@@ -268,6 +326,14 @@ export class CompanionRuntime {
     this.modelControls = controls;
   }
 
+  setAgentHost(host: RuntimeAgentHost): void {
+    this.agentHost = host;
+  }
+
+  async modelSupportsImages(): Promise<boolean> {
+    return (await this.modelControls?.supportsImages?.()) ?? true;
+  }
+
   setQQStatusProvider(provider: () => Promise<QQStatus>): void {
     this.qqStatusProvider = provider;
   }
@@ -297,6 +363,7 @@ export class CompanionRuntime {
     } finally {
       this.controlBusy = false;
       this.quiescing = null;
+      this.settleAgentTurns();
       this.notify();
     }
   }
@@ -317,7 +384,7 @@ export class CompanionRuntime {
     this.notify();
   }
 
-  onChanged(listener: () => void): () => void {
+  onChanged(listener: (change?: RuntimeAgentChange) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -327,10 +394,10 @@ export class CompanionRuntime {
     return this.inputs.get(inputId)?.avatarVocab ?? this.recentAvatarVocab.get(inputId);
   }
 
-  notify(): void {
+  notify(change?: RuntimeAgentChange): void {
     for (const listener of this.listeners) {
       try {
-        listener();
+        listener(change);
       } catch {
         this.observerFailures++;
       }
@@ -719,13 +786,15 @@ export class CompanionRuntime {
 
   async snapshot(): Promise<CompanionSnapshot> {
     const qqProvider = this.qqStatusProvider;
-    const [profile, model, qqValue] = await Promise.all([
+    const [profile, model, qqValue, agentProjection] = await Promise.all([
       this.profile(),
       this.modelControls?.view(),
       qqProvider?.(),
+      this.agentHost?.snapshot?.(),
     ]);
     if (qqProvider && !isQQStatus(qqValue)) throw new KernelFault('invalid-input');
     const qq = qqValue ? structuredClone(qqValue) : undefined;
+    const { skills, imageModels, ...agentState } = agentProjection ?? {};
     const plugins = this.host.views();
     const now = Date.now();
     const agent = {
@@ -759,10 +828,10 @@ export class CompanionRuntime {
       plugins,
       ...(model ? { model } : {}),
       ...(qq ? { qq } : {}),
+      ...agentState,
       projection: { hasMoreMessages: false, hasMoreTasks: false, taskDetailsTruncated: false },
     };
-    const remaining =
-      JSON_MAX_BYTES - Buffer.byteLength(JSON.stringify({ ok: true, value: envelope }));
+    const remaining = JSON_MAX_BYTES - resultBytes(envelope);
     if (remaining < 1) throw new KernelFault('quota-exceeded');
     const state = await this.state('snapshot', {
       byteBudget: Math.min(STATE_MAX_RESULT_BYTES, remaining),
@@ -789,14 +858,32 @@ export class CompanionRuntime {
       plugins,
       ...(model ? { model } : {}),
       ...(qq ? { qq } : {}),
+      ...agentState,
       projection: {
         hasMoreMessages: state.hasMoreMessages,
         hasMoreTasks: state.hasMoreTasks,
         taskDetailsTruncated: state.taskDetailsTruncated,
       },
     };
-    json({ ok: true, value: snapshot });
-    return snapshot;
+    // Catalogs use leftover capacity only. A present catalog always contains the full list.
+    let projected = snapshot;
+    json({ ok: true, value: projected });
+    let available = JSON_MAX_BYTES - resultBytes(projected);
+    for (const [field, budget] of [
+      [imageModels === undefined ? {} : { imageModels }, snapshotImageModelsBytes],
+      [skills === undefined ? {} : { skills }, snapshotSkillsBytes],
+    ] as const) {
+      // Replacing the field object's braces with a comma costs one fewer byte.
+      const size = Buffer.byteLength(JSON.stringify(field)) - 1;
+      if (size > 1 && size <= Math.min(budget, available)) {
+        const next = { ...projected, ...field };
+        if (jsonPreflight({ ok: true, value: next }).ok) {
+          projected = next;
+          available -= size;
+        }
+      }
+    }
+    return projected;
   }
 
   events(after: number, epoch: string): Promise<CompanionEventPage> {
@@ -807,6 +894,7 @@ export class CompanionRuntime {
     if (
       this.closing ||
       this.quiescing !== null ||
+      this.agentTurnWork ||
       this.agentStatus === 'unavailable' ||
       !this.host.isEnabled(this.harness().pluginId)
     )
@@ -912,6 +1000,63 @@ export class CompanionRuntime {
     }
   }
 
+  private turnControlsPending(): boolean {
+    return Boolean(this.agentTurnWork || this.agentHost?.hasTurnControls?.());
+  }
+
+  private waitForTurnControls(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.reject(new KernelFault('cancelled'));
+    return new Promise((resolve, reject) => {
+      const off = this.onChanged(() => {
+        if (this.turnControlsPending()) return;
+        off();
+        signal.removeEventListener('abort', abort);
+        resolve();
+      });
+      const abort = () => {
+        off();
+        reject(new KernelFault('cancelled'));
+      };
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  private settleAgentTurns(): void {
+    const host = this.agentHost;
+    if (
+      !host?.onTurnSettled ||
+      !this.settledAgentTurns.size ||
+      this.agentTurnWork ||
+      this.closing ||
+      this.controlBusy ||
+      this.pendingInputs ||
+      this.agentStatus === 'busy' ||
+      (this.inputs.size && this.agentStatus !== 'unavailable')
+    )
+      return;
+    const foregroundDrained = this.inputs.size === 0;
+    const settled = [...this.settledAgentTurns];
+    this.settledAgentTurns.clear();
+    // Cortico awaits terminal() before releasing the context. Its status callback arrives later.
+    this.agentTurnWork = Promise.resolve().then(async () => {
+      for (const [inputId, outcome] of settled) {
+        try {
+          await host.onTurnSettled?.(
+            inputId,
+            foregroundDrained ? outcome : { status: 'failed', replied: false },
+          );
+        } catch {
+          this.observerFailures++;
+        }
+      }
+    });
+    void this.agentTurnWork.then(() => {
+      this.agentTurnWork = undefined;
+      this.settleAgentTurns();
+      this.notify();
+    });
+  }
+
   private finishInput(
     input: RuntimeInput,
     value: Omit<HarnessInputTerminal, 'contextId'> & { readonly contextId: string | null },
@@ -921,25 +1066,42 @@ export class CompanionRuntime {
     }
     if (input.terminal) return input.terminal;
     input.terminal = (async () => {
-      const updated = await this.state('updateInput', {
-        id: input.admission.id,
-        phase: value.cleanup === 'failed' ? 'unknown' : value.status,
-        cleanup: value.cleanup,
-        error: value.error,
-      });
-      input.admission = updated;
-      this.memoryAdmissions.delete(updated.id);
-      delete input.projection;
-      if (value.cleanup === 'settled') this.inputs.delete(updated.id);
-      input.controller.abort();
-      const event: RuntimeInputTerminal = {
-        grant: input.grant,
-        admission: updated,
-        contextId: input.contextId,
-        outputs: [...input.outputs],
-      };
-      await this.emitInputTerminal(event);
-      this.notify();
+      let outcome: RuntimeAgentTurnOutcome = { status: 'failed', replied: false };
+      try {
+        const updated = await this.state('updateInput', {
+          id: input.admission.id,
+          phase: value.cleanup === 'failed' ? 'unknown' : value.status,
+          cleanup: value.cleanup,
+          error: value.error,
+        });
+        input.admission = updated;
+        this.memoryAdmissions.delete(updated.id);
+        delete input.projection;
+        if (value.cleanup === 'settled') this.inputs.delete(updated.id);
+        input.controller.abort();
+        await this.emitInputTerminal({
+          grant: input.grant,
+          admission: updated,
+          contextId: input.contextId,
+          outputs: [...input.outputs],
+        });
+        if (value.cleanup === 'settled') outcome = { status: value.status, replied: value.replied };
+      } finally {
+        const host = this.agentHost;
+        if (host?.hasTurnControls?.(value.inputId)) {
+          if (outcome.status === 'completed' && outcome.replied)
+            this.settledAgentTurns.set(value.inputId, outcome);
+          else {
+            try {
+              await host.onTurnSettled?.(value.inputId, outcome);
+            } catch {
+              this.observerFailures++;
+            }
+          }
+        }
+        this.settleAgentTurns();
+        this.notify();
+      }
     })();
     return input.terminal;
   }
@@ -954,7 +1116,11 @@ export class CompanionRuntime {
   private async dispatchInput(
     id: string,
     offered: RuntimeInputGrant,
-    avatarVocab?: AvatarPromptVocab,
+    options: {
+      readonly avatarVocab?: AvatarPromptVocab;
+      readonly skillHint?: string;
+      readonly ownerAdmission?: true;
+    } = {},
   ): Promise<{ queued: boolean }> {
     if (!isCompanionRecordId(id) || offered.origin.inputId !== id)
       throw new KernelFault('invalid-input');
@@ -966,7 +1132,27 @@ export class CompanionRuntime {
     await checkInputGrant(grant);
     if (admission.phase !== 'ready' || this.inputs.has(id)) return { queued: false };
     const message = await this.state('inputMessage', { id, scope });
+    const cueEnd =
+      ['owner', 'admin'].includes(grant.role) && ['owner', 'qq'].includes(admission.origin.kind)
+        ? memoryCue(message.text)
+        : null;
+    const baseline = cueEnd === null ? undefined : await this.state('memorySnapshot', { scope });
     await checkInputGrant(grant);
+    if (this.turnControlsPending()) {
+      // An admitted message waiting to dispatch must leave the foreground empty for the switch.
+      if (options.ownerAdmission) this.pendingInputs--;
+      const signal = AbortSignal.any([grant.signal, this.ownerLifetime.signal]);
+      try {
+        while (this.turnControlsPending()) {
+          const ready = this.waitForTurnControls(signal);
+          this.settleAgentTurns();
+          await ready;
+          await checkInputGrant(grant);
+        }
+      } finally {
+        if (options.ownerAdmission) this.pendingInputs++;
+      }
+    }
     this.requireInteraction();
     const source = this.selectedHarness;
     const selected = this.harness();
@@ -975,20 +1161,16 @@ export class CompanionRuntime {
       instanceId: 'default',
     })?.owner;
     if (!owner || !this.host.manager.isActive(owner)) throw new KernelFault('stale-owner');
-    const cueEnd =
-      ['owner', 'admin'].includes(grant.role) && ['owner', 'qq'].includes(admission.origin.kind)
-        ? memoryCue(message.text)
-        : null;
-    const baseline = cueEnd === null ? undefined : await this.state('memorySnapshot', { scope });
-    await checkInputGrant(grant);
     if (this.inputs.has(id)) return { queued: false };
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, grant.signal]);
+    const { avatarVocab, skillHint } = options;
     const input: RuntimeInput = {
       admission,
       message,
       grant,
       ...(avatarVocab === undefined ? {} : { avatarVocab }),
+      ...(skillHint === undefined ? {} : { skillHint }),
       controller,
       signal,
       source,
@@ -1009,21 +1191,20 @@ export class CompanionRuntime {
     if (baseline && cueEnd !== null)
       this.memoryAdmissions.set(id, { text: message.text, cueEnd, baseline, source, owner });
     try {
-      await this.checkInput(input);
+      // There is no await between the control fence, selecting the owner, and queueing on it.
       this.agentStatus = 'busy';
-      this.notify();
-      payload<null>(
-        await this.host.call(
-          HARNESS_CAPABILITY,
-          'accept',
-          json({
-            id,
-            text: message.text,
-            kind: admission.origin.kind === 'work-result' ? 'work-result' : 'user',
-            ...(admission.origin.kind === 'work-result' ? { taskId: admission.origin.taskId } : {}),
-          }),
-        ),
+      const accepted = this.host.call(
+        HARNESS_CAPABILITY,
+        'accept',
+        json({
+          id,
+          text: message.text,
+          kind: admission.origin.kind === 'work-result' ? 'work-result' : 'user',
+          ...(admission.origin.kind === 'work-result' ? { taskId: admission.origin.taskId } : {}),
+        }),
       );
+      this.notify();
+      payload<null>(await accepted);
       return { queued: true };
     } catch (error) {
       if (!input.terminal && input.contextId === null)
@@ -1031,11 +1212,31 @@ export class CompanionRuntime {
           inputId: id,
           contextId: null,
           status: 'failed',
+          replied: false,
           cleanup: 'settled',
           error: fault(error),
         });
       throw error;
     }
+  }
+
+  async recordPetInteraction(command: CompanionPetInteractionCommand): Promise<null> {
+    const checked = validateCompanionPetInteractionCommand(command);
+    if (!checked.ok) throw new KernelFault(checked.error.code);
+    this.requireInteraction();
+    const interaction = checked.value;
+    const { kind } = interaction;
+    const text =
+      kind === 'move' || kind === 'throw'
+        ? `用户将你${kind === 'move' ? '移' : '扔'}到了屏幕 (${Math.round(interaction.x)}, ${Math.round(interaction.y)}) 处`
+        : petInteractionNotices[kind];
+    await this.state('appendMessage', {
+      id: `interaction-${interaction.commandId}`,
+      role: 'notice',
+      text,
+      inputId: null,
+    });
+    return null;
   }
 
   async message({
@@ -1046,8 +1247,12 @@ export class CompanionRuntime {
   }): Promise<CompanionCommandReceipt> {
     if (avatarVocab !== undefined && !isAvatarPromptVocab(avatarVocab))
       throw new KernelFault('invalid-input');
+    const checked = validateCompanionMessageCommand(command);
+    if (!checked.ok) throw new KernelFault(checked.error.code);
+    command = checked.value;
     // The vocabulary belongs to this delivery, outside the durable command fingerprint.
     const capturedVocab = avatarVocab === undefined ? undefined : structuredClone(avatarVocab);
+    while (this.turnControlsPending()) await this.waitForTurnControls(this.ownerLifetime.signal);
     this.requireInteraction();
     this.pendingInputs++;
     let reserved = false;
@@ -1079,7 +1284,11 @@ export class CompanionRuntime {
       try {
         const origin = accepted.message.origins?.[0];
         if (!origin || origin.kind !== 'owner') throw new KernelFault('permission-denied');
-        await this.dispatchInput(accepted.message.id, this.ownerInputGrant(origin), capturedVocab);
+        await this.dispatchInput(accepted.message.id, this.ownerInputGrant(origin), {
+          ownerAdmission: true,
+          ...(capturedVocab === undefined ? {} : { avatarVocab: capturedVocab }),
+          ...(command.skillHint === undefined ? {} : { skillHint: command.skillHint }),
+        });
       } catch (error) {
         this.memoryAdmissions.delete(accepted.message.id);
         this.agentStatus = 'unavailable';
@@ -1096,6 +1305,7 @@ export class CompanionRuntime {
     } finally {
       this.pendingInputs--;
       if (reserved) this.memoryReservations--;
+      this.settleAgentTurns();
     }
   }
 
@@ -1158,7 +1368,10 @@ export class CompanionRuntime {
           signal,
         );
         await access.check();
-        if (stored.phase !== 'ready' || !isDeepStrictEqual(stored.reference, entry.material))
+        if (
+          stored.phase !== 'ready' ||
+          !sameInputMaterial(stored.reference, entry.material, captured.origin.inputId)
+        )
           throw new KernelFault('permission-denied');
       };
       await currentMaterial();
@@ -1523,8 +1736,15 @@ export class CompanionRuntime {
     await check?.();
     const lookup = { commandId, kind: 'task.stop', payload: { taskId: id } };
     // Detect a reused ID before effects, but converge again if an earlier application failed.
-    await this.state('getCommand', lookup);
+    const known = await this.state('getCommand', lookup);
     await check?.();
+    if (scope.kind === 'management') {
+      if (known?.taskId === null) return { ...known, taskId: id };
+      if (await this.agentHost?.stopShell?.(id)) {
+        const receipt = await this.state('recordCommand', lookup);
+        return { ...receipt, taskId: id };
+      }
+    }
     const task = await this.state('getTask', { id, scope });
     await check?.();
     const active = this.work.get(task.executionId);
@@ -1607,6 +1827,7 @@ export class CompanionRuntime {
             error.code === 'cancelled' || error.code === 'permission-denied'
               ? 'cancelled'
               : 'failed',
+          replied: false,
           cleanup: 'settled',
           error,
         });
@@ -1648,6 +1869,14 @@ export class CompanionRuntime {
           ),
         );
         await this.checkInput(registered);
+        const agent =
+          input.kind === 'user' && registered.admission.origin.kind === 'owner'
+            ? this.agentHost?.bindOwnerInput?.({
+                inputId: input.id,
+                signal: registered.signal,
+                ...(registered.skillHint === undefined ? {} : { skillHint: registered.skillHint }),
+              })
+            : undefined;
         registered.bound = true;
         return {
           origin: structuredClone(registered.admission.origin),
@@ -1658,6 +1887,7 @@ export class CompanionRuntime {
           currentNotes,
           ...(images.length ? { resolvedInput: images } : {}),
           ...(registered.avatarVocab === undefined ? {} : { avatarVocab: registered.avatarVocab }),
+          ...agent,
           terminal: (value) => this.finishInput(registered, value),
         } satisfies HarnessInputBinding;
       },
@@ -1752,6 +1982,7 @@ export class CompanionRuntime {
           return;
         this.agentStatus = status;
         this.agentError = error ?? null;
+        this.settleAgentTurns();
         this.notify();
       },
     };
@@ -1780,12 +2011,8 @@ export class CompanionRuntime {
           );
           await this.checkInput(input);
           if (material.phase !== 'ready' || !material.reference) throw new KernelFault('not-ready');
-          if (
-            !isDeepStrictEqual(
-              material.reference,
-              input.message.materials?.find((item) => item.id === id),
-            )
-          )
+          const expected = input.message.materials?.find((item) => item.id === id);
+          if (!expected || !sameInputMaterial(material.reference, expected, input.admission.id))
             throw new KernelFault('conflict');
           if (material.reference.kind === 'image') image = true;
         }
@@ -2385,6 +2612,7 @@ export class CompanionRuntime {
     } finally {
       this.controlBusy = false;
       this.quiescing = null;
+      this.settleAgentTurns();
       this.notify();
     }
   }
@@ -2470,6 +2698,7 @@ export class CompanionRuntime {
     } finally {
       this.controlBusy = false;
       this.quiescing = null;
+      this.settleAgentTurns();
       this.notify();
     }
   }
@@ -2492,6 +2721,7 @@ export class CompanionRuntime {
     this.closing = true;
     this.ownerLifetime.abort();
     this.clearProjection();
+    await this.agentTurnWork;
     await this.modelControls?.close();
     if (this.selectedHarness && this.host.isEnabled(this.harness().pluginId))
       await this.host.setEnabled(this.harness().pluginId, false);

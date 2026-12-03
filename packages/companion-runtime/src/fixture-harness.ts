@@ -105,6 +105,7 @@ export function createFixturePlugin(ports: CorticoHarnessPorts): PluginDefinitio
         const signal = AbortSignal.any([queuedSignal, controller.signal]);
         let binding: HarnessInputBinding | undefined;
         let error: KernelError | null = null;
+        let replied = false;
         try {
           signal.throwIfAborted();
           retireBootstrap();
@@ -124,6 +125,7 @@ export function createFixturePlugin(ports: CorticoHarnessPorts): PluginDefinitio
             text,
             ...(input.taskId ? { taskId: input.taskId } : {}),
           });
+          replied = true;
           binding.ports.finishInputs([input.id]);
         } catch (cause) {
           error =
@@ -134,6 +136,7 @@ export function createFixturePlugin(ports: CorticoHarnessPorts): PluginDefinitio
             inputId: input.id,
             contextId,
             status: error ? (error.code === 'cancelled' ? 'cancelled' : 'failed') : 'completed',
+            replied,
             cleanup: 'settled',
             error,
           });

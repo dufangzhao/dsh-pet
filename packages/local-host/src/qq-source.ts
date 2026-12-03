@@ -859,90 +859,95 @@ export class QQSourceCore {
     });
   }
   async view(): Promise<LocalSourcesView> {
-    const desired = await this.desired();
-    const sources = await Promise.all(
-      (['official', 'onebot-v11'] as const).map(async (protocol): Promise<QQSourceView> => {
-        const current = await this.configured(protocol);
-        const slot = this.slot(current.settings, current.revision);
-        const record = this.records.get(protocol);
-        const enabled = desired[field(protocol)];
-        const policy = this.kernel.host.permissionControl.inspect(identity(sourceId(protocol)));
-        const applied =
-          record &&
-          this.kernel.host.isEnabled(sourceId(protocol)) &&
-          record.running &&
-          !record.signal.aborted &&
-          record.revision === current.revision &&
-          record.credentialVersion === slot.version &&
-          policy &&
-          !policy.blocked &&
-          policy.preset !== 'deny' &&
-          policy.epoch === record.permissionEpoch &&
-          this.kernel.host.verifySource(sourceId(protocol))
-            ? record
-            : undefined;
-        const phase = !enabled
-          ? 'disabled'
-          : !accountOf(current.settings) || !slot.value
-            ? 'unconfigured'
-            : !applied
-              ? 'failed'
-              : !applied.status ||
-                  applied.status.phase === 'waiting' ||
-                  applied.status.phase === 'idle'
-                ? 'connecting'
-                : applied.status.phase === 'stopped'
-                  ? 'offline'
-                  : applied.status.phase;
-        let cleanup = record?.cleanup ?? this.cleanup.get(protocol) ?? 'settled';
-        try {
-          const lifecycle = this.kernel.review?.(sourceId(protocol)).cleanup;
-          if (lifecycle && lifecycle !== 'settled') cleanup = lifecycle;
-        } catch {
-          /* package change is reported below */
-        }
-        return {
-          protocol,
-          sourcePluginId: sourceId(protocol),
-          instanceId: 'default',
-          desiredEnabled: enabled,
-          source: !enabled ? 'disabled' : applied ? 'ready' : 'unavailable',
-          configRevision: current.revision,
-          appliedRevision: applied?.revision ?? null,
-          settings: current.settings,
-          account: accountOf(current.settings),
-          bindingId: applied?.bindingId ?? null,
-          phase,
-          credential: {
-            available: !!slot.value,
-            writable: true,
-            version: slot.version,
-            source: slot.value ? 'memory' : 'none',
-          },
-          installedVersion: null,
-          media: {
-            text: 'unverified',
-            image: 'unverified',
-            voice: 'unverified',
-            file: 'unverified',
-          },
-          cleanup,
-          error:
-            (enabled &&
+    // Re-read on a concurrent host-config commit (e.g., model/voice switch sharing COMPANION_HOST_ID)
+    // so read-only /api/snapshot projections return a consistent revision instead of failing 409.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const desired = await this.desired();
+      const sources = await Promise.all(
+        (['official', 'onebot-v11'] as const).map(async (protocol): Promise<QQSourceView> => {
+          const current = await this.configured(protocol);
+          const slot = this.slot(current.settings, current.revision);
+          const record = this.records.get(protocol);
+          const enabled = desired[field(protocol)];
+          const policy = this.kernel.host.permissionControl.inspect(identity(sourceId(protocol)));
+          const applied =
+            record &&
+            this.kernel.host.isEnabled(sourceId(protocol)) &&
+            record.running &&
+            !record.signal.aborted &&
+            record.revision === current.revision &&
+            record.credentialVersion === slot.version &&
             policy &&
-            (policy.blocked ||
-              policy.preset === 'deny' ||
-              (record && policy.epoch !== record.permissionEpoch))
-              ? makeError('permission-denied')
-              : null) ??
-            record?.error ??
-            this.failures.get(protocol) ??
-            (enabled && !applied ? makeError('not-ready') : null),
-        };
-      }),
-    );
-    if ((await this.desired()).revision !== desired.revision) throw new KernelFault('conflict');
-    return { revision: desired.revision, sources };
+            !policy.blocked &&
+            policy.preset !== 'deny' &&
+            policy.epoch === record.permissionEpoch &&
+            this.kernel.host.verifySource(sourceId(protocol))
+              ? record
+              : undefined;
+          const phase = !enabled
+            ? 'disabled'
+            : !accountOf(current.settings) || !slot.value
+              ? 'unconfigured'
+              : !applied
+                ? 'failed'
+                : !applied.status ||
+                    applied.status.phase === 'waiting' ||
+                    applied.status.phase === 'idle'
+                  ? 'connecting'
+                  : applied.status.phase === 'stopped'
+                    ? 'offline'
+                    : applied.status.phase;
+          let cleanup = record?.cleanup ?? this.cleanup.get(protocol) ?? 'settled';
+          try {
+            const lifecycle = this.kernel.review?.(sourceId(protocol)).cleanup;
+            if (lifecycle && lifecycle !== 'settled') cleanup = lifecycle;
+          } catch {
+            /* package change is reported below */
+          }
+          return {
+            protocol,
+            sourcePluginId: sourceId(protocol),
+            instanceId: 'default',
+            desiredEnabled: enabled,
+            source: !enabled ? 'disabled' : applied ? 'ready' : 'unavailable',
+            configRevision: current.revision,
+            appliedRevision: applied?.revision ?? null,
+            settings: current.settings,
+            account: accountOf(current.settings),
+            bindingId: applied?.bindingId ?? null,
+            phase,
+            credential: {
+              available: !!slot.value,
+              writable: true,
+              version: slot.version,
+              source: slot.value ? 'memory' : 'none',
+            },
+            installedVersion: null,
+            media: {
+              text: 'unverified',
+              image: 'unverified',
+              voice: 'unverified',
+              file: 'unverified',
+            },
+            cleanup,
+            error:
+              (enabled &&
+              policy &&
+              (policy.blocked ||
+                policy.preset === 'deny' ||
+                (record && policy.epoch !== record.permissionEpoch))
+                ? makeError('permission-denied')
+                : null) ??
+              record?.error ??
+              this.failures.get(protocol) ??
+              (enabled && !applied ? makeError('not-ready') : null),
+          };
+        }),
+      );
+      if ((await this.desired()).revision === desired.revision)
+        return { revision: desired.revision, sources };
+    }
+    throw new KernelFault('conflict');
   }
   close(): Promise<void> {
     return (this.closing ??= (async () => {
