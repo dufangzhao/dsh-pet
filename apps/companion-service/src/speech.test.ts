@@ -31,7 +31,7 @@ import {
   writeSpeechCredential,
 } from '@pet/text-client/protocol';
 import { createCompanionService, type CompanionService } from './service.js';
-import { SPEECH_TTS_USER_AGENT } from './speech-client.js';
+import { createAuthorizedSpeechTransport, SPEECH_TTS_USER_AGENT } from './speech-client.js';
 import { SpeechController } from './speech-controller.js';
 import type { SharedSpeechPorts, SpeechSynthesisOperation } from '@pet/companion-runtime';
 
@@ -634,6 +634,114 @@ it('configures actual independent service sources without inference and excludes
   expect(f.peer.snapshot.catalogCount).toBe(1);
   expect(f.peer.snapshot.requestCount).toBe(0);
 }, 20000);
+
+it.each(['native models', '404', 'credential echo'] as const)(
+  'reads TTS candidates from Magpie with %s',
+  async (scenario) => {
+    const f = await setup();
+    const provider = (await f.configure('')).providers[0];
+    if (!provider?.bindingId) throw new Error('No catalog binding');
+    const realFetch = globalThis.fetch;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      if (input === `${f.peer.baseUrl}/models?kind=all`)
+        return Promise.resolve(Response.json({ data: [{ id: 'xiaomi/mimo-v2.6-flash' }] }));
+      if (input === `${f.peer.baseUrl}/magpie/native/xiaomi/v1/models`) {
+        if (scenario === '404') return Promise.resolve(new Response(null, { status: 404 }));
+        const authorization = new Headers(init?.headers).get('Authorization');
+        return Promise.resolve(
+          Response.json({
+            data: [
+              { id: 'mimo-v2.5-asr' },
+              {
+                id: 'mimo-v2.5-tts',
+                ...(scenario === 'credential echo' ? { display_name: authorization } : {}),
+              },
+              { id: 'xiaomi/mimo-v2.5-tts' },
+            ],
+          }),
+        );
+      }
+      return realFetch(input, init);
+    });
+    const catalog = unwrap(
+      await getSpeechCatalog(f.transport, {
+        providerRef: provider.providerRef,
+        bindingId: provider.bindingId,
+      }),
+    );
+    expect(catalog.candidates).toEqual(
+      scenario === 'native models'
+        ? [
+            expect.objectContaining({
+              modelRef: 'xiaomi/mimo-v2.5-tts',
+              selectable: true,
+              protocol: 'mimo-native-pcm16-sse',
+            }),
+          ]
+        : [],
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      `${f.peer.baseUrl}/magpie/native/xiaomi/v1/models`,
+      expect.objectContaining({
+        method: 'GET',
+        redirect: 'error',
+        headers: expect.objectContaining({ Authorization: 'Bearer magpie-dsh-pet' }),
+      }),
+    );
+  },
+);
+
+it('aborts and releases the native TTS catalog reader when the transport closes', async () => {
+  const f = await setup();
+  const started = deferred();
+  let body: ReadableStream<Uint8Array> | undefined;
+  let nativeSignal: AbortSignal | undefined;
+  const realFetch = globalThis.fetch;
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    if (input === `${f.peer.baseUrl}/models?kind=all`)
+      return Promise.resolve(Response.json({ data: [{ id: 'xiaomi/mimo-v2.6-flash' }] }));
+    if (input !== `${f.peer.baseUrl}/magpie/native/xiaomi/v1/models`) return realFetch(input, init);
+    const signal = init?.signal;
+    if (!signal) throw new Error('Expected catalog abort signal');
+    nativeSignal = signal;
+    body = new ReadableStream(
+      {
+        start(controller) {
+          signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+        },
+        pull() {
+          if (body?.locked) started.resolve();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return Promise.resolve(new Response(body, { headers: { 'content-type': 'application/json' } }));
+  });
+  const transport = createAuthorizedSpeechTransport(
+    f.service.host,
+    SPEECH_TTS_PLUGIN_ID,
+    {
+      baseUrl: f.peer.baseUrl,
+      modelRef: '',
+      authMode: 'local-client-id',
+      protocol: 'mimo-native-pcm16-sse',
+      voice: 'Mia',
+    },
+    'magpie-dsh-pet',
+  );
+  const result = expect(transport.catalog(new AbortController().signal)).rejects.toMatchObject({
+    error: { code: 'cancelled' },
+  });
+  try {
+    await started.promise;
+    expect(body?.locked).toBe(true);
+  } finally {
+    await transport.close();
+  }
+  await result;
+  expect(nativeSignal?.aborted).toBe(true);
+  expect(body?.locked).toBe(false);
+});
 
 it('streams owned TaskMediaPeer PCM before native completion and publishes terminal before HTTP EOF', async () => {
   const text = ' 正式回复🌳。\r\n保留空白。 ';

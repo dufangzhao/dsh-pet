@@ -1,33 +1,52 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   isCompanionMagpieSource,
   makeError,
   type CompanionMagpieCatalog,
   type CompanionMagpieSource,
+  type CompanionImageCatalog,
   type CompanionModelBindingView,
   type CompanionModelCheckView,
   type CompanionModelCommandResult,
   type CompanionModelConnectorView,
-  type CompanionModelCredentialCommand,
+  type CompanionModelFetchResult,
   type CompanionModelSaveCommand,
-  type CompanionModelTestCommand,
   type CompanionModelView,
   type JsonObject,
   type KernelError,
+  type ManualProviderProfile,
   type OwnerRef,
+  type ResponsesConnectionSettings,
+  type Result,
 } from '@pet/contracts';
-import { jsonPreflight } from '@pet/contracts/validation';
-import { CredentialError, KernelFault, SecretRedactor } from '@pet/host-kernel';
+import {
+  validateCompanionImageCatalog,
+  validateCompanionModelCredentialCommand,
+  validateCompanionModelFetchCommand,
+  validateCompanionModelFetchResult,
+  validateCompanionModelSaveCommand,
+  validateCompanionModelTestCommand,
+} from '@pet/contracts/validation';
+import {
+  CredentialError,
+  KernelFault,
+  SecretRedactor,
+  type CredentialBroker,
+  type FileConfigStore,
+} from '@pet/host-kernel';
 import {
   COMPANION_HOST_ID,
   MAGPIE_CONNECTION,
+  MANUAL_CONNECTION,
   ModelConnections,
   emptyModelCheck,
   validateModelConnectionDescription,
   parseResponsesConnectionSettings,
+  withSourceAuthority,
   type AuthorizedResponseTransport,
   type CompanionPluginHost,
   type CompanionRuntime,
+  type ImageModelProvider,
   type ModelConnectionDescription,
   type ModelConnectionRegistration,
   type ResponseClient,
@@ -38,38 +57,41 @@ import {
   readMagpieLocalGateway,
   type MagpieCatalogFeed,
 } from '@pet/model-connection-magpie';
-import { createAuthorizedModelClient } from './model-client.js';
+import { fetchManualProviderModels } from '@pet/model-connection-manual';
+import type { AgentAvailableModel, AgentModelCatalog, AgentModelSelection } from '@pet/agent-tools';
+import { createAuthorizedModelClient, type StoredModelCredential } from './model-client.js';
 import { isNativeProtocolError } from './native-provider.mjs';
 
 const identity = (pluginId: string) => ({ pluginId, instanceId: 'default' });
-const id = (value: unknown): value is string =>
-  typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
-const revision = (value: unknown): value is number =>
-  Number.isSafeInteger(value) && Number(value) >= 1;
+const vaultJournal = identity('host.model-credential-keys');
+const vaultKey = ({ id, baseUrl }: ManualProviderProfile): string =>
+  'manual-' + createHash('sha256').update(`${id}\0${baseUrl}`).digest('hex').slice(0, 32);
+const manualVaultKeys = (providers: readonly ManualProviderProfile[] = []): Set<string> =>
+  new Set(providers.filter(({ authMode }) => authMode === 'api-key').map(vaultKey));
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+function sameBinding(
+  a: CompanionModelBindingView | null | undefined,
+  b: CompanionModelBindingView | null | undefined,
+): boolean {
+  return Boolean(
+    a &&
+    b &&
+    a.connectorId === b.connectorId &&
+    a.configRevision === b.configRevision &&
+    a.credentialVersion === b.credentialVersion &&
+    a.providerId === b.providerId &&
+    a.modelId === b.modelId,
+  );
+}
 const savedMagpieSource = (config: JsonObject): CompanionMagpieSource =>
   config['magpieSource'] === 'local-gateway' ? 'local-gateway' : 'handoff';
-function body(
-  value: unknown,
-  required: string[],
-  optional: string[] = [],
-): Record<string, unknown> {
-  const checked = jsonPreflight(value);
-  if (
-    !checked.ok ||
-    checked.value === null ||
-    typeof checked.value !== 'object' ||
-    Array.isArray(checked.value)
-  )
-    throw new KernelFault('invalid-input');
-  const record = checked.value;
-  if (
-    !required.every((key) => Object.hasOwn(record, key)) ||
-    Object.keys(record).some((key) => !required.includes(key) && !optional.includes(key))
-  )
-    throw new KernelFault('invalid-input');
-  return record;
-}
+const unlinkedImages: CompanionImageCatalog = {
+  status: 'unlinked',
+  connectorId: null,
+  defaultModelId: null,
+  models: [],
+};
+const readPluginData = { kind: 'files', scope: 'plugin-data', access: 'read' } as const;
 function problem(error: unknown): KernelError {
   if (error instanceof KernelFault) return error.error;
   if (error instanceof CredentialError) return makeError(error.code, false);
@@ -86,23 +108,42 @@ function problem(error: unknown): KernelError {
   );
 }
 interface CredentialSlot {
-  target: string;
+  readonly baseUrl: string | null;
+  readonly authMode: ResponsesConnectionSettings['authMode'] | null;
   version: string;
   value: string | undefined;
-  source: 'none' | 'environment' | 'memory';
+  source: 'none' | 'environment' | 'memory' | 'stored';
+  readonly vaultKey?: string;
 }
+
+const hasCredential = (slot: CredentialSlot): boolean =>
+  slot.source === 'stored' || slot.value !== undefined;
+
+type ModelSwitchRequest = AgentModelSelection & { readonly providerId?: string };
+type SwitchTarget = {
+  readonly selection: AgentModelSelection;
+  readonly command?: Omit<CompanionModelSaveCommand, 'commandId'>;
+};
+type ModelCheckRun = { readonly abort: AbortController; readonly work: Promise<void> };
 
 export class ModelConnectionController {
   readonly connections: ModelConnections;
+  readonly imageProvider: ImageModelProvider | undefined;
   private readonly processGeneration = randomUUID();
   private readonly slots = new Map<string, CredentialSlot>();
-  private readonly redactor = new SecretRedactor();
+  private readonly manualSlots = new Map<string, CredentialSlot>();
+  private activeManualSlot: CredentialSlot | undefined;
+  private readonly lifetime = new AbortController();
+  private magpieSignal: AbortSignal | undefined;
+  private imageCatalog: CompanionImageCatalog = unlinkedImages;
+  private imageCatalogSource: { owner: OwnerRef; epoch: number } | undefined;
   private appliedKey: string | null = null;
   private appliedCredentialVersion: string | null = null;
   private check: CompanionModelCheckView = emptyModelCheck(false);
+  private diagnosticCheck: CompanionModelCheckView | null = null;
   private error: KernelError | null = null;
-  private checking: Promise<void> | undefined;
-  private checkAbort: AbortController | undefined;
+  private checkRun: ModelCheckRun | undefined;
+  private diagnosticRun: ModelCheckRun | undefined;
   private closed = false;
 
   constructor(
@@ -114,6 +155,12 @@ export class ModelConnectionController {
       Partial<Record<CompanionMagpieSource, string | undefined>>
     > = {},
     private readonly desktopOwned = false,
+    private readonly redactor = new SecretRedactor(),
+    imageProvider?: ImageModelProvider,
+    private readonly modelCredentials?: {
+      readonly broker: CredentialBroker;
+      readonly store: FileConfigStore;
+    },
   ) {
     this.connections = new ModelConnections(
       host,
@@ -127,18 +174,10 @@ export class ModelConnectionController {
           if (!participationTransport) throw new KernelFault('not-ready');
           return participationTransport(owner, baseUrl);
         }
-        const slot = this.slots.get(key);
+        const slot = key === MANUAL_CONNECTION ? this.activeManualSlot : this.slots.get(key);
         if (!slot) throw new KernelFault('not-ready');
-        const auth = JSON.parse(slot.target) as [string, string | null, string | null];
-        if (auth[1] !== baseUrl) throw new KernelFault('permission-denied');
-        const apiKey = auth[2] === 'local-client-id' ? MAGPIE_LOCAL_CLIENT_ID : slot.value;
-        if (!apiKey) throw new KernelFault('not-ready');
-        const providerFactory = this.connections.registration(key).connection.nativeProvider;
-        return createAuthorizedModelClient(host, owner.pluginId, {
-          baseUrl,
-          apiKey,
-          ...(providerFactory ? { providerFactory } : {}),
-        });
+        if (slot.baseUrl !== baseUrl) throw new KernelFault('permission-denied');
+        return this.modelClient(key, baseUrl, slot);
       },
       async (key, config, revision) => {
         if (key === MAGPIE_CONNECTION && config['magpieManaged'] === true) {
@@ -146,6 +185,56 @@ export class ModelConnectionController {
         }
       },
     );
+    this.imageProvider = imageProvider && {
+      catalog: (signal) =>
+        this.withImageSource(signal, async (sourceSignal) => {
+          const checked = validateCompanionImageCatalog(await imageProvider.catalog(sourceSignal));
+          if (!checked.ok || this.redactor.containsValue(checked.value))
+            throw new KernelFault('unavailable');
+          return checked.value;
+        }),
+      generate: (request, signal) =>
+        this.withImageSource(signal, (sourceSignal) =>
+          imageProvider.generate(request, sourceSignal),
+        ),
+    };
+  }
+
+  isApplyingManual(): boolean {
+    return this.appliedKey === MANUAL_CONNECTION;
+  }
+
+  private storedCredential(slot: CredentialSlot): StoredModelCredential | undefined {
+    if (slot.source !== 'stored' || !slot.vaultKey || !this.modelCredentials) return undefined;
+    return {
+      broker: this.modelCredentials.broker,
+      key: slot.vaultKey,
+      keys: [...this.manualSlots.values()].flatMap(({ vaultKey }) => (vaultKey ? [vaultKey] : [])),
+    };
+  }
+
+  private modelClient(key: string, baseUrl: string, slot: CredentialSlot, direct = false) {
+    const { manifest, connection } = this.connections.registration(key);
+    const stored = this.storedCredential(slot);
+    const apiKey =
+      slot.authMode === 'local-client-id'
+        ? key === MANUAL_CONNECTION
+          ? null
+          : MAGPIE_LOCAL_CLIENT_ID
+        : slot.value;
+    if (!stored && apiKey === undefined) throw new KernelFault('not-ready');
+    return createAuthorizedModelClient(this.host, manifest.id, {
+      baseUrl,
+      redactor: this.redactor,
+      ...(connection.nativeProvider ? { providerFactory: connection.nativeProvider } : {}),
+      ...(direct ? { sourcePermissions: [readPluginData] } : {}),
+      ...(stored ? { stored } : { apiKey: apiKey ?? null }),
+    });
+  }
+
+  private async ensureManualSource(pluginId: string): Promise<void> {
+    this.requireSource(pluginId);
+    if (!this.host.isEnabled(pluginId)) await this.host.setEnabled(pluginId, true);
   }
 
   private magpieFeed(source: CompanionMagpieSource, requested = false): Promise<MagpieCatalogFeed> {
@@ -177,7 +266,7 @@ export class ModelConnectionController {
       this.check.binding.configRevision === revision
     ) {
       this.check = emptyModelCheck(true);
-      this.checkAbort?.abort();
+      this.checkRun?.abort.abort();
       this.runtime.notify();
     }
     return available;
@@ -191,6 +280,59 @@ export class ModelConnectionController {
     if (current.config['magpieManaged'] === true && savedMagpieSource(current.config) === source)
       await this.magpieAvailable(current.config, current.revision, feed);
     return feed.catalog;
+  }
+
+  imageCatalogView(): CompanionImageCatalog {
+    const source = this.imageCatalogSource;
+    const policy = source && this.host.permissionControl.inspect(identity(source.owner.pluginId));
+    return source && this.host.manager.isActive(source.owner) && policy?.epoch === source.epoch
+      ? this.imageCatalog
+      : unlinkedImages;
+  }
+
+  async readImageCatalog(): Promise<CompanionImageCatalog> {
+    const { manifest } = this.connections.registration(MAGPIE_CONNECTION);
+    this.requireSource(manifest.id);
+    if (!this.imageProvider) return unlinkedImages;
+    const owner = this.host.owner(manifest.id);
+    const policy = this.host.permissionControl.inspect(identity(manifest.id));
+    if (!policy) throw new KernelFault('permission-denied');
+    const catalog = await this.imageProvider.catalog();
+    if (
+      !this.host.manager.isActive(owner) ||
+      this.host.permissionControl.inspect(identity(manifest.id))?.epoch !== policy.epoch
+    )
+      throw new KernelFault('cancelled');
+    const changed = !equal(catalog, this.imageCatalogView());
+    this.imageCatalog = catalog;
+    this.imageCatalogSource = { owner, epoch: policy.epoch };
+    if (changed) this.runtime.notify();
+    return catalog;
+  }
+
+  private async withImageSource<T>(
+    caller: AbortSignal | undefined,
+    run: (sourceSignal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const { manifest } = this.connections.registration(MAGPIE_CONNECTION);
+    this.requireSource(manifest.id);
+    const activation = this.magpieSignal;
+    if (!activation || activation.aborted) throw new KernelFault('not-ready');
+    return withSourceAuthority(
+      this.host,
+      manifest.id,
+      [readPluginData],
+      async (sourceSignal) => {
+        this.requireSource(manifest.id);
+        const result = await run(sourceSignal);
+        if (sourceSignal.aborted) throw new KernelFault('cancelled');
+        this.requireSource(manifest.id);
+        return result;
+      },
+      {
+        signal: AbortSignal.any([activation, this.lifetime.signal, ...(caller ? [caller] : [])]),
+      },
+    );
   }
 
   async admitForeground(): Promise<void> {
@@ -207,18 +349,110 @@ export class ModelConnectionController {
     return `${this.processGeneration}:${randomUUID()}`;
   }
 
-  private slot(key: string, description: ModelConnectionDescription): CredentialSlot {
-    const target = JSON.stringify([
-      key,
-      description.settings?.baseUrl ?? null,
-      description.settings?.authMode ?? null,
-    ]);
-    let slot = this.slots.get(key);
-    if (!slot || slot.target !== target) {
-      slot = { target, version: this.version(), value: undefined, source: 'none' };
-      this.slots.set(key, slot);
+  private slot(
+    slots: Map<string, CredentialSlot>,
+    key: string,
+    baseUrl: CredentialSlot['baseUrl'],
+    authMode: CredentialSlot['authMode'],
+    persistentKey?: string,
+  ): CredentialSlot {
+    let slot = slots.get(key);
+    if (!slot || slot.baseUrl !== baseUrl || slot.authMode !== authMode) {
+      slot = {
+        baseUrl,
+        authMode,
+        version: this.version(),
+        value: undefined,
+        source: 'none',
+        ...(persistentKey === undefined ? {} : { vaultKey: persistentKey }),
+      };
+      slots.set(key, slot);
     }
     return slot;
+  }
+
+  private async providerSlots(
+    providers: readonly ManualProviderProfile[],
+    pluginId: string,
+  ): Promise<Map<string, CredentialSlot>> {
+    const slots = new Map<string, CredentialSlot>();
+    for (const provider of providers) {
+      const key = vaultKey(provider);
+      const requiresKey = provider.authMode === 'api-key';
+      const slot = this.slot(
+        this.manualSlots,
+        key,
+        provider.baseUrl,
+        requiresKey ? 'gateway-key' : 'local-client-id',
+        requiresKey && this.modelCredentials ? key : undefined,
+      );
+      slots.set(provider.id, slot);
+    }
+    await Promise.all(
+      [...slots.values()].map(async (slot) => {
+        if (!slot.vaultKey || !this.modelCredentials) return;
+        const version = slot.version;
+        const available = await this.modelCredentials.broker.hasSecret(
+          identity(pluginId),
+          slot.vaultKey,
+        );
+        const source = available ? 'stored' : 'none';
+        if (slot.version === version && slot.source !== source) {
+          slot.source = source;
+          slot.version = this.version();
+        }
+      }),
+    );
+    return slots;
+  }
+
+  private async reconcileVaultKeys(
+    pluginId: string,
+    active?: ReadonlySet<string>,
+    added: Iterable<string> = [],
+  ): Promise<void> {
+    if (!this.modelCredentials) return;
+    const { broker, store } = this.modelCredentials;
+    const record = await store.read(vaultJournal);
+    const tracked = record ? record.data['trackedKeys'] : [];
+    if (
+      (record && record.schemaVersion !== 1) ||
+      !Array.isArray(tracked) ||
+      !tracked.every(
+        (key): key is string => typeof key === 'string' && /^manual-[a-f0-9]{32}$/.test(key),
+      )
+    )
+      throw new KernelFault('not-ready');
+
+    // The committed provider config decides which registered keys are pending deletion.
+    const keys = new Set([...tracked, ...added]);
+    if (!keys.size) return;
+    const currentKeys =
+      active ??
+      manualVaultKeys((await this.configured(MANUAL_CONNECTION)).description.manual?.providers);
+    for (const key of keys) {
+      if (currentKeys.has(key)) continue;
+      await broker.deleteSecret(identity(pluginId), key);
+      keys.delete(key);
+    }
+    const next = [...keys];
+    if (equal(tracked, next)) return;
+    const revision = record?.revision ?? null;
+    const saved = await store.compareAndSet(vaultJournal, revision, {
+      ...vaultJournal,
+      format: 1,
+      schemaVersion: 1,
+      revision: (revision ?? 0) + 1,
+      data: { trackedKeys: next },
+    });
+    if (!saved) throw new KernelFault('conflict');
+  }
+
+  private requireSource(pluginId: string): void {
+    if (!this.host.verifySource(pluginId)) throw new KernelFault('package-changed');
+    const policy = this.host.permissionControl.inspect(identity(pluginId));
+    if (!policy || policy.blocked || policy.preset === 'deny')
+      throw new KernelFault('permission-denied');
   }
 
   private async configured(key: string): Promise<{
@@ -226,6 +460,7 @@ export class ModelConnectionController {
     revision: number;
     description: ModelConnectionDescription;
     slot: CredentialSlot;
+    providerSlots: ReadonlyMap<string, CredentialSlot>;
   }> {
     const registration = this.connections.registration(key);
     if (this.connections.purpose(key) !== 'foreground') throw new KernelFault('invalid-input');
@@ -235,9 +470,26 @@ export class ModelConnectionController {
     const description = validateModelConnectionDescription(
       registration.connection.describeConfig(snapshot.value.data),
     );
-    if (this.redactor.contains(JSON.stringify(description))) throw new KernelFault('invalid-input');
-    const slot = this.slot(key, description);
-    return { config: snapshot.value.data, revision: snapshot.value.revision, description, slot };
+    if (this.redactor.containsValue(description)) throw new KernelFault('invalid-input');
+    const providerSlots =
+      key === MANUAL_CONNECTION
+        ? await this.providerSlots(description.manual?.providers ?? [], registration.manifest.id)
+        : new Map<string, CredentialSlot>();
+    const slot =
+      providerSlots.get(description.manual?.activeProviderId ?? '') ??
+      this.slot(
+        this.slots,
+        key,
+        description.settings?.baseUrl ?? null,
+        description.settings?.authMode ?? null,
+      );
+    return {
+      config: snapshot.value.data,
+      revision: snapshot.value.revision,
+      description,
+      slot,
+      providerSlots,
+    };
   }
 
   private async desired(): Promise<{
@@ -299,34 +551,80 @@ export class ModelConnectionController {
   }
 
   isChecking(): boolean {
-    return this.checking !== undefined;
+    return this.checkRun !== undefined;
+  }
+
+  private clearDiagnosticCheck(connectorId: string, providerId?: string): void {
+    const binding = this.diagnosticCheck?.binding;
+    if (binding?.connectorId !== connectorId || (providerId && binding.providerId !== providerId))
+      return;
+    this.diagnosticCheck = null;
+    this.diagnosticRun?.abort.abort();
   }
 
   async initialize(): Promise<void> {
     const desired = await this.desired();
-    this.connections.select(desired.connectorId);
+    if (this.modelCredentials) {
+      const { manifest } = this.connections.registration(MANUAL_CONNECTION);
+      await this.reconcileVaultKeys(manifest.id);
+    }
     try {
-      await this.activateConnection(desired.connectorId);
+      await this.activateSources(desired.connectorId, desired.data['disabledPlugins']);
       if (desired.mode === 'scripted' && !this.appliedKey) this.error = null;
     } catch (error) {
       this.error = problem(error);
     }
   }
 
+  bindMagpieActivation(signal: AbortSignal): boolean {
+    this.magpieSignal = signal;
+    return this.appliedKey === MAGPIE_CONNECTION;
+  }
+
+  private async activateSources(key: string, disabled: JsonObject[string] | undefined) {
+    const { manifest } = this.connections.registration(MAGPIE_CONNECTION);
+    const magpieDisabled = Array.isArray(disabled) && disabled.includes(manifest.id);
+    this.connections.select(key);
+    if (key === MAGPIE_CONNECTION && magpieDisabled) {
+      this.error = makeError('not-ready');
+    } else {
+      await this.activateConnection(key);
+    }
+    if (
+      !this.imageProvider ||
+      magpieDisabled ||
+      this.host.isEnabled(manifest.id) ||
+      this.host.isUnavailable(manifest.id)
+    )
+      return;
+    const policy = this.host.permissionControl.inspect(identity(manifest.id));
+    if (policy && !policy.blocked && policy.preset !== 'deny')
+      await this.host.setEnabled(manifest.id, true);
+  }
+
   private async activateConnection(key: string): Promise<void> {
     const current = await this.configured(key);
     if (
       !current.description.model ||
-      (current.description.credentialRequired && !current.slot.value)
+      (current.description.credentialRequired && !hasCredential(current.slot))
     ) {
       this.error = makeError('not-ready');
       return;
     }
+    if (key === MAGPIE_CONNECTION || key === MANUAL_CONNECTION) {
+      const { manifest } = this.connections.registration(key);
+      // Image-only and manual diagnostic activations have no text binding to reuse.
+      if (this.host.isEnabled(manifest.id) && !this.connections.binding(key))
+        await this.connections.disable(key);
+    }
     // Retain the attempted owner even on activation failure: pending_restart blocks replacement.
     this.appliedKey = key;
+    this.activeManualSlot = key === MANUAL_CONNECTION ? current.slot : undefined;
     await this.connections.enable(key);
     if (!this.connections.binding(key)) throw new KernelFault('not-ready');
     this.appliedCredentialVersion = current.slot.version;
+    if (sameBinding(this.diagnosticCheck?.binding, this.configuredBinding(key, current)))
+      this.clearDiagnosticCheck(key);
     this.error = null;
   }
 
@@ -335,12 +633,12 @@ export class ModelConnectionController {
     if (this.appliedKey) await this.connections.disable(this.appliedKey);
     this.appliedKey = null;
     this.appliedCredentialVersion = null;
+    this.activeManualSlot = undefined;
   }
 
   private async activate(): Promise<void> {
     const desired = await this.desired();
-    this.connections.select(desired.connectorId);
-    await this.activateConnection(desired.connectorId);
+    await this.activateSources(desired.connectorId, desired.data['disabledPlugins']);
     if (desired.mode === 'scripted' || this.appliedKey) await this.runtime.activateForeground();
     if (desired.mode === 'scripted' && !this.appliedKey) this.error = null;
     this.runtime.notify();
@@ -362,6 +660,51 @@ export class ModelConnectionController {
     return { mode: 'model', model: binding.model, client: this.connections.clientFor(owner) };
   }
 
+  async supportsImages(): Promise<boolean> {
+    if (!this.appliedKey) return true;
+    const current = await this.configured(this.appliedKey);
+    if (this.appliedKey === MAGPIE_CONNECTION && current.config['magpieManaged'] === true) {
+      const { catalog } = await this.magpieFeed(savedMagpieSource(current.config));
+      return (
+        catalog.models.find(({ id }) => id === current.description.model)?.capabilities
+          ?.supportsImages ?? true
+      );
+    }
+    return current.description.capabilities?.supportsImages ?? true;
+  }
+
+  private credentialView(
+    slot: CredentialSlot,
+    required: boolean,
+    writable: boolean,
+  ): CompanionModelConnectorView['credential'] {
+    return {
+      required,
+      available: !required || hasCredential(slot),
+      source: required
+        ? slot.source
+        : slot.authMode === 'local-client-id'
+          ? 'local-client-id'
+          : 'not-required',
+      version: slot.version,
+      writable,
+    };
+  }
+
+  private configuredBinding(
+    connectorId: string,
+    { revision, slot, description }: Awaited<ReturnType<ModelConnectionController['configured']>>,
+  ): CompanionModelBindingView {
+    const { activeProviderId, activeModelId } = description.manual ?? {};
+    return {
+      connectorId,
+      configRevision: revision,
+      credentialVersion: slot.version,
+      ...(activeProviderId ? { providerId: activeProviderId } : {}),
+      ...(activeModelId ? { modelId: activeModelId } : {}),
+    };
+  }
+
   async view(): Promise<CompanionModelView> {
     const desired = await this.desired();
     const connectors: CompanionModelConnectorView[] = [];
@@ -372,20 +715,24 @@ export class ModelConnectionController {
       try {
         const current = await this.configured(key);
         const { description, slot } = current;
-        const magpie =
+        const source = savedMagpieSource(current.config);
+        const feed =
           key === MAGPIE_CONNECTION && current.config['magpieManaged'] === true
-            ? {
-                available: await this.magpieAvailable(current.config, current.revision),
-                ...(savedMagpieSource(current.config) === 'local-gateway'
-                  ? { source: 'local-gateway' as const }
-                  : {}),
-              }
+            ? await this.magpieFeed(source)
             : undefined;
+        const magpie = feed
+          ? {
+              available: await this.magpieAvailable(current.config, current.revision, feed),
+              ...(source === 'local-gateway' ? { source: 'local-gateway' as const } : {}),
+            }
+          : undefined;
         if (key === desired.connectorId) {
           selected = current;
           selectedAvailable = magpie?.available ?? true;
         }
-        const noSecret = !description.credentialRequired;
+        const capabilities =
+          feed?.catalog.models.find(({ id }) => id === description.model)?.capabilities ??
+          description.capabilities;
         connectors.push({
           id: key,
           label: description.label,
@@ -394,25 +741,27 @@ export class ModelConnectionController {
           settings: magpie ? null : description.settings,
           model: description.model,
           ...(magpie ? { magpie } : {}),
-          credential: {
-            required: description.credentialRequired,
-            available: noSecret || Boolean(slot.value),
-            source: noSecret
-              ? description.settings?.authMode === 'local-client-id'
-                ? 'local-client-id'
-                : 'not-required'
-              : slot.source,
-            version: slot.version,
-            writable: description.credentialWritable,
-          },
+          credential: this.credentialView(
+            slot,
+            description.credentialRequired,
+            description.credentialWritable,
+          ),
+          ...(description.manual === undefined ? {} : { manual: description.manual }),
+          ...(key === MANUAL_CONNECTION
+            ? {
+                providerCredentials: Object.fromEntries(
+                  [...current.providerSlots].map(([id, provider]) => {
+                    const requiresKey = provider.authMode === 'gateway-key';
+                    return [id, this.credentialView(provider, requiresKey, requiresKey)];
+                  }),
+                ),
+              }
+            : {}),
+          ...(capabilities ? { capabilities } : {}),
         });
       } catch (error) {
         if (key === desired.connectorId) sourceError = problem(error);
-        let slot = this.slots.get(key);
-        if (!slot) {
-          slot = { target: '', version: this.version(), value: undefined, source: 'none' };
-          this.slots.set(key, slot);
-        }
+        const slot = this.slots.get(key) ?? this.slot(this.slots, key, null, null);
         connectors.push({
           id: key,
           label: (registration.manifest.displayName['en'] ?? registration.manifest.id).slice(0, 80),
@@ -437,31 +786,23 @@ export class ModelConnectionController {
         )
       : null;
     const allowed = !sourceError && policy && !policy.blocked && policy.preset !== 'deny';
+    const selectedBinding = selected && this.configuredBinding(desired.connectorId, selected);
     const applied: CompanionModelBindingView | null =
       allowed &&
       selectedAvailable &&
-      selected &&
-      binding &&
-      binding.revision === selected.revision &&
+      selectedBinding &&
+      binding?.revision === selectedBinding.configRevision &&
       this.appliedKey === desired.connectorId &&
-      this.appliedCredentialVersion === selected.slot.version
-        ? {
-            connectorId: desired.connectorId,
-            configRevision: binding.revision,
-            credentialVersion: selected.slot.version,
-          }
+      this.appliedCredentialVersion === selectedBinding.credentialVersion
+        ? selectedBinding
         : null;
     if (
-      !this.checking &&
-      this.check.binding &&
-      (!selected ||
-        this.check.binding.connectorId !== desired.connectorId ||
-        this.check.binding.configRevision !== selected.revision ||
-        this.check.binding.credentialVersion !== selected.slot.version ||
-        (this.check.state === 'verified' && !applied))
+      !this.check.binding ||
+      (!this.isChecking() &&
+        (!sameBinding(this.check.binding, selectedBinding) ||
+          (this.check.state === 'verified' && !applied)))
     )
       this.check = emptyModelCheck(Boolean(selected?.description.model));
-    if (!this.check.commandId) this.check = emptyModelCheck(Boolean(selected?.description.model));
     return {
       profileRevision: desired.profileRevision,
       desired: { mode: desired.mode, connectorId: desired.connectorId },
@@ -469,6 +810,7 @@ export class ModelConnectionController {
       enabled: Boolean(applied && desired.mode === 'model' && this.runtime.isModelEnabled()),
       connectors,
       check: this.check,
+      ...(this.diagnosticCheck ? { diagnosticCheck: this.diagnosticCheck } : {}),
       error:
         sourceError ??
         (policy && (policy.blocked || policy.preset === 'deny')
@@ -478,48 +820,12 @@ export class ModelConnectionController {
     };
   }
 
-  async save(input: unknown): Promise<CompanionModelCommandResult> {
-    const record = body(
-      input,
-      ['commandId', 'expectedProfileRevision', 'connectorId', 'expectedConfigRevision', 'mode'],
-      ['config', 'magpie'],
-    );
-    if (
-      !id(record['commandId']) ||
-      typeof record['connectorId'] !== 'string' ||
-      !revision(record['expectedProfileRevision']) ||
-      !revision(record['expectedConfigRevision']) ||
-      (record['mode'] !== 'scripted' && record['mode'] !== 'model')
-    )
-      throw new KernelFault('invalid-input');
-    const manual = record['config'];
-    if (
-      Object.hasOwn(record, 'config') &&
-      (manual === null ||
-        typeof manual !== 'object' ||
-        Array.isArray(manual) ||
-        (record['connectorId'] === MAGPIE_CONNECTION &&
-          (Object.hasOwn(manual, 'magpieManaged') || Object.hasOwn(manual, 'magpieSource'))))
-    )
-      throw new KernelFault('invalid-input');
-    if (Object.hasOwn(record, 'magpie')) {
-      const selection = body(record['magpie'], ['catalogRevision', 'modelId'], ['source']);
-      if (
-        Object.hasOwn(record, 'config') ||
-        record['connectorId'] !== MAGPIE_CONNECTION ||
-        record['mode'] !== 'model' ||
-        (Object.hasOwn(selection, 'source') && !isCompanionMagpieSource(selection['source'])) ||
-        typeof selection['catalogRevision'] !== 'string' ||
-        !selection['catalogRevision'] ||
-        selection['catalogRevision'].length > 128 ||
-        typeof selection['modelId'] !== 'string' ||
-        !selection['modelId'] ||
-        selection['modelId'].length > 128
-      )
-        throw new KernelFault('invalid-input');
-    }
-    const command = record as unknown as CompanionModelSaveCommand;
-    if (this.desktopOwned && command.mode === 'scripted')
+  async save(input: unknown, signal?: AbortSignal): Promise<CompanionModelCommandResult> {
+    const checked = validateCompanionModelSaveCommand(input);
+    if (!checked.ok) throw new KernelFault(checked.error.code);
+    const command = checked.value;
+    const activate = command.activate !== false;
+    if (activate && this.desktopOwned && command.mode === 'scripted')
       throw new KernelFault('permission-denied');
     return this.runtime.withModelControl(async () => {
       let applicationChanged = false;
@@ -529,7 +835,7 @@ export class ModelConnectionController {
         const lookup = {
           commandId: command.commandId,
           kind: 'model.save',
-          payload: record as JsonObject,
+          payload: command as unknown as JsonObject,
         };
         const known = await this.runtime.state('getCommand', lookup);
         if (
@@ -566,9 +872,10 @@ export class ModelConnectionController {
         const description = validateModelConnectionDescription(
           registration.connection.describeConfig(config),
         );
-        if (description.settings) config = { ...config, ...description.settings };
-        if (this.redactor.contains(JSON.stringify(config)))
-          throw new KernelFault('permission-denied');
+        if (command.connectorId === MANUAL_CONNECTION)
+          config = description.manual as unknown as JsonObject;
+        else if (description.settings) config = { ...config, ...description.settings };
+        if (this.redactor.containsValue(config)) throw new KernelFault('permission-denied');
         const definition = this.host.configs.definition(identity(registration.manifest.id));
         if (!definition?.validate(config).ok) throw new KernelFault('invalid-input');
         if (
@@ -580,21 +887,72 @@ export class ModelConnectionController {
         const savedMode = this.desktopOwned ? desired.data['modelMode'] : desired.mode;
         const desiredMatches =
           desired.connectorId === command.connectorId && savedMode === command.mode;
-        if (known && !desiredMatches && desired.profileRevision !== command.expectedProfileRevision)
+        if (
+          activate &&
+          known &&
+          !desiredMatches &&
+          desired.profileRevision !== command.expectedProfileRevision
+        )
           throw new KernelFault('conflict');
+        if (activate && command.connectorId === MANUAL_CONNECTION && command.mode === 'model') {
+          if (!description.model) throw new KernelFault('not-ready');
+          if (description.credentialRequired) {
+            const previous = current.description.manual?.providers.find(
+              ({ id, baseUrl, authMode }) =>
+                id === description.manual?.activeProviderId &&
+                baseUrl === description.settings?.baseUrl &&
+                authMode === 'api-key',
+            );
+            const slot = previous && current.providerSlots.get(previous.id);
+            if (!slot || !hasCredential(slot)) throw new KernelFault('not-ready');
+          }
+        }
+        if (signal?.aborted) throw new KernelFault('cancelled');
         const receipt = known ?? (await this.runtime.state('recordCommand', lookup));
-        if (!equal(config, current.config)) {
+        if (signal?.aborted) throw new KernelFault('cancelled');
+        const configChanged = !equal(config, current.config);
+        const manualChanged = command.connectorId === MANUAL_CONNECTION && configChanged;
+        const nextProviders = description.manual?.providers ?? [];
+        const nextAuthKeys = manualVaultKeys(nextProviders);
+        if (command.connectorId === MANUAL_CONNECTION && this.modelCredentials) {
+          const pluginId = registration.manifest.id;
+          const previousAuthKeys = manualVaultKeys(current.description.manual?.providers);
+          const retired = [...previousAuthKeys].filter((key) => !nextAuthKeys.has(key));
+          // Register retiring keys before the config commit, including legacy unregistered keys.
+          await this.reconcileVaultKeys(pluginId, previousAuthKeys, retired);
+          for (const key of nextAuthKeys) {
+            // A new target starts empty even if a legacy save left unregistered ciphertext.
+            if (!previousAuthKeys.has(key))
+              await this.modelCredentials.broker.deleteSecret(identity(pluginId), key);
+          }
+        }
+        if (configChanged) {
           const saved = await this.host.configs.save(
             identity(registration.manifest.id),
             config,
             current.revision,
           );
           if (!saved.ok) throw new KernelFault(saved.error.code);
+          if (saved.value.snapshot.revision !== current.revision)
+            this.clearDiagnosticCheck(command.connectorId);
           applicationChanged =
             desired.connectorId === command.connectorId &&
             saved.value.snapshot.revision !== current.revision;
+          if (manualChanged) {
+            const nextByKey = new Map(
+              nextProviders.map((provider) => [vaultKey(provider), provider]),
+            );
+            for (const provider of current.description.manual?.providers ?? []) {
+              const key = vaultKey(provider);
+              if (nextByKey.get(key)?.authMode === provider.authMode) continue;
+              this.manualSlots.delete(key);
+            }
+            if (!applicationChanged && this.host.isEnabled(registration.manifest.id))
+              await this.host.setEnabled(registration.manifest.id, false);
+            await this.reconcileVaultKeys(registration.manifest.id, nextAuthKeys);
+          }
         }
-        if (!desiredMatches) {
+        if (activate && !desiredMatches) {
           const saved = await this.host.configs.save(
             identity(COMPANION_HOST_ID),
             { ...desired.data, modelConnection: command.connectorId, modelMode: command.mode },
@@ -603,12 +961,19 @@ export class ModelConnectionController {
           if (!saved.ok) throw new KernelFault(saved.error.code);
           applicationChanged = true;
         }
+        const retryApplication =
+          known &&
+          desired.connectorId === command.connectorId &&
+          this.appliedKey === command.connectorId &&
+          !this.connections.binding(command.connectorId);
+        if (!activate && !applicationChanged && !retryApplication)
+          return { receipt, view: await this.view() };
         this.check = emptyModelCheck(Boolean(description.model));
         applicationChanged = true;
         // Once the new selection commits, retire its predecessor's key before cleanup can fail.
         // Broker-owned native work remains tracked and physically drained by retire().
         if (desired.connectorId !== command.connectorId) {
-          this.retireCredential(desired.connectorId);
+          if (desired.connectorId !== MANUAL_CONNECTION) this.retireCredential(desired.connectorId);
           this.connections.invalidate(desired.connectorId);
         }
         await this.retire();
@@ -622,41 +987,58 @@ export class ModelConnectionController {
   }
 
   async credential(input: unknown): Promise<CompanionModelView> {
-    const record = body(input, [
-      'connectorId',
-      'expectedConfigRevision',
-      'expectedCredentialVersion',
-      'apiKey',
-    ]);
-    if (
-      typeof record['connectorId'] !== 'string' ||
-      !revision(record['expectedConfigRevision']) ||
-      typeof record['expectedCredentialVersion'] !== 'string' ||
-      record['expectedCredentialVersion'].length > 128
-    )
-      throw new KernelFault('invalid-input');
-    const command = record as unknown as CompanionModelCredentialCommand;
+    const checked = validateCompanionModelCredentialCommand(input);
+    if (!checked.ok) throw new KernelFault(checked.error.code);
+    const command = checked.value;
     if (command.apiKey !== null) this.validateKey(command.apiKey);
+    if (command.providerId !== undefined && command.connectorId !== MANUAL_CONNECTION)
+      throw new KernelFault('invalid-input');
     return this.runtime.withModelControl(async () => {
       let applicationChanged = false;
       try {
         const desired = await this.desired();
         const current = await this.configured(command.connectorId);
+        const manual = command.connectorId === MANUAL_CONNECTION;
+        const providerId = command.providerId ?? current.description.manual?.activeProviderId;
+        const slot = manual ? current.providerSlots.get(providerId ?? '') : current.slot;
         if (
-          desired.connectorId !== command.connectorId ||
+          (!manual && desired.connectorId !== command.connectorId) ||
+          !slot ||
           current.revision !== command.expectedConfigRevision ||
-          current.slot.version !== command.expectedCredentialVersion
+          slot.version !== command.expectedCredentialVersion
         )
           throw new KernelFault('conflict');
-        if (!current.description.credentialWritable) throw new KernelFault('permission-denied');
-        applicationChanged = true;
-        await this.retire();
-        if (command.apiKey !== null) this.redactor.add(command.apiKey);
-        current.slot.value = command.apiKey ?? undefined;
-        current.slot.source = command.apiKey === null ? 'none' : 'memory';
-        current.slot.version = this.version();
-        this.check = emptyModelCheck(Boolean(current.description.model));
-        await this.activate();
+        if (!(manual ? slot.authMode === 'gateway-key' : current.description.credentialWritable))
+          throw new KernelFault('permission-denied');
+        const active = desired.connectorId === command.connectorId && current.slot === slot;
+        if (slot.vaultKey && this.modelCredentials) {
+          const pluginId = this.connections.registration(command.connectorId).manifest.id;
+          const { broker } = this.modelCredentials;
+          if (command.apiKey === null) await broker.deleteSecret(identity(pluginId), slot.vaultKey);
+          else {
+            await this.reconcileVaultKeys(
+              pluginId,
+              manualVaultKeys(current.description.manual?.providers),
+              [slot.vaultKey],
+            );
+            await broker.setSecret(identity(pluginId), slot.vaultKey, command.apiKey);
+          }
+          slot.value = undefined;
+          slot.source = command.apiKey === null ? 'none' : 'stored';
+        } else {
+          if (command.apiKey !== null) this.redactor.add(command.apiKey);
+          slot.value = command.apiKey ?? undefined;
+          slot.source = command.apiKey === null ? 'none' : 'memory';
+        }
+        slot.version = this.version();
+        this.clearDiagnosticCheck(command.connectorId, providerId ?? undefined);
+        if (active) {
+          applicationChanged = true;
+          this.connections.invalidate(command.connectorId);
+          await this.retire();
+          this.check = emptyModelCheck(Boolean(current.description.model));
+          await this.activate();
+        }
         return this.view();
       } catch (error) {
         if (applicationChanged) this.error = problem(error);
@@ -665,26 +1047,241 @@ export class ModelConnectionController {
     });
   }
 
-  async test(input: unknown): Promise<CompanionModelCommandResult> {
-    const record = body(input, [
-      'commandId',
-      'connectorId',
-      'expectedConfigRevision',
-      'expectedCredentialVersion',
-    ]);
+  async fetchModels(input: unknown): Promise<CompanionModelFetchResult> {
+    const checked = validateCompanionModelFetchCommand(input);
+    if (!checked.ok) throw new KernelFault(checked.error.code);
+    const { providerId, expectedConfigRevision, expectedCredentialVersion } = checked.value;
+    const { manifest } = this.connections.registration(MANUAL_CONNECTION);
+    this.requireSource(manifest.id);
+    const current = await this.configured(MANUAL_CONNECTION);
+    const provider = current.description.manual?.providers.find(({ id }) => id === providerId);
+    const slot = current.providerSlots.get(providerId);
     if (
-      !id(record['commandId']) ||
-      typeof record['connectorId'] !== 'string' ||
-      !revision(record['expectedConfigRevision']) ||
-      typeof record['expectedCredentialVersion'] !== 'string' ||
-      record['expectedCredentialVersion'].length > 128
+      !provider ||
+      !slot ||
+      current.revision !== expectedConfigRevision ||
+      slot.version !== expectedCredentialVersion
     )
+      throw new KernelFault('conflict');
+    const fetch = (signal: AbortSignal, apiKey?: string) =>
+      fetchManualProviderModels({
+        baseUrl: provider.baseUrl,
+        authMode: provider.authMode,
+        ...(apiKey === undefined ? {} : { apiKey }),
+        signal,
+      });
+    const stored = this.storedCredential(slot);
+    if (stored && !this.host.isEnabled(manifest.id))
+      await this.runtime.withModelControl(() => this.ensureManualSource(manifest.id));
+    const result = stored
+      ? await withSourceAuthority(
+          this.host,
+          manifest.id,
+          [readPluginData],
+          async (signal, context) => {
+            let work: ReturnType<typeof fetch> | undefined;
+            try {
+              return await stored.broker.withSecretForHost(
+                context.owner,
+                stored.keys,
+                stored.key,
+                { taskId: context.taskId, signal },
+                (secret, useSignal) => (work = fetch(useSignal, secret)),
+              );
+            } finally {
+              await work?.catch(() => undefined);
+            }
+          },
+          { signal: this.lifetime.signal },
+        )
+      : await fetch(this.lifetime.signal, slot.value);
+    this.requireSource(manifest.id);
+    const latest = await this.configured(MANUAL_CONNECTION);
+    if (
+      latest.revision !== expectedConfigRevision ||
+      latest.providerSlots.get(providerId)?.version !== expectedCredentialVersion
+    )
+      throw new KernelFault('conflict');
+    if (!result.ok) throw new KernelFault(result.error.code);
+    const value = validateCompanionModelFetchResult({ providerId, models: result.value });
+    if (!value.ok || this.redactor.containsValue(value.value)) throw new KernelFault('unavailable');
+    return value.value;
+  }
+
+  async listModels(): Promise<Result<AgentModelCatalog>> {
+    try {
+      const view = await this.view();
+      const models: AgentAvailableModel[] = [];
+      for (const source of ['handoff', 'local-gateway'] as const) {
+        if (!this.magpiePaths[source]) continue;
+        const { catalog } = await this.magpieFeed(source);
+        if (catalog.status !== 'ready' || !catalog.revision) continue;
+        for (const { id: modelId, label, capabilities } of catalog.models)
+          models.push({
+            connectorId: MAGPIE_CONNECTION,
+            source,
+            modelId,
+            label,
+            catalogRevision: catalog.revision,
+            ...(capabilities ? { capabilities } : {}),
+          });
+      }
+      const manual = view.connectors.find(({ id }) => id === MANUAL_CONNECTION);
+      if (manual) {
+        for (const { id: source, models: configured } of manual.manual?.providers ?? []) {
+          const slot = manual.providerCredentials?.[source];
+          if (!slot) continue;
+          for (const { id: modelId, label, ...capabilities } of configured)
+            models.push({
+              connectorId: MANUAL_CONNECTION,
+              source,
+              modelId,
+              label,
+              catalogRevision: `${manual.configRevision}:${slot.version}`,
+              capabilities,
+            });
+        }
+      }
+      const connector = view.enabled
+        ? view.connectors.find(({ id }) => id === view.applied?.connectorId)
+        : undefined;
+      let active: AgentAvailableModel | null = null;
+      if (connector?.model) {
+        const source =
+          connector.manual?.activeProviderId ??
+          (connector.magpie ? (connector.magpie.source ?? 'handoff') : undefined);
+        active = models.find(
+          (model) =>
+            model.connectorId === connector.id &&
+            model.modelId === connector.model &&
+            model.source === source,
+        ) ?? {
+          connectorId: connector.id,
+          modelId: connector.model,
+          label: connector.model,
+          ...(connector.capabilities ? { capabilities: connector.capabilities } : {}),
+        };
+        if (!models.includes(active)) models.unshift(active);
+      }
+      if (this.redactor.containsValue({ active, models }))
+        throw new KernelFault('permission-denied');
+      return { ok: true, value: { active, models } };
+    } catch (error) {
+      return { ok: false, error: problem(error) };
+    }
+  }
+
+  private async resolveSwitch(request: ModelSwitchRequest): Promise<SwitchTarget> {
+    const { connectorId, modelId, providerId, source, catalogRevision } = request;
+    if (providerId !== undefined && (connectorId !== MANUAL_CONNECTION || source !== undefined))
       throw new KernelFault('invalid-input');
-    const command = record as unknown as CompanionModelTestCommand;
+    const registration = this.connections.registration(connectorId);
+    this.requireSource(registration.manifest.id);
+    const [desired, current] = await Promise.all([this.desired(), this.configured(connectorId)]);
+    const base = {
+      connectorId,
+      expectedProfileRevision: desired.profileRevision,
+      expectedConfigRevision: current.revision,
+      mode: 'model' as const,
+    };
+    const select = (next: AgentModelSelection): AgentModelSelection => {
+      if (catalogRevision !== undefined && catalogRevision !== next.catalogRevision)
+        throw new KernelFault('conflict');
+      return next;
+    };
+    const manual = current.description.manual;
+    if (connectorId === MANUAL_CONNECTION && manual) {
+      const targetProvider = providerId ?? source ?? manual.activeProviderId;
+      const provider = manual.providers.find(({ id }) => id === targetProvider);
+      const slot = provider && current.providerSlots.get(provider.id);
+      if (!provider?.models.some(({ id }) => id === modelId) || !slot)
+        throw new KernelFault('invalid-input');
+      if (slot.authMode === 'gateway-key' && !hasCredential(slot))
+        throw new KernelFault('not-ready');
+      return {
+        selection: select({
+          connectorId,
+          modelId,
+          source: provider.id,
+          catalogRevision: `${current.revision}:${slot.version}`,
+        }),
+        command: {
+          ...base,
+          config: {
+            ...manual,
+            activeProviderId: provider.id,
+            activeModelId: modelId,
+          } as unknown as JsonObject,
+        },
+      };
+    }
+    if (
+      connectorId === MAGPIE_CONNECTION &&
+      (source ||
+        current.description.model !== modelId ||
+        current.config['magpieManaged'] === true ||
+        desired.connectorId !== connectorId)
+    ) {
+      if (source !== undefined && !isCompanionMagpieSource(source))
+        throw new KernelFault('invalid-input');
+      const preferred = savedMagpieSource(current.config);
+      const alternate: CompanionMagpieSource =
+        preferred === 'handoff' ? 'local-gateway' : 'handoff';
+      for (const kind of source === undefined ? [preferred, alternate] : [source]) {
+        if (!this.magpiePaths[kind]) continue;
+        const { catalog } = await this.magpieFeed(kind);
+        if (
+          catalog.status === 'ready' &&
+          catalog.revision &&
+          catalog.models.some(({ id }) => id === modelId)
+        ) {
+          const magpie = { source: kind, catalogRevision: catalog.revision, modelId };
+          return { selection: select({ connectorId, ...magpie }), command: { ...base, magpie } };
+        }
+      }
+      throw new KernelFault(catalogRevision === undefined ? 'not-ready' : 'conflict');
+    }
+    if (
+      source === undefined &&
+      desired.mode === 'model' &&
+      desired.connectorId === connectorId &&
+      this.connections.binding(connectorId) &&
+      current.description.model === modelId
+    )
+      return { selection: select({ connectorId, modelId }) };
+    throw new KernelFault('invalid-input');
+  }
+
+  async validateSwitch(selection: AgentModelSelection): Promise<Result<AgentModelSelection>> {
+    try {
+      return { ok: true, value: (await this.resolveSwitch(selection)).selection };
+    } catch (error) {
+      return { ok: false, error: problem(error) };
+    }
+  }
+
+  async switchModel(selection: ModelSwitchRequest, signal?: AbortSignal): Promise<Result<null>> {
+    try {
+      const { command } = await this.resolveSwitch(selection);
+      if (signal?.aborted) throw new KernelFault('cancelled');
+      if (command) {
+        const saved = await this.save({ ...command, commandId: randomUUID() }, signal);
+        if (!saved.view.enabled) throw new KernelFault(saved.view.error?.code ?? 'not-ready');
+      }
+      return { ok: true, value: null };
+    } catch (error) {
+      return { ok: false, error: problem(error) };
+    }
+  }
+
+  async test(input: unknown): Promise<CompanionModelCommandResult> {
+    const checked = validateCompanionModelTestCommand(input);
+    if (!checked.ok) throw new KernelFault(checked.error.code);
+    const command = checked.value;
     const lookup = {
       commandId: command.commandId,
       kind: 'model.test',
-      payload: record as JsonObject,
+      payload: command as unknown as JsonObject,
     };
     // A duplicate receipt never admits I/O, even after restart or while its first use is pending.
     const known = await this.runtime.state('getCommand', lookup);
@@ -694,26 +1291,66 @@ export class ModelConnectionController {
       if (!this.host.verifySource(target.manifest.id)) throw new KernelFault('package-changed');
       const policy = this.host.permissionControl.inspect(identity(target.manifest.id));
       if (policy?.blocked || policy?.preset === 'deny') throw new KernelFault('permission-denied');
-      const view = await this.view();
-      const binding = view.applied;
-      if (
-        command.connectorId !== view.desired.connectorId ||
-        !binding ||
-        command.expectedConfigRevision !== binding.configRevision ||
-        command.expectedCredentialVersion !== binding.credentialVersion
-      )
-        throw new KernelFault(binding ? 'conflict' : 'not-ready');
       const current = await this.configured(command.connectorId);
-      if (!current.description.model) throw new KernelFault('not-ready');
-      const client = this.connections.clientFor(this.host.owner());
+      const { applied, desired } = await this.view();
+      let binding: CompanionModelBindingView;
+      let modelId: string;
+      let manualTarget: { baseUrl: string; slot: CredentialSlot } | undefined;
+      if (command.connectorId === MANUAL_CONNECTION) {
+        const manual = current.description.manual;
+        const providerId = command.providerId ?? manual?.activeProviderId;
+        const model =
+          command.modelId ??
+          (providerId === manual?.activeProviderId ? manual?.activeModelId : undefined);
+        const provider = manual?.providers.find(({ id }) => id === providerId);
+        const slot = provider && current.providerSlots.get(provider.id);
+        if (!provider || !slot || !model || !provider.models.some(({ id }) => id === model))
+          throw new KernelFault('not-ready');
+        if (
+          current.revision !== command.expectedConfigRevision ||
+          slot.version !== command.expectedCredentialVersion
+        )
+          throw new KernelFault('conflict');
+        if (provider.authMode === 'api-key' && !hasCredential(slot))
+          throw new KernelFault('not-ready');
+        await this.ensureManualSource(target.manifest.id);
+        modelId = model;
+        binding = {
+          connectorId: command.connectorId,
+          configRevision: current.revision,
+          credentialVersion: slot.version,
+          providerId: provider.id,
+          modelId,
+        };
+        manualTarget = { baseUrl: provider.baseUrl, slot };
+      } else {
+        if (
+          command.connectorId !== desired.connectorId ||
+          !applied ||
+          command.expectedConfigRevision !== applied.configRevision ||
+          command.expectedCredentialVersion !== applied.credentialVersion
+        )
+          throw new KernelFault(applied ? 'conflict' : 'not-ready');
+        if (!current.description.model) throw new KernelFault('not-ready');
+        modelId = current.description.model;
+        binding = applied;
+      }
+      const isApplied = sameBinding(binding, applied);
+      const checkField = isApplied ? 'check' : 'diagnosticCheck';
+      const runField = isApplied ? 'checkRun' : 'diagnosticRun';
+      if (this[runField]) throw new KernelFault('conflict');
+      const direct =
+        manualTarget &&
+        this.modelClient(command.connectorId, manualTarget.baseUrl, manualTarget.slot, true);
+      const client = direct?.client ?? this.connections.clientFor(this.host.owner());
       const receipt = await this.runtime.state('recordCommand', lookup);
       // The atomic insertion is authoritative even if a pre-lock lookup observed absence.
       if (receipt.status === 'duplicate') return { receipt, view: await this.view() };
-      this.checkAbort = new AbortController();
+      const abort = new AbortController();
       const timeout = AbortSignal.timeout(15000);
-      const signal = AbortSignal.any([timeout, this.checkAbort.signal]);
+      const signal = AbortSignal.any([timeout, abort.signal]);
       const started = performance.now();
-      this.check = {
+      this[checkField] = {
         state: 'validating',
         commandId: command.commandId,
         binding,
@@ -728,7 +1365,7 @@ export class ModelConnectionController {
         try {
           const generation = await client.respond(
             {
-              model: current.description.model ?? '',
+              model: modelId,
               input: [{ type: 'message', role: 'user', content: 'Reply with OK.' }],
               max_output_tokens: 256,
             },
@@ -758,13 +1395,16 @@ export class ModelConnectionController {
               ? makeError('permission-denied')
               : timeout.aborted
                 ? makeError('timeout')
-                : this.checkAbort?.signal.aborted
+                : abort.signal.aborted
                   ? makeError('cancelled')
                   : problem(cause);
+        } finally {
+          await direct?.close();
         }
-        if (this.check.commandId === command.commandId && equal(this.check.binding, binding))
-          this.check = {
-            ...this.check,
+        const check = this[checkField];
+        if (check?.commandId === command.commandId && sameBinding(check.binding, binding))
+          this[checkField] = {
+            ...check,
             state: error ? 'failed' : 'verified',
             error,
             checkedAt: Date.now(),
@@ -772,12 +1412,9 @@ export class ModelConnectionController {
             evidence: current.description.synthetic ? 'synthetic' : 'network',
           };
       })();
-      this.checking = work;
+      this[runField] = { abort, work };
       void work.then(() => {
-        if (this.checking === work) {
-          this.checking = undefined;
-          this.checkAbort = undefined;
-        }
+        this[runField] = undefined;
         this.runtime.notify();
       });
       this.runtime.notify();
@@ -788,9 +1425,12 @@ export class ModelConnectionController {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    this.checkAbort?.abort();
-    await this.checking;
+    this.lifetime.abort();
+    this.checkRun?.abort.abort();
+    this.diagnosticRun?.abort.abort();
+    await Promise.all([this.checkRun?.work, this.diagnosticRun?.work]);
     for (const slot of this.slots.values()) slot.value = undefined;
+    for (const slot of this.manualSlots.values()) slot.value = undefined;
     this.redactor.clear();
   }
 }

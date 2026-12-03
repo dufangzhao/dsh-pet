@@ -1,3 +1,4 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,13 +9,20 @@ import {
   type CompanionCommandReceipt,
   type CompanionMagpieCatalog,
   type CompanionModelCommandResult,
+  type CompanionModelFetchResult,
+  type ManualConnectionSettings,
   type CompanionModelSaveCommand,
   type CompanionModelView,
   type CompanionSnapshot,
   type Result,
 } from '@pet/contracts';
 import { jsonPreflight } from '@pet/contracts/validation';
-import { KernelFault } from '@pet/host-kernel';
+import {
+  CredentialBroker,
+  FileCiphertextStore,
+  KernelFault,
+  type SecretCipher,
+} from '@pet/host-kernel';
 import type { StateMethodOutputs } from '@pet/state-sqlite';
 import {
   createFixtureModelClient,
@@ -23,6 +31,7 @@ import {
   fixtureModelManifest,
   FIXTURE_MODEL_CONNECTION,
   MAGPIE_CONNECTION,
+  MANUAL_CONNECTION,
   type CompanionRuntime,
   type ModelConnectionDescription,
 } from '@pet/companion-runtime';
@@ -42,7 +51,12 @@ function value<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(result.error.code);
   return result.value;
 }
-async function setup(publicOrigin?: string, withMagpieHandoff = false, desktopOwned = false) {
+async function setup(
+  publicOrigin?: string,
+  withMagpieHandoff = false,
+  desktopOwned = false,
+  secretCipher?: SecretCipher,
+) {
   const directory = await mkdtemp(path.join(tmpdir(), 'companion-model-http-'));
   const handoffPath = path.join(directory, 'magpie-agent.json');
   const calls: Array<{
@@ -68,7 +82,15 @@ async function setup(publicOrigin?: string, withMagpieHandoff = false, desktopOw
     void (async () => {
       const chunks: Buffer[] = [];
       for await (const chunk of incoming) chunks.push(Buffer.from(chunk));
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      const body = chunks.length
+        ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>)
+        : {};
+      if (incoming.method === 'GET') {
+        calls.push({ body, authorization: incoming.headers.authorization, path: incoming.url });
+        outgoing.writeHead(200, { 'Content-Type': 'application/json' });
+        outgoing.end(JSON.stringify({ data: [{ id: 'backup-model' }] }));
+        return;
+      }
       calls.push({ body, authorization: incoming.headers.authorization, path: incoming.url });
       if (hanging) {
         outgoing.on('close', () => {
@@ -172,6 +194,7 @@ async function setup(publicOrigin?: string, withMagpieHandoff = false, desktopOw
     token,
     port: 0,
     desktopOwned,
+    ...(secretCipher ? { secretCipher } : {}),
     ...(publicOrigin ? { publicOrigin } : {}),
     ...(withMagpieHandoff ? { magpieHandoffPath: handoffPath } : {}),
   };
@@ -286,6 +309,353 @@ function magpieTest(view: CompanionModelView) {
     expectedCredentialVersion: view.applied.credentialVersion,
   };
 }
+
+function fixtureCipher(): SecretCipher {
+  const encryptionKey = randomBytes(32);
+  return {
+    async encrypt(plaintext) {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
+      const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
+    },
+    async decrypt(ciphertext) {
+      const encrypted = Buffer.from(ciphertext);
+      const decipher = createDecipheriv('aes-256-gcm', encryptionKey, encrypted.subarray(0, 12));
+      decipher.setAuthTag(encrypted.subarray(12, 28));
+      const plaintext = Buffer.concat([
+        decipher.update(encrypted.subarray(28)),
+        decipher.final(),
+      ]).toString('utf8');
+      return { plaintext, shouldReEncrypt: false };
+    },
+  };
+}
+
+it('restores, borrows and removes sealed manual credentials across service restarts', async () => {
+  const f = await setup(undefined, false, true, fixtureCipher());
+  const vault = path.join(f.directory, 'vault');
+  const primary = {
+    id: 'primary',
+    label: 'Primary',
+    baseUrl: f.baseUrl,
+    authMode: 'api-key',
+    models: [
+      {
+        id: 'primary-model',
+        label: 'Primary model',
+        contextWindow: 8192,
+        maxOutputTokens: 1024,
+        supportsImages: false,
+      },
+    ],
+  } as const;
+  const backup = {
+    ...primary,
+    id: 'backup',
+    label: 'Backup',
+    baseUrl: f.baseUrl + '/backup',
+    models: [{ ...primary.models[0], id: 'backup-model' }],
+  };
+  const backupKey = key + '-backup';
+  const connector = (view: CompanionModelView) => {
+    const manual = view.connectors.find(({ id }) => id === MANUAL_CONNECTION);
+    if (!manual) throw new Error('missing manual connector');
+    return manual;
+  };
+  const save = async (config: ManualConnectionSettings, activate?: boolean) => {
+    const view = await f.view();
+    const command = {
+      commandId: crypto.randomUUID(),
+      connectorId: MANUAL_CONNECTION,
+      expectedProfileRevision: view.profileRevision,
+      expectedConfigRevision: connector(view).configRevision,
+      mode: 'model',
+      config,
+      ...(activate === undefined ? {} : { activate }),
+    };
+    return {
+      command,
+      saved: value((await f.request<CompanionModelCommandResult>('/api/model', command)).result)
+        .view,
+    };
+  };
+  const binding = async (providerId: string) => {
+    const current = connector(await f.view());
+    const credential = current.providerCredentials?.[providerId];
+    if (!credential) throw new Error('missing provider credentials');
+    return {
+      providerId,
+      expectedConfigRevision: current.configRevision,
+      expectedCredentialVersion: credential.version,
+    };
+  };
+  const write = async (providerId: string, apiKey: string | null) =>
+    value(
+      (
+        await f.request<CompanionModelView>('/api/model/credential', {
+          ...(await binding(providerId)),
+          connectorId: MANUAL_CONNECTION,
+          apiKey,
+        })
+      ).result,
+    );
+  const probe = async (
+    providerId: string,
+    modelId: string,
+    field: 'check' | 'diagnosticCheck' = 'diagnosticCheck',
+    state: 'verified' | 'failed' = 'verified',
+  ) => {
+    const command = {
+      ...(await binding(providerId)),
+      commandId: crypto.randomUUID(),
+      connectorId: MANUAL_CONNECTION,
+      modelId,
+    };
+    expect((await f.request('/api/model/test', command)).status).toBe(202);
+    await vi.waitFor(async () =>
+      expect((await f.view())[field]).toMatchObject({
+        state,
+        commandId: command.commandId,
+        binding: {
+          connectorId: MANUAL_CONNECTION,
+          providerId,
+          modelId,
+          configRevision: command.expectedConfigRevision,
+          credentialVersion: command.expectedCredentialVersion,
+        },
+      }),
+    );
+  };
+
+  const magpie = value(
+    (
+      await f.save(
+        await f.view(),
+        {
+          baseUrl: f.baseUrl,
+          model: 'active-magpie',
+          authMode: 'local-client-id',
+        },
+        MAGPIE_CONNECTION,
+        'model',
+      )
+    ).result,
+  ).view;
+  const config = {
+    providers: [primary, backup],
+    activeProviderId: primary.id,
+    activeModelId: primary.models[0].id,
+  };
+  const { command, saved } = await save(config, false);
+  expect(saved.desired).toEqual(magpie.desired);
+  expect(saved.applied).toEqual(magpie.applied);
+  expect(saved.profileRevision).toBe(magpie.profileRevision);
+  expect((await f.request('/api/model', { ...command, activate: true })).result).toMatchObject({
+    ok: false,
+    error: { code: 'conflict' },
+  });
+  const primaryView = await write(primary.id, key);
+  expect(connector(primaryView).providerCredentials?.[primary.id]).toMatchObject({
+    source: 'stored',
+    available: true,
+  });
+  await write(backup.id, backupKey);
+  const sealed = await readdir(vault);
+  expect(sealed).toHaveLength(2);
+  for (const file of sealed) {
+    expect(await readFile(path.join(vault, file), 'utf8')).not.toContain(key);
+  }
+
+  const cleared = await write(backup.id, null);
+  expect(connector(cleared).providerCredentials?.[backup.id]?.available).toBe(false);
+  for (const target of [
+    { ...config, activeProviderId: backup.id, activeModelId: backup.models[0]!.id },
+    { ...config, providers: [{ ...primary, baseUrl: f.baseUrl + '/other' }, backup] },
+    { ...config, activeModelId: null },
+  ]) {
+    const rejected = await f.request('/api/model', {
+      ...command,
+      commandId: crypto.randomUUID(),
+      expectedConfigRevision: connector(cleared).configRevision,
+      config: target,
+      activate: true,
+    });
+    expect(rejected).toMatchObject({ result: { ok: false, error: { code: 'not-ready' } } });
+    const current = await f.view();
+    expect(magpie.applied?.connectorId).toBe(MAGPIE_CONNECTION);
+    expect(current).toMatchObject({
+      applied: magpie.applied,
+      desired: magpie.desired,
+      profileRevision: magpie.profileRevision,
+      enabled: true,
+      error: null,
+    });
+    expect(connector(current).configRevision).toBe(connector(cleared).configRevision);
+  }
+  await write(backup.id, backupKey);
+
+  const fetched = value(
+    (
+      await f.request<CompanionModelFetchResult>(
+        '/api/model/fetch-models',
+        await binding(backup.id),
+      )
+    ).result,
+  );
+  expect(fetched.models).toEqual([{ id: 'backup-model', label: 'backup-model' }]);
+  await probe(backup.id, 'backup-model');
+  expect((await f.view()).applied).toEqual(magpie.applied);
+  expect(f.calls).toMatchObject([
+    { path: '/v1/backup/models', authorization: 'Bearer ' + backupKey },
+    {
+      path: '/v1/backup/responses',
+      authorization: 'Bearer ' + backupKey,
+      body: { model: 'backup-model' },
+    },
+  ]);
+
+  const { saved: active } = await save(config);
+  expect(active.applied).toMatchObject({ providerId: primary.id, modelId: primary.models[0].id });
+  const oldVersion = active.applied?.credentialVersion;
+  await f.restart();
+  const recovered = await f.view();
+  expect(recovered.applied).toMatchObject({
+    providerId: primary.id,
+    modelId: primary.models[0].id,
+  });
+  expect(recovered.applied?.credentialVersion).not.toBe(oldVersion);
+  expect(recovered.enabled).toBe(true);
+  const client = f.service().models.connections.clientFor(f.service().host.owner());
+  const generation = await client.respond({
+    model: primary.models[0].id,
+    input: [{ type: 'message', role: 'user', content: 'Call after restart' }],
+  });
+  expect(generation.response.status).toBe('completed');
+  expect(f.calls.at(-1)).toMatchObject({ path: '/v1/responses', authorization: 'Bearer ' + key });
+
+  await probe(primary.id, primary.models[0].id, 'check');
+  const verified = (await f.view()).check;
+  f.setResponse(401, 'Backup refused the key');
+  await probe(backup.id, 'backup-model', 'diagnosticCheck', 'failed');
+  const failed = await f.view();
+  expect(failed.check).toEqual(verified);
+  expect(failed.diagnosticCheck?.error?.code).toBe('auth-failed');
+  const rotated = await write(backup.id, backupKey);
+  expect(rotated.check).toEqual(verified);
+  expect(rotated.diagnosticCheck).toBeUndefined();
+  f.setResponse(200, 'Gateway fixture OK');
+  await probe(backup.id, 'backup-model');
+  expect((await f.view()).applied).toEqual(recovered.applied);
+  expect(f.calls.at(-1)).toMatchObject({
+    path: '/v1/backup/responses',
+    authorization: 'Bearer ' + backupKey,
+  });
+  const moved = { ...primary, baseUrl: f.baseUrl + '/new' };
+  const changed = await save({ ...config, providers: [moved, backup] }, false);
+  expect(changed.saved.applied).toBeNull();
+  expect(changed.saved.diagnosticCheck).toBeUndefined();
+  expect(connector(changed.saved).providerCredentials?.[primary.id]).toMatchObject({
+    source: 'none',
+    available: false,
+  });
+  expect(await readdir(vault)).toHaveLength(1);
+  await write(backup.id, null);
+  expect(await readdir(vault)).toHaveLength(0);
+  await write(backup.id, backupKey);
+  await save({ ...config, providers: [moved, { ...backup, authMode: 'none' }] }, false);
+  expect(await readdir(vault)).toHaveLength(0);
+  await write(primary.id, key);
+  await save({ providers: [backup], activeProviderId: null, activeModelId: null }, false);
+  expect(await readdir(vault)).toHaveLength(0);
+}, 20_000);
+
+it.each(['move', 'remove', 'disable-auth'] as const)(
+  'recovers a retired vault key when the process stops before deletion (%s)',
+  async (change) => {
+    const cipher = fixtureCipher();
+    const f = await setup(undefined, false, true, cipher);
+    const primary = {
+      id: 'primary',
+      label: 'Primary',
+      baseUrl: f.baseUrl,
+      authMode: 'api-key',
+      models: [],
+    } as const;
+    const backup = { ...primary, id: 'backup', baseUrl: f.baseUrl + '/backup' };
+    const owner = { pluginId: 'pet.model-connection-manual', instanceId: 'default' };
+    const vault = new CredentialBroker({
+      cipher,
+      store: new FileCiphertextStore(path.join(await realpath(f.directory), 'vault')),
+    });
+    cleanups.push(async () => vault.dispose());
+    const keyFor = ({ id, baseUrl }: { id: string; baseUrl: string }) =>
+      'manual-' + createHash('sha256').update(`${id}\0${baseUrl}`).digest('hex').slice(0, 32);
+    const connector = (view: CompanionModelView) => {
+      const manual = view.connectors.find(({ id }) => id === MANUAL_CONNECTION);
+      if (!manual) throw new Error('missing manual connector');
+      return manual;
+    };
+    const save = async (providers: ManualConnectionSettings['providers']) => {
+      const view = await f.view();
+      return f.request<CompanionModelCommandResult>('/api/model', {
+        commandId: crypto.randomUUID(),
+        connectorId: MANUAL_CONNECTION,
+        expectedProfileRevision: view.profileRevision,
+        expectedConfigRevision: connector(view).configRevision,
+        mode: 'model',
+        activate: false,
+        config: { providers, activeProviderId: null, activeModelId: null },
+      });
+    };
+    const configured = connector(value((await save([primary, backup])).result).view);
+    value(
+      (
+        await f.request<CompanionModelView>('/api/model/credential', {
+          connectorId: MANUAL_CONNECTION,
+          providerId: backup.id,
+          expectedConfigRevision: configured.configRevision,
+          expectedCredentialVersion: configured.providerCredentials?.[backup.id]?.version,
+          apiKey: key + '-backup',
+        })
+      ).result,
+    );
+    // The retiring key existed before the journal was introduced.
+    await vault.setSecret(owner, keyFor(primary), key);
+
+    const providers =
+      change === 'remove'
+        ? [backup]
+        : [
+            change === 'move'
+              ? { ...primary, baseUrl: f.baseUrl + '/new' }
+              : { ...primary, authMode: 'none' as const },
+            backup,
+          ];
+    const deleteSecret = CredentialBroker.prototype.deleteSecret;
+    const interrupted = vi
+      .spyOn(CredentialBroker.prototype, 'deleteSecret')
+      .mockImplementation(function (this: CredentialBroker, namespace, id) {
+        if (id === keyFor(primary)) throw new KernelFault('unavailable');
+        return deleteSecret.call(this, namespace, id);
+      });
+    try {
+      expect((await save(providers)).result).toMatchObject({
+        ok: false,
+        error: { code: 'unavailable' },
+      });
+      expect(connector(await f.view()).manual?.providers).toEqual(providers);
+      expect(await vault.hasSecret(owner, keyFor(primary))).toBe(true);
+      expect(await vault.hasSecret(owner, keyFor(backup))).toBe(true);
+    } finally {
+      interrupted.mockRestore();
+    }
+    await f.restart();
+    expect(await vault.hasSecret(owner, keyFor(primary))).toBe(false);
+    expect(await vault.hasSecret(owner, keyFor(backup))).toBe(true);
+    expect(connector(await f.view()).providerCredentials?.[backup.id]?.source).toBe('stored');
+  },
+);
 
 describe('owned Magpie catalog over HTTP', () => {
   const catalogPath = '/api/model/magpie-catalog';

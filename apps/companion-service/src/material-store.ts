@@ -42,6 +42,9 @@ export interface MaterialWrite {
   /** Voice duration is supplied only by the host's verified codec path. */
   readonly durationMs?: number | null;
 }
+export type OwnerMaterialWrite = Pick<MaterialWrite, 'name' | 'mediaType'> & {
+  readonly kind: Exclude<CompanionMaterialRef['kind'], 'voice'>;
+};
 export interface MaterialStoreOptions {
   readonly directory: string;
   readonly host: Pick<CompanionPluginHost, 'runFor' | 'permissions'>;
@@ -454,23 +457,31 @@ export class HostMaterialStore {
       throw new KernelFault('permission-denied');
   }
   private async write(
-    input: MaterialWrite,
+    input: Omit<MaterialWrite, 'inputId'> & { readonly inputId: string | null },
     source: AsyncIterable<Uint8Array>,
     operation: Operation,
   ): Promise<CompanionMaterialRef> {
     const id = input.id ?? `material-${randomUUID()}`;
     if (
       !isCompanionRecordId(id) ||
-      !isCompanionRecordId(input.inputId) ||
+      (input.inputId !== null && !isCompanionRecordId(input.inputId)) ||
       !['image', 'voice', 'file', 'text'].includes(input.kind)
     )
       throw new KernelFault('invalid-input');
     await operation.check();
-    const admission = await this.options.state.state(
-      'getInput',
-      { id: input.inputId, scope: operation.access.scope },
-      operation.signal,
-    );
+    const inputId = input.inputId;
+    if (inputId === null && operation.access.scope.kind !== 'management')
+      throw new KernelFault('permission-denied');
+    const audience =
+      inputId === null
+        ? { kind: 'owner-private' as const }
+        : (
+            await this.options.state.state(
+              'getInput',
+              { id: inputId, scope: operation.access.scope },
+              operation.signal,
+            )
+          ).origin.audience;
     await operation.check();
     const limit =
       input.kind === 'image'
@@ -514,8 +525,8 @@ export class HostMaterialStore {
         sizeBytes: size,
         sha256: stage.sha256,
         durationMs: input.kind === 'voice' ? (input.durationMs ?? null) : null,
-        audience: structuredClone(admission.origin.audience),
-        originInputIds: [input.inputId],
+        audience,
+        originInputIds: inputId === null ? [] : [inputId],
       };
       if (!isCompanionMaterialRef(reference)) throw new KernelFault('invalid-input');
       let existing: StoredMaterial | undefined;
@@ -879,6 +890,14 @@ export class HostMaterialStore {
     access: RuntimeInputAccess,
   ): Promise<CompanionMaterialRef> {
     const captured = structuredClone(input);
+    return this.authorized(access, true, (operation) => this.write(captured, bytes, operation));
+  }
+  putOwner(
+    input: OwnerMaterialWrite,
+    bytes: AsyncIterable<Uint8Array>,
+    access: RuntimeInputAccess,
+  ): Promise<CompanionMaterialRef> {
+    const captured = { ...input, inputId: null };
     return this.authorized(access, true, (operation) => this.write(captured, bytes, operation));
   }
   readonly storeFullText: NonNullable<RuntimeInputPorts['storeFullText']> = async (

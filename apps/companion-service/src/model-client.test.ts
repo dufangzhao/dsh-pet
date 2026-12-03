@@ -65,6 +65,10 @@ async function fixture(
       companionHostManifest,
       {
         ...sourceManifest,
+        provides:
+          sourceManifest.provides?.filter(
+            ({ capability }) => capability === 'companion.model.connection@1',
+          ) ?? [],
         permissions:
           sourceManifest.permissions?.filter(
             (permission) => declareCredentials || permission.kind !== 'credentials',

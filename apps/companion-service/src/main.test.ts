@@ -1,17 +1,18 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { MAGPIE_CONNECTION } from '@pet/companion-runtime';
-import type { CompanionModelView, Result } from '@pet/contracts';
+import type { CompanionModelView, CompanionSnapshot, Result } from '@pet/contracts';
 import { createCompanionService, type CompanionService } from './service.js';
 
-async function stop(child: ChildProcess, exited: Promise<void>): Promise<void> {
+async function stop(child: ChildProcess, exited: Promise<void>, stopFile: string): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGTERM');
+  if (process.platform === 'win32') await writeFile(stopFile, '');
+  else child.kill('SIGTERM');
   const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
   try {
     await exited;
@@ -30,10 +31,63 @@ async function removeFixture(directory: string): Promise<void> {
   await rm(target, { recursive: true });
 }
 
+it('authenticates pet interactions, validates the body, and persists the notice across restart', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'companion-startup-log-'));
+  const token = `interaction-fixture-${crypto.randomUUID()}`;
+  const options = { dataDirectory: directory, token, port: 0, mode: 'scripted' } as const;
+  let service: CompanionService | undefined;
+  try {
+    const initial = await createCompanionService(options);
+    service = initial;
+    const post = (command: unknown, authorization = `Bearer ${token}`) =>
+      fetch(`${initial.url}/api/pet-interactions`, {
+        method: 'POST',
+        headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+        body: JSON.stringify(command),
+      });
+    const command = { commandId: 'screen', kind: 'throw', x: -12.4, y: 114.6 };
+    const denied = await post(command, 'Bearer invalid');
+    expect(denied.status).toBe(401);
+    expect(await denied.json()).toMatchObject({ ok: false, error: { code: 'auth-failed' } });
+    const invalid = await post({ ...command, text: 'client-supplied text' });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await post(command);
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ ok: true, value: null });
+    }
+    await initial.close();
+    service = await createCompanionService(options);
+    const response = await fetch(`${service.url}/api/snapshot`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(response.status).toBe(200);
+    const snapshot = (await response.json()) as Result<CompanionSnapshot>;
+    expect(snapshot).toMatchObject({
+      ok: true,
+      value: {
+        messages: [
+          {
+            id: 'interaction-screen',
+            role: 'notice',
+            text: '用户将你扔到了屏幕 (-12, 115) 处',
+            inputId: null,
+          },
+        ],
+      },
+    });
+  } finally {
+    await service?.close();
+    await removeFixture(directory);
+  }
+}, 15000);
+
 it.each([false, true])(
   'logs persisted model mode without an environment override; state disabled=%s remains manageable',
   async (stateDisabled) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'companion-startup-log-'));
+    const stopFile = path.join(directory, 'stop');
     const token = `startup-fixture-${crypto.randomUUID()}`;
     let requests = 0;
     const gateway = createServer((_request, response) => {
@@ -77,6 +131,7 @@ it.each([false, true])(
         COMPANION_TOKEN: token,
         COMPANION_HOST: '127.0.0.1',
         COMPANION_PORT: '0',
+        COMPANION_STOP_FILE: stopFile,
       });
       expect(env['COMPANION_MODE']).toBeUndefined();
       child = spawn(
@@ -135,11 +190,11 @@ it.each([false, true])(
       expect(result.value.applied).not.toBeNull();
       expect(result.value.enabled).toBe(!stateDisabled);
       expect(requests).toBe(0);
-      await stop(running, exited);
+      await stop(running, exited, stopFile);
       expect(running.exitCode).toBe(0);
     } finally {
       await initial?.close();
-      if (child) await stop(child, exited);
+      if (child) await stop(child, exited, stopFile);
       gateway.closeAllConnections();
       if (gateway.listening)
         await new Promise<void>((resolve, reject) =>

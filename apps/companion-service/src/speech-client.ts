@@ -2,6 +2,7 @@ import {
   SPEECH_CATALOG_TIMEOUT_MS,
   SPEECH_CREDENTIAL_ID,
   SPEECH_GATEWAY_CATALOG_MAX_BYTES,
+  SPEECH_GATEWAY_CATALOG_MAX_ROWS,
   SPEECH_NATIVE_REQUEST_MAX_BYTES,
   SPEECH_SEGMENT_TIMEOUT_MS,
   type SpeechTtsSettings,
@@ -21,6 +22,7 @@ import {
   type CompanionPluginHost,
 } from '@pet/companion-runtime';
 import { parseMagpieSpeechSettings, resolveMiMoSpeech } from '@pet/tts-magpie';
+import { discoverMagpieVoiceCatalog } from './voice-client.js';
 
 export const SPEECH_TTS_USER_AGENT = 'dsh-pet-speech/1';
 const fault = (error: unknown, signal: AbortSignal): KernelFault =>
@@ -130,55 +132,69 @@ export function createAuthorizedSpeechTransport(
           : 'unavailable',
     );
   };
+  async function readCatalog(path: string, secret: string, auth: AbortSignal): Promise<unknown> {
+    const response = await fetch(`${settings.baseUrl}${path}`, {
+      method: 'GET',
+      signal: auth,
+      redirect: 'error',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: headers(secret, 'application/json'),
+    });
+    await responseOk(response);
+    if (
+      !response.body ||
+      !/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(
+        response.headers.get('content-type') ?? '',
+      )
+    ) {
+      await response.body?.cancel();
+      throw new KernelFault('unavailable');
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        size += next.value.byteLength;
+        if (size > SPEECH_GATEWAY_CATALOG_MAX_BYTES) throw new KernelFault('quota-exceeded');
+        chunks.push(next.value);
+      }
+    } finally {
+      try {
+        await reader.cancel();
+      } finally {
+        reader.releaseLock();
+      }
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    let value: unknown;
+    try {
+      value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
+    } catch {
+      throw new KernelFault('unavailable');
+    }
+    if (broker.redactor.containsValue(value)) throw new KernelFault('permission-denied');
+    return value;
+  }
   return {
     catalog: (signal) =>
       tracked(
         authorized(signal, SPEECH_CATALOG_TIMEOUT_MS, async (secret, auth) => {
-          const response = await fetch(`${settings.baseUrl}/models?kind=all`, {
-            method: 'GET',
-            signal: auth,
-            redirect: 'error',
-            credentials: 'omit',
-            cache: 'no-store',
-            headers: headers(secret, 'application/json'),
-          });
-          await responseOk(response);
-          if (
-            !response.body ||
-            !/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(
-              response.headers.get('content-type') ?? '',
-            )
-          ) {
-            await response.body?.cancel();
-            throw new KernelFault('unavailable');
-          }
-          const reader = response.body.getReader();
-          const chunks: Uint8Array[] = [];
-          let size = 0;
-          try {
-            for (;;) {
-              const next = await reader.read();
-              if (next.done) break;
-              size += next.value.byteLength;
-              if (size > SPEECH_GATEWAY_CATALOG_MAX_BYTES) throw new KernelFault('quota-exceeded');
-              chunks.push(next.value);
-            }
-          } finally {
-            await reader.cancel();
-            reader.releaseLock();
-          }
-          const bytes = new Uint8Array(size);
-          let at = 0;
-          for (const chunk of chunks) {
-            bytes.set(chunk, at);
-            at += chunk.byteLength;
-          }
-          let value: unknown;
-          try {
-            value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
-          } catch {
-            throw new KernelFault('unavailable');
-          }
+          const value = await discoverMagpieVoiceCatalog(
+            (path) => readCatalog(path, secret, auth),
+            auth,
+            SPEECH_GATEWAY_CATALOG_MAX_ROWS,
+            'tts',
+            resolveMiMoSpeech,
+          );
           if (broker.redactor.containsValue(value)) throw new KernelFault('permission-denied');
           return value;
         }),

@@ -1,5 +1,5 @@
 import { mkdir, readFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -14,7 +14,14 @@ import {
   type KernelError,
 } from '@pet/contracts';
 import { validateManifest } from '@pet/contracts/validation';
-import { FileConfigStore, KernelFault } from '@pet/host-kernel';
+import {
+  CredentialBroker,
+  FileCiphertextStore,
+  FileConfigStore,
+  KernelFault,
+  SecretRedactor,
+  type SecretCipher,
+} from '@pet/host-kernel';
 import { definePlugin } from '@pet/plugin-sdk';
 import stateDefinition from '@pet/state-sqlite';
 import { createCloudExecPlugin, parseConfig as parseExecutionConfig } from '@pet/cloud-exec';
@@ -22,9 +29,14 @@ import textDefinition from '@pet/text-client';
 import { createCorticoPlugin, type ResponseClient } from '@pet/harness-cortico';
 import {
   createMagpieConnectionPlugin,
+  createMagpieImageProvider,
   createMagpieNativeProvider,
   describeMagpieConfig,
 } from '@pet/model-connection-magpie';
+import { createManualConnectionPlugin, describeManualConfig } from '@pet/model-connection-manual';
+import { createSkillFilesystemPlugin } from '@pet/skill-filesystem';
+import { createAgentToolsPlugin } from '@pet/agent-tools';
+import { createAvatarToolsPlugin, type AvatarInstallPort } from '@pet/tool-avatar';
 import {
   CompanionPluginHost,
   CompanionRuntime,
@@ -78,6 +90,8 @@ import { createQQDeliverySource } from '@pet/local-host';
 import { createLocalHostBridgePlugin } from '@pet/local-host-bridge';
 import { QQLocalHostController } from './qq-local-host.js';
 import { QQRemoteDelivery } from './qq-remote-delivery.js';
+import { AgentController } from './agent-controller.js';
+import { createCloudShellExecutor } from './agent-shell.js';
 
 export interface CompanionServiceOptions {
   readonly dataDirectory: string;
@@ -93,9 +107,13 @@ export interface CompanionServiceOptions {
   readonly model?: string;
   readonly modelBaseUrl?: string;
   readonly modelApiKey?: string;
+  readonly secretCipher?: SecretCipher;
   /** Set by the desktop-owned Agent launcher, or by an isolated service fixture. */
   readonly magpieHandoffPath?: string;
   readonly magpieSettingsPath?: string;
+  readonly builtinSkillsDir?: string;
+  readonly userSkillsDir?: string;
+  readonly installAvatar?: AvatarInstallPort;
   /** Explicit synthetic composition seam, not proof of a live model connection. */
   readonly client?: ResponseClient;
   readonly connectionPlugins?: readonly ((
@@ -116,6 +134,7 @@ export interface CompanionService {
   readonly runtime: CompanionRuntime;
   readonly host: CompanionPluginHost;
   readonly models: ModelConnectionController;
+  readonly agent: AgentController;
   readonly voice: VoiceController;
   readonly speech: SpeechController;
   readonly qq: QQController;
@@ -148,6 +167,10 @@ export async function createCompanionService(
     harness: path.join(root, 'plugins/harness-cortico'),
     text: path.join(root, 'plugins/text-client'),
     magpie: path.join(root, 'plugins/model-connection-magpie'),
+    manual: path.join(root, 'plugins/model-connection-manual'),
+    skills: path.join(root, 'plugins/skill-filesystem'),
+    agentTools: path.join(root, 'plugins/agent-tools'),
+    avatarTools: path.join(root, 'plugins/tool-avatar'),
     voice: path.join(root, 'plugins/shared-voice'),
     asr: path.join(root, 'plugins/asr-magpie'),
     speech: path.join(root, 'plugins/shared-speech'),
@@ -165,6 +188,10 @@ export async function createCompanionService(
     harnessManifest,
     textManifest,
     magpieManifest,
+    manualManifest,
+    skillManifest,
+    agentToolsManifest,
+    avatarToolsManifest,
     voiceManifest,
     asrManifest,
     speechManifest,
@@ -181,6 +208,10 @@ export async function createCompanionService(
     manifest(directories.harness),
     manifest(directories.text),
     manifest(directories.magpie),
+    manifest(directories.manual),
+    manifest(directories.skills),
+    manifest(directories.agentTools),
+    manifest(directories.avatarTools),
     manifest(directories.voice),
     manifest(directories.asr),
     manifest(directories.speech),
@@ -213,6 +244,12 @@ export async function createCompanionService(
   const configRoot = path.join(data, 'configuration');
   await mkdir(configRoot, { recursive: true, mode: 0o700 });
   const configStore = new FileConfigStore(configRoot);
+  const redactor = new SecretRedactor();
+  if (options.token) redactor.add(options.token);
+  const imageProvider = createMagpieImageProvider({
+    ...(options.magpieSettingsPath ? { settingsPath: options.magpieSettingsPath } : {}),
+    redactor,
+  });
   const savedProfile = await configStore.read({
     pluginId: COMPANION_HOST_ID,
     instanceId: 'default',
@@ -245,6 +282,8 @@ export async function createCompanionService(
   let host: CompanionPluginHost | undefined;
   let http: TextService | undefined;
   let models: ModelConnectionController | undefined;
+  let modelCredentials: CredentialBroker | undefined;
+  let agent: AgentController | undefined;
   let voice: VoiceController | undefined;
   let speech: SpeechController | undefined;
   let qq: QQController | undefined;
@@ -262,6 +301,7 @@ export async function createCompanionService(
     for (const close of [
       () => offTerminal?.(),
       () => http?.close(),
+      () => agent?.close(),
       () => localHost?.close(),
       () => ingress?.close(),
       () => delivery?.close(),
@@ -275,6 +315,11 @@ export async function createCompanionService(
       () => runtime?.close(),
       () => materials?.close(),
       () => models?.close(),
+      async () => {
+        modelCredentials?.dispose();
+        await modelCredentials?.drainUses();
+        await modelCredentials?.drainWrites();
+      },
       () => host?.close(),
     ]) {
       try {
@@ -317,8 +362,29 @@ export async function createCompanionService(
     if (!models) throw new KernelFault('not-ready');
     return models;
   };
+  const requireAgent = (): AgentController => {
+    if (!agent) throw new KernelFault('not-ready');
+    return agent;
+  };
   const portsFor: ModelConnectionPortsFor = (context) =>
     requireModels().connections.portsFor(context);
+  const manualPorts: ModelConnectionPortsFor = (context) => {
+    const ports = portsFor(context);
+    return {
+      ...ports,
+      bind(binding) {
+        const { model, client } = binding;
+        if (model.length <= 128) return ports.bind(binding);
+        // Manual providers have a wider wire ID than Cortico's local model label.
+        return ports.bind({
+          model: 'manual-' + createHash('sha256').update(model).digest('hex'),
+          client: {
+            respond: (request, options) => client.respond({ ...request, model }, options),
+          },
+        });
+      },
+    };
+  };
   const corticoKey = `${harnessManifest.id}/cortico`;
   const fixtureKey = `${fixtureManifest.id}/fixture`;
   const profileOverrides: JsonObject = {};
@@ -345,6 +411,8 @@ export async function createCompanionService(
   }
   if (options.modelApiKey !== undefined) magpieOverrides['authMode'] = 'gateway-key';
   const fixtureModel = options.model ?? 'connection-fixture';
+  const magpieDefinition = createMagpieConnectionPlugin(portsFor, imageProvider);
+  const manualDefinition = createManualConnectionPlugin(manualPorts);
   const connections: ModelConnectionRegistration[] = [
     {
       manifest: magpieManifest,
@@ -352,13 +420,39 @@ export async function createCompanionService(
       preset: 'allow',
       enabled: false,
       hostCredentials: ['model-api-key'],
-      definition: createMagpieConnectionPlugin(portsFor),
+      definition: definePlugin({
+        activate(context) {
+          // Image generation can be active independently of the selected text connector.
+          return magpieDefinition.activate(
+            requireModels().bindMagpieActivation(context.signal)
+              ? context
+              : { ...context, config: { ...context.config, model: '' } },
+          );
+        },
+      }),
       connection: {
         providerId: 'magpie',
         describeConfig: describeMagpieConfig,
         nativeProvider: createMagpieNativeProvider,
       },
       ...(Object.keys(magpieOverrides).length ? { config: magpieOverrides } : {}),
+    },
+    {
+      manifest: manualManifest,
+      directory: directories.manual,
+      preset: 'allow',
+      enabled: false,
+      hostCredentials: ['model-api-key'],
+      definition: definePlugin({
+        activate(context) {
+          return manualDefinition.activate(
+            requireModels().isApplyingManual()
+              ? context
+              : { ...context, config: { ...context.config, activeModelId: null } },
+          );
+        },
+      }),
+      connection: { providerId: 'manual', describeConfig: describeManualConfig },
     },
     {
       manifest: fixtureModelManifest,
@@ -483,6 +577,8 @@ export async function createCompanionService(
               persona: profile.persona,
               profileRevision: profile.revision,
               documentWork,
+              supportsImages: await current.modelSupportsImages(),
+              ...(agent?.tools.listTools().length ? { rounds: { soft: 24, hard: 36 } } : {}),
               ...foreground,
             },
             current.harnessPorts(corticoKey, profile),
@@ -512,6 +608,52 @@ export async function createCompanionService(
       enabled: !disabled.has(textManifest.id),
     },
     ...connections,
+    {
+      manifest: skillManifest,
+      directory: directories.skills,
+      preset: 'allow',
+      enabled: false,
+      definition: definePlugin({
+        async activate(context) {
+          const current = requireAgent();
+          context.effect(() => current.registerSkillRead());
+          return createSkillFilesystemPlugin({
+            userSkillsDir: current.userSkillsDir,
+            builtinSkillsDir: current.builtinSkillsDir,
+          }).activate(context);
+        },
+      }),
+    },
+    {
+      manifest: agentToolsManifest,
+      directory: directories.agentTools,
+      preset: 'allow',
+      enabled: false,
+      definition: definePlugin({
+        activate(context) {
+          const current = requireAgent();
+          return createAgentToolsPlugin(current.toolPorts, current.tools).activate(context);
+        },
+      }),
+    },
+    {
+      manifest: avatarToolsManifest,
+      directory: directories.avatarTools,
+      preset: 'allow',
+      enabled: false,
+      definition: definePlugin({
+        activate(context) {
+          const provider = requireModels().imageProvider;
+          return createAvatarToolsPlugin(
+            {
+              ...(provider ? { imageProvider: provider } : {}),
+              ...(options.installAvatar ? { installAvatar: options.installAvatar } : {}),
+            },
+            requireAgent().tools,
+          ).activate(context);
+        },
+      }),
+    },
     {
       manifest: localHostManifest,
       directory: directories.localHost,
@@ -636,6 +778,25 @@ export async function createCompanionService(
         persona: options.persona !== undefined,
       },
     });
+    if (options.secretCipher) {
+      const vaultRoot = path.join(data, 'vault');
+      await mkdir(vaultRoot, { recursive: true, mode: 0o700 });
+      const { permissions } = host;
+      modelCredentials = new CredentialBroker({
+        cipher: options.secretCipher,
+        store: new FileCiphertextStore(vaultRoot),
+        authorize: async (request) => {
+          const result = await permissions.authorize(
+            request.owner,
+            request.taskId,
+            { kind: 'credentials', keys: ['model-api-key'] },
+            request.signal,
+          );
+          return result.ok ? result.value : null;
+        },
+        redactor,
+      });
+    }
     models = new ModelConnectionController(
       host,
       runtime,
@@ -646,11 +807,36 @@ export async function createCompanionService(
         'local-gateway': options.magpieSettingsPath,
       },
       options.desktopOwned,
+      redactor,
+      imageProvider,
+      modelCredentials && { broker: modelCredentials, store: configStore },
     );
     runtime.setModelControls(models);
     if (options.modelApiKey && options.modelBaseUrl)
       await models.seedEnvironment(MAGPIE_CONNECTION, options.modelApiKey, options.modelBaseUrl);
+    agent = await AgentController.open({
+      root,
+      data,
+      host,
+      runtime,
+      models,
+      redactor,
+      desktopOwned: options.desktopOwned === true,
+      shellSandbox: createCloudShellExecutor(
+        host,
+        cloudManifest.id,
+        executionConfig.value.timeoutMs,
+      ),
+      ...(options.builtinSkillsDir ? { builtinSkillsDir: options.builtinSkillsDir } : {}),
+      ...(options.userSkillsDir ? { userSkillsDir: options.userSkillsDir } : {}),
+      ...(options.onError ? { onError: options.onError } : {}),
+    });
+    runtime.setAgentHost(agent);
+    for (const { id } of [skillManifest, agentToolsManifest, avatarToolsManifest])
+      if (!disabled.has(id) && !host.isUnavailable(id)) await host.setEnabled(id, true);
     await models.initialize();
+    if (options.magpieSettingsPath && host.isEnabled(magpieManifest.id))
+      await models.readImageCatalog();
     await runtime.initialize();
     voice = new VoiceController(host, runtime, asrRegistrations);
     await voice.initialize();
@@ -786,6 +972,7 @@ export async function createCompanionService(
       runtime,
       host,
       models,
+      agent,
       voice,
       speech,
       qq,
@@ -806,6 +993,7 @@ export async function createCompanionService(
       host,
       runtime,
       models,
+      agent,
       voice,
       speech,
       qq,

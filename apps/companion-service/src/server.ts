@@ -20,7 +20,11 @@ import {
   type Result,
 } from '@pet/contracts';
 import { KernelFault } from '@pet/host-kernel';
-import type { CompanionRuntime, CompanionPluginHost } from '@pet/companion-runtime';
+import type {
+  CompanionRuntime,
+  CompanionPluginHost,
+  RuntimeAgentChange,
+} from '@pet/companion-runtime';
 import type { ModelConnectionController } from './model-controller.js';
 import type { VoiceController } from './voice-controller.js';
 import { voiceHttp } from './voice-http.js';
@@ -30,6 +34,8 @@ import type { QQController } from './qq-controller.js';
 import type { QQLocalHostController } from './qq-local-host.js';
 import { qqHttp } from './qq-http.js';
 import type { HostMaterialStore } from './material-store.js';
+import type { AgentController } from './agent-controller.js';
+import { agentHttp } from './agent-http.js';
 
 const MAX_BODY = 64 * 1024;
 const MAX_STREAMS = 16;
@@ -105,6 +111,16 @@ function modelIngress(view: CompanionModelView, writable: boolean): CompanionMod
     connectors: view.connectors.map((connector) => ({
       ...connector,
       credential: { ...connector.credential, writable: connector.credential.writable && writable },
+      ...(connector.providerCredentials
+        ? {
+            providerCredentials: Object.fromEntries(
+              Object.entries(connector.providerCredentials).map(([id, credential]) => [
+                id,
+                { ...credential, writable: credential.writable && writable },
+              ]),
+            ),
+          }
+        : {}),
     })),
   };
 }
@@ -151,6 +167,7 @@ export interface TextServiceOptions {
   readonly runtime: CompanionRuntime;
   readonly host: CompanionPluginHost;
   readonly models?: ModelConnectionController;
+  readonly agent?: AgentController;
   readonly voice?: VoiceController;
   readonly speech?: SpeechController;
   readonly qq?: QQController;
@@ -180,6 +197,7 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
     throw new KernelFault('auth-failed');
   const expected = Buffer.from(`Bearer ${options.token}`);
   const streams = new Set<AbortController>();
+  let ownerClients = 0;
   let closing = false;
   const allowedOrigins = new Set<string>();
   if (options.publicOrigin) allowedOrigins.add(new URL(options.publicOrigin).origin);
@@ -203,6 +221,8 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
     let cursor = after;
     // Validate before committing SSE headers, so stale epochs remain ordinary 409 responses.
     await options.runtime.events(cursor, epoch);
+    if (closing || response.destroyed) return;
+    if (streams.size >= MAX_STREAMS) throw new KernelFault('quota-exceeded');
     const controller = new AbortController();
     streams.add(controller);
     response.once('close', () => controller.abort());
@@ -216,6 +236,7 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
     response.flushHeaders();
     let pumping = false;
     let dirty = false;
+    const changes = new Set<RuntimeAgentChange>();
     const write = async (text: string): Promise<void> => {
       if (controller.signal.aborted) return;
       if (!response.write(text)) await once(response, 'drain', { signal: controller.signal });
@@ -234,13 +255,18 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
             );
           cursor = page.cursor;
           if (page.hasMore) dirty = true;
+          else {
+            const data = changes.size ? { changes: [...changes] } : {};
+            changes.clear();
+            await write(`event: refresh\ndata: ${JSON.stringify(data)}\n\n`);
+          }
         }
-        await write('event: refresh\ndata: {}\n\n');
       } finally {
         pumping = false;
       }
     };
-    const runPump = (): void => {
+    const runPump = (change?: RuntimeAgentChange): void => {
+      if (change) changes.add(change);
       void pump().catch((error: unknown) => {
         if (!controller.signal.aborted) options.onError?.(error);
         controller.abort();
@@ -257,10 +283,13 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
         off();
         clearInterval(heartbeat);
         streams.delete(controller);
+        options.agent?.ownerClientsChanged(--ownerClients);
         response.end();
       },
       { once: true },
     );
+    ownerClients++;
+    options.agent?.ownerClientsChanged(ownerClients);
     runPump();
     if (!controller.signal.aborted) await once(controller.signal, 'abort');
   };
@@ -373,6 +402,20 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
       host: request.headers.host,
       origin: typeof origin === 'string' ? origin : undefined,
     });
+    if (
+      await agentHttp({
+        request,
+        response,
+        url,
+        writable,
+        ...(options.agent ? { agent: options.agent } : {}),
+        ...(options.models ? { models: options.models } : {}),
+        ...(options.materials ? { materials: options.materials } : {}),
+        body,
+        send,
+      })
+    )
+      return;
     if (pathname === LOCAL_HOST_QQ_CONTROL_PATH) {
       if (!options.localHost) throw new KernelFault('not-ready');
       if ([...url.searchParams].length) throw new KernelFault('invalid-input');
@@ -527,6 +570,13 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
       });
       return;
     }
+    if (pathname === '/api/pet-interactions') {
+      const value = await options.runtime.recordPetInteraction(
+        input as unknown as Parameters<CompanionRuntime['recordPetInteraction']>[0],
+      );
+      send(response, 200, { ok: true, value });
+      return;
+    }
     const id = commandId(input);
     if (pathname === '/api/model' || pathname === '/api/model/test') {
       if (!options.models) throw new KernelFault('not-ready');
@@ -620,6 +670,8 @@ export async function serveText(options: TextServiceOptions): Promise<TextServic
           'invalid-input': 400,
           conflict: 409,
           'quota-exceeded': 413,
+          'rate-limited': 429,
+          timeout: 504,
           'not-ready': 503,
           unavailable: 503,
         };

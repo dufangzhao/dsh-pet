@@ -277,6 +277,91 @@ it('applies the exact 40s native budget and joins actual HTTP cancellation (acce
   expect(f.requests).toHaveLength(1);
 });
 
+it.each(['native models', '404', 'credential echo'] as const)(
+  'reads ASR candidates from Magpie with %s',
+  async (scenario) => {
+    const f = await fixture((request, response) => {
+      response.setHeader('Content-Type', 'application/json');
+      if (request.url === '/v1/models?kind=all') {
+        response.end(JSON.stringify({ data: [{ id: 'xiaomi/mimo-v2.6-flash' }] }));
+      } else if (scenario === '404') {
+        response.writeHead(404).end();
+      } else {
+        response.end(
+          JSON.stringify({
+            data: [
+              {
+                id: 'mimo-v2.5-asr',
+                ...(scenario === 'credential echo'
+                  ? { display_name: request.headers.authorization }
+                  : {}),
+              },
+              { id: 'xiaomi/mimo-v2.5-asr' },
+              { id: 'mimo-v2.5-tts' },
+            ],
+          }),
+        );
+      }
+    });
+    const view = await f.configure('');
+    const catalog = f.unwrap(
+      await f.call<{ candidates: unknown[] }>(
+        `/api/voice/catalog?providerRef=${ref}&bindingId=${view.providers[0]?.bindingId}`,
+      ),
+    );
+    expect(catalog.candidates).toEqual(
+      scenario === 'native models'
+        ? [
+            expect.objectContaining({
+              modelRef: 'xiaomi/mimo-v2.5-asr',
+              selectable: true,
+              protocol: 'mimo-native',
+            }),
+          ]
+        : [],
+    );
+    expect(
+      f.requests.map(({ path, method, headers }) => [path, method, headers.authorization]),
+    ).toEqual([
+      ['/v1/models?kind=all', 'GET', 'Bearer magpie-dsh-pet'],
+      ['/v1/magpie/native/xiaomi/v1/models', 'GET', 'Bearer magpie-dsh-pet'],
+    ]);
+  },
+);
+
+it('cancels a scoped native ASR catalog stream and drains it on close', async () => {
+  const started = deferred();
+  const closed = deferred();
+  const f = await fixture((request, response) => {
+    response.setHeader('Content-Type', 'application/json');
+    if (request.url === '/v1/models?kind=all') {
+      response.end(JSON.stringify({ data: [{ id: 'xiaomi/mimo-v2.6-flash' }] }));
+      return;
+    }
+    response.once('close', () => closed.resolve());
+    response.write('{"data":[');
+    started.resolve();
+  });
+  const transport = createAuthorizedAsrTransport(
+    f.service.host,
+    'pet.asr-magpie',
+    { baseUrl: f.baseUrl, modelRef: '', authMode: 'local-client-id', protocol: 'mimo-native' },
+    'magpie-dsh-pet',
+  );
+  const controller = new AbortController();
+  const result = expect(transport.catalog(controller.signal)).rejects.toMatchObject({
+    error: { code: 'cancelled' },
+  });
+  try {
+    await started.promise;
+    controller.abort();
+    await result;
+    await closed.promise;
+  } finally {
+    await transport.close();
+  }
+});
+
 it('starts ordinary sources with empty-model catalog, own identity and no inference at save/begin', async () => {
   const f = await fixture();
   expect(f.requests).toHaveLength(0);
