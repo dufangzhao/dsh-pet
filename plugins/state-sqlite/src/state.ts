@@ -50,6 +50,7 @@ import {
   putMaterial,
   getMaterial,
   findMaterial,
+  bindOwnerMaterial,
   recoverInputs,
 } from './inputs.js';
 import { observe, observations, getObservation, pruneObservations } from './observations.js';
@@ -620,19 +621,25 @@ export class SqliteState {
     assertInputCapacity(this.#db, OWNER_AUDIENCE);
     const id = randomUUID();
     const origin = ownerOrigin(id);
-    const message = this.#appendMessage({
-      id,
-      role: 'user',
-      text: input.text,
-      inputId: input.commandId,
-      audience: origin.audience,
-      origins: [origin],
-    });
+    const materialIds = input.materialIds ?? [];
+    const materials = materialIds.map((materialId) => bindOwnerMaterial(this.#db, materialId, id));
+    const message = this.#appendMessage(
+      {
+        id,
+        role: 'user',
+        text: input.text,
+        inputId: input.commandId,
+        audience: origin.audience,
+        origins: [origin],
+        ...(materials.length ? { materials } : {}),
+      },
+      true,
+    );
     const admission: CompanionInputAdmission = {
       id,
       messageId: id,
       origin,
-      materialIds: [],
+      materialIds,
       phase: 'ready',
       cleanup: 'pending',
       createdAt: message.createdAt,
@@ -658,7 +665,10 @@ export class SqliteState {
     return { receipt: accepted, message };
   }
 
-  #appendMessage(input: StateMethodInputs['appendMessage']): CompanionMessage {
+  #appendMessage(
+    input: StateMethodInputs['appendMessage'],
+    ownerAdmission = false,
+  ): CompanionMessage {
     const normalized = { ...input, inputId: input.inputId ?? null, taskId: input.taskId ?? null };
     const digest = fingerprint(normalized);
     const known = this.#db
@@ -707,7 +717,9 @@ export class SqliteState {
         stored.phase !== 'ready' ||
         fingerprint(stored.reference) !== fingerprint(reference) ||
         companionAudienceKey(reference.audience) !== companionAudienceKey(audience) ||
-        reference.originInputIds.some((id) => !origins.some((origin) => origin.inputId === id))
+        (ownerAdmission
+          ? !reference.originInputIds.includes(input.id)
+          : reference.originInputIds.some((id) => !origins.some((origin) => origin.inputId === id)))
       )
         throw new StateFailure('conflict');
     }

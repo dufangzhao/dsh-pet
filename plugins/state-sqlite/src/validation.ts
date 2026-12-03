@@ -5,6 +5,7 @@ import {
   COMPANION_MAX_TEXT,
   LOCAL_ID_PATTERN,
   isKernelErrorCode,
+  isSkillName,
   isCompanionAudience,
   isCompanionConversationAudience,
   isCompanionInputOrigin,
@@ -310,7 +311,10 @@ export function validateInput<K extends keyof StateMethodInputs>(
       requireValue(
         (body['inputId'] === null || id(body['inputId'])) &&
           (body['observationId'] === null || id(body['observationId'])) &&
-          (body['inputId'] !== null || body['observationId'] !== null),
+          (body['inputId'] !== null ||
+            body['observationId'] !== null ||
+            (isCompanionConversationAudience(body['audience']) &&
+              body['audience'].kind === 'owner-private')),
       );
       requireValue(
         id(body['id']) &&
@@ -451,8 +455,18 @@ export function validateInput<K extends keyof StateMethodInputs>(
       optional(body, 'limit', (value) => integer(value, 1, 200));
       break;
     case 'acceptMessage':
-      keys(body, ['commandId', 'text']);
+      keys(body, ['commandId', 'text'], ['materialIds', 'skillHint']);
       requireValue(id(body['commandId']) && text(body['text'], COMPANION_MAX_TEXT));
+      optional(
+        body,
+        'materialIds',
+        (value) =>
+          Array.isArray(value) &&
+          value.length <= COMPANION_INPUT_MATERIAL_MAX &&
+          value.every(id) &&
+          new Set(value).size === value.length,
+      );
+      optional(body, 'skillHint', isSkillName);
       break;
     case 'createTask':
       if ('document' in body) {

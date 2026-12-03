@@ -21,6 +21,15 @@
           "describe": [{ "kind": "files", "scope": "plugin-data", "access": "read" }]
         }
       }
+    },
+    {
+      "id": "image",
+      "capability": "companion.model.image@1",
+      "features": {
+        "methodPermissions": {
+          "catalog": [{ "kind": "files", "scope": "plugin-data", "access": "read" }]
+        }
+      }
     }
   ],
   "permissions": [

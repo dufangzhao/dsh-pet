@@ -1,5 +1,6 @@
 import type {
   AvatarPromptVocab,
+  COMPANION_MATERIAL_IMAGE_TYPES,
   CompanionAgentView,
   CompanionInputOrigin,
   CompanionMaterialSelection,
@@ -8,6 +9,8 @@ import type {
   CompanionCommandReceipt,
   CompanionSnapshot,
   CompanionTaskCommand,
+  JsonObject,
+  JsonSchema,
   KernelError,
 } from '@pet/contracts';
 import type { Request, Response, StreamEvent } from 'cortico/protocol/open-responses/index.ts';
@@ -41,6 +44,10 @@ export interface CorticoHarnessOptions {
   readonly model?: string;
   readonly baseUrl?: string;
   readonly documentWork?: boolean;
+  /** 1 <= soft <= hard <= 64. Defaults to 8/12. */
+  readonly rounds?: { readonly soft: number; readonly hard: number };
+  /** Defaults to true. Set false for a text-only model. */
+  readonly supportsImages?: boolean;
   /** Default 2; at most the canonical context hard limit (4). */
   readonly maxContexts?: number;
   /** Host-authorized transport; must propagate signals and native GenerationError partials. */
@@ -94,10 +101,27 @@ export interface HarnessResolvedImage {
   readonly image_url: string;
   readonly detail?: 'auto' | 'low' | 'high';
 }
+export interface HarnessAgentTool {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: JsonSchema;
+  readonly interruptible: boolean;
+  invoke(
+    args: JsonObject,
+    context: { readonly callId: string; readonly signal: AbortSignal },
+  ): Promise<{
+    readonly text: string;
+    readonly images?: readonly {
+      readonly bytes: Uint8Array;
+      readonly mediaType: (typeof COMPANION_MATERIAL_IMAGE_TYPES)[number];
+    }[];
+  }>;
+}
 export interface HarnessInputTerminal {
   readonly inputId: string;
   readonly contextId: string;
   readonly status: 'completed' | 'failed' | 'cancelled';
+  readonly replied: boolean;
   readonly cleanup: 'settled' | 'failed';
   readonly error: KernelError | null;
 }
@@ -138,6 +162,9 @@ export interface HarnessInputBinding {
   readonly currentMaterials: readonly CompanionMaterialRef[];
   readonly currentNotes?: readonly { readonly id: string; readonly text: string }[];
   readonly resolvedInput?: readonly HarnessResolvedImage[];
+  readonly extraSystemSegments?: readonly { readonly title: string; readonly text: string }[];
+  /** Host-authorized tools for current owner user inputs. Implementations must honor signal. */
+  readonly agentTools?: readonly HarnessAgentTool[];
   readonly avatarVocab?: AvatarPromptVocab;
   /** Called once outside Core hooks after retirement; failed cleanup does not release its slot. */
   terminal(value: HarnessInputTerminal): Promise<void>;

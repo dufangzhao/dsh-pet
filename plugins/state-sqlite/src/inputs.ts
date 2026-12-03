@@ -3,6 +3,7 @@ import {
   COMPANION_INPUT_READY_MAX,
   COMPANION_INPUT_READY_PER_AUDIENCE,
   COMPANION_INPUT_CONTEXT_MAX,
+  COMPANION_MAX_ORIGINS,
   QQ_GROUP_CONTEXT_MAX_AGE_MS,
   isCompanionInputMaterials,
   makeError,
@@ -324,6 +325,32 @@ export function getMaterial(
   return material;
 }
 
+/** Link an existing ready upload to an owner admission in the same write transaction. */
+export function bindOwnerMaterial(
+  db: DatabaseSync,
+  id: string,
+  inputId: string,
+): CompanionMaterialRef {
+  const stored = getMaterial(db, { id, scope: { kind: 'management' } });
+  if (stored.audience.kind !== 'owner-private') throw new StateFailure('permission-denied');
+  if (stored.phase !== 'ready' || !stored.reference) throw new StateFailure('not-ready');
+  if (stored.reference.originInputIds.length >= COMPANION_MAX_ORIGINS)
+    throw new StateFailure('quota-exceeded');
+  const reference = {
+    ...stored.reference,
+    originInputIds: [...stored.reference.originInputIds, inputId],
+  };
+  // acceptMessage inserts the admission later in this same transaction.
+  if (stored.inputId === null) db.exec('PRAGMA defer_foreign_keys = ON');
+  const firstInputId = stored.inputId ?? inputId;
+  db.prepare('UPDATE materials SET input_id=?,body=? WHERE id=?').run(
+    firstInputId,
+    JSON.stringify({ ...stored, inputId: firstInputId, reference }),
+    id,
+  );
+  return reference;
+}
+
 export function putMaterial(writer: RecordWriter, input: StoredMaterial): StoredMaterial {
   if (input.inputId) {
     const admission = getInput(writer.db, { id: input.inputId, scope: { kind: 'management' } });
@@ -332,6 +359,10 @@ export function putMaterial(writer: RecordWriter, input: StoredMaterial): Stored
   }
   const existing = writer.db.prepare('SELECT body FROM materials WHERE id=?').get(input.id);
   const current = existing ? decode<StoredMaterial>(existing) : null;
+  const ownerUpload =
+    input.inputId === null &&
+    input.observationId === null &&
+    input.audience.kind === 'owner-private';
   if (input.observationId && (!current || current.phase === 'preparing')) {
     const observation = writer.db
       .prepare('SELECT audience_key FROM conversation_observations WHERE id=? AND observed_at>=?')
@@ -344,11 +375,13 @@ export function putMaterial(writer: RecordWriter, input: StoredMaterial): Stored
     input.reference &&
     (input.reference.id !== input.id ||
       companionAudienceKey(input.reference.audience) !== companionAudienceKey(input.audience) ||
-      !input.inputId ||
-      !input.reference.originInputIds.includes(input.inputId))
+      (ownerUpload
+        ? input.reference.originInputIds.length !== 0
+        : !input.inputId || !input.reference.originInputIds.includes(input.inputId)))
   )
     throw new StateFailure('conflict');
-  if (input.phase === 'ready' && !input.inputId) throw new StateFailure('invalid-input');
+  if (input.phase === 'ready' && input.inputId === null && !ownerUpload)
+    throw new StateFailure('invalid-input');
   if (current) {
     if (
       (current.inputId !== input.inputId &&

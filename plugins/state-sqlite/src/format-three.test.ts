@@ -16,6 +16,7 @@ import type {
 } from '@pet/contracts';
 import {
   isCompanionInputAdmission,
+  COMPANION_INPUT_MATERIAL_MAX,
   COMPANION_INPUT_READY_MAX,
   COMPANION_INPUT_READY_PER_AUDIENCE,
   isQQDeliveryView,
@@ -627,6 +628,7 @@ describe('format three scoped facts and finite admissions', () => {
     expect(input).toMatchObject({
       id: first.message.id,
       messageId: first.message.id,
+      materialIds: [],
       phase: 'ready',
       origin: { kind: 'owner', inputId: first.message.id },
     });
@@ -663,6 +665,137 @@ describe('format three scoped facts and finite admissions', () => {
       ).toBe(expected);
     } finally {
       db.close();
+    }
+  });
+  it('binds ready owner materials atomically to the message and admission, including on reuse', () => {
+    const { state, directory } = open();
+    const staged = {
+      ...material('drawing', 'unused', { kind: 'owner-private' }),
+      originInputIds: [],
+    };
+    const preparing: StoredMaterial = {
+      id: staged.id,
+      inputId: null,
+      observationId: null,
+      audience: staged.audience,
+      phase: 'preparing',
+      reference: null,
+      storageKey: null,
+      cleanup: 'pending',
+      error: null,
+    };
+    value(state.putMaterial(preparing));
+    const ready = {
+      ...preparing,
+      phase: 'ready',
+      reference: staged,
+      storageKey: 'materials/drawing',
+      cleanup: 'settled',
+    } as const;
+    expect(
+      state.putMaterial({ ...ready, reference: { ...staged, originInputIds: ['forged'] } }),
+    ).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    const foreign = origin('foreign-unbound').audience;
+    expect(
+      state.putMaterial({ ...preparing, id: 'foreign-unbound', audience: foreign }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+    expect(value(state.putMaterial(ready)).inputId).toBeNull();
+    const command = {
+      commandId: 'owner-drawing',
+      text: 'Use this drawing',
+      materialIds: [staged.id],
+      skillHint: 'pet-avatar-creator',
+    };
+    const first = value(state.acceptMessage(command));
+    const id = first.message.id;
+    const linked = { ...staged, originInputIds: [id] };
+    expect(first.message.materials).toEqual([linked]);
+    expect(value(state.getInput({ id, scope: management })).materialIds).toEqual([staged.id]);
+    expect(value(state.getMaterial({ id: staged.id, scope: management }))).toMatchObject({
+      inputId: id,
+      reference: linked,
+    });
+    expect(value(state.acceptMessage(command))).toEqual({
+      message: first.message,
+      receipt: { ...first.receipt, status: 'duplicate' },
+    });
+
+    const second = value(state.acceptMessage({ ...command, commandId: 'reuse-drawing' }));
+    const reused = { ...staged, originInputIds: [id, second.message.id] };
+    expect(second.message.materials).toEqual([reused]);
+    state.close();
+    const reopened = open(directory).state;
+    expect(value(reopened.inputMessage({ id, scope: management }))).toEqual(first.message);
+    expect(value(reopened.getMaterial({ id: staged.id, scope: management }))).toMatchObject({
+      inputId: id,
+      reference: reused,
+    });
+  });
+
+  it('rejects a missing or foreign owner material and rolls back any earlier links', () => {
+    const { state } = open();
+    const upload = value(state.acceptMessage({ commandId: 'upload', text: 'Staged upload' }));
+    const owned = material('owned', upload.message.id, { kind: 'owner-private' });
+    storeMaterial(state, owned);
+    const qq = origin('foreign-upload', 'alice', 'group');
+    admit(state, qq);
+    const foreign = material('foreign', 'foreign-upload', qq.audience);
+    storeMaterial(state, foreign);
+    const command = { commandId: 'mixed-owner', text: 'Use these files' };
+    const cursor = value(state.snapshot({ scope: management })).cursor;
+    for (const [id, code] of [
+      [foreign.id, 'permission-denied'],
+      ['missing', 'unavailable'],
+    ] as const) {
+      expect(state.acceptMessage({ ...command, materialIds: [owned.id, id] })).toMatchObject({
+        ok: false,
+        error: { code },
+      });
+      expect(value(state.getMaterial({ id: owned.id, scope: management })).reference).toEqual(
+        owned,
+      );
+      expect(value(state.snapshot({ scope: management })).cursor).toBe(cursor);
+    }
+    expect(value(state.acceptMessage({ ...command, materialIds: [owned.id] })).receipt.status).toBe(
+      'accepted',
+    );
+  });
+
+  it('validates owner message options and includes them in the command fingerprint', () => {
+    const { state } = open();
+    const command = { commandId: 'owner-skill', text: 'Open the skill' };
+    for (const fields of [
+      { materialIds: ['material', 'material'] },
+      { materialIds: ['../material'] },
+      { materialIds: 'material' },
+      {
+        materialIds: Array.from(
+          { length: COMPANION_INPUT_MATERIAL_MAX + 1 },
+          (_, i) => `file-${i}`,
+        ),
+      },
+      { skillHint: '../skill' },
+      { skillHint: 'UPPERCASE' },
+      { skillHint: 'a'.repeat(65) },
+    ]) {
+      expect(state.invoke('acceptMessage', { ...command, ...fields })).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-input' },
+      });
+    }
+    const withOptions = { ...command, materialIds: [], skillHint: 'skill-1' };
+    const first = value(state.acceptMessage(withOptions));
+    expect(first.receipt.status).toBe('accepted');
+    expect(value(state.acceptMessage(withOptions)).receipt.status).toBe('duplicate');
+    for (const changed of [
+      command,
+      { ...withOptions, materialIds: ['different'] },
+      { ...withOptions, skillHint: 'skill-2' },
+    ]) {
+      expect(state.acceptMessage(changed)).toMatchObject({
+        ok: false,
+        error: { code: 'conflict' },
+      });
     }
   });
 

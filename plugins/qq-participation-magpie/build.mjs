@@ -8,6 +8,7 @@ const base = JSON.parse(
 const manifest = {
   ...base,
   id: 'pet.qq-participation-magpie',
+  provides: base.provides.filter(({ capability }) => capability === 'companion.model.connection@1'),
   displayName: { en: 'QQ participation model', 'zh-CN': 'QQ 主动参与判断模型' },
   description: {
     en: 'Independent Magpie model binding for deciding whether to participate in a QQ group',

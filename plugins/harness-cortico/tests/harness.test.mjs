@@ -245,7 +245,7 @@ function product() {
     },
   };
 }
-async function setup(t, mode = 'scripted', client, release = () => {}) {
+async function setup(t, mode = 'scripted', client, { release = () => {}, ...overrides } = {}) {
   const state = product();
   const dataDirectory = await mkdtemp(path.join(tmpdir(), 'companion-harness-'));
   const options = {
@@ -255,6 +255,7 @@ async function setup(t, mode = 'scripted', client, release = () => {}) {
     mode,
     model: 'fixture-model',
     ...(client ? { client } : {}),
+    ...overrides,
   };
   const harness = await createCorticoHarness(options, state.ports);
   t.after(async () => {
@@ -265,6 +266,249 @@ async function setup(t, mode = 'scripted', client, release = () => {}) {
   return { state, harness, options };
 }
 const input = (id, text) => ({ id, text, kind: 'user' });
+
+function agentTool(invoke) {
+  return {
+    name: 'skill_read',
+    description: 'Read the selected skill.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { name: { type: 'string' } },
+      required: ['name'],
+    },
+    interruptible: true,
+    invoke,
+  };
+}
+
+test('projects owner tools and Skill instructions, then calls the host with validated arguments', async (t) => {
+  const client = controlledClient();
+  const { state, harness } = await setup(t, 'model', client);
+  const bind = state.ports.bindInput;
+  const calls = [];
+  const tool = agentTool(async (args, context) => {
+    calls.push({ args, context });
+    return { text: 'Skill body' };
+  });
+  state.ports.bindInput = async (value) => ({
+    ...(await bind(value)),
+    agentTools: [tool],
+    extraSystemSegments: [{ title: 'Skill catalog', text: 'Available skill: drawing' }],
+  });
+
+  await harness.accept(input('owner-skill', 'Use the drawing skill'));
+  const first = await client.next(1);
+  const system = first.request.input.find((item) => item.role === 'system');
+  assert.match(system.content[0].text, /\n\nAvailable skill: drawing$/);
+  const descriptor = first.request.tools.find((item) => item.name === tool.name);
+  assert.equal(descriptor.description, tool.description);
+  assert.deepEqual(descriptor.parameters, tool.inputSchema);
+  first.complete([call(tool.name, { name: 123 })]);
+  const second = await client.next(2);
+  assert.equal(calls.length, 0);
+  second.complete([call(tool.name, { name: 'drawing' }, 'valid-call')]);
+
+  const third = await client.next(3);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args, { name: 'drawing' });
+  assert.equal(calls[0].context.callId, 'valid-call');
+  assert.equal(calls[0].context.signal.aborted, false);
+  const result = third.request.input.find(
+    (item) => item.type === 'function_call_output' && item.call_id === 'valid-call',
+  );
+  assert.equal(result.output, 'Skill body');
+  third.complete([message('Done')]);
+  await state.wait(() => state.terminals.length === 1);
+});
+
+test('withholds dynamic tools from non-owner roles and sources, including work results', async (t) => {
+  const client = controlledClient();
+  const { state, harness } = await setup(t, 'model', client);
+  const bind = state.ports.bindInput;
+  let invoked = 0;
+  const tool = agentTool(async () => {
+    invoked++;
+    return { text: 'Unexpected result' };
+  });
+  const cases = [
+    { value: input('member-tool', 'Member'), role: 'member' },
+    { value: input('admin-tool', 'Admin'), role: 'admin' },
+    { value: input('reply-tool', 'Reply'), role: 'reply-only' },
+    { value: input('qq-tool', 'External'), role: 'owner', origin: qqOrigin('qq-tool') },
+    {
+      value: { id: 'work-tool', kind: 'work-result', text: 'Result', taskId: 'task' },
+      role: 'owner',
+    },
+  ];
+  for (const [index, { value, role, origin: externalOrigin }] of cases.entries()) {
+    state.ports.bindInput = async (value) => {
+      const binding = await bind(value);
+      return { ...binding, role, origin: externalOrigin ?? binding.origin, agentTools: [tool] };
+    };
+    await harness.accept(value);
+    const first = await client.next(2 * index + 1);
+    assert.ok(!first.request.tools.some((item) => item.name === tool.name));
+    first.complete([call(tool.name, { name: 'drawing' })]);
+    const second = await client.next(2 * index + 2);
+    assert.ok(second.request.input.some((item) => item.type === 'function_call_output'));
+    second.complete([message('Reply')]);
+    await state.wait(() => state.terminals.length === index + 1);
+  }
+  assert.equal(invoked, 0);
+});
+
+test('rejects built-in collisions, duplicate tools, and invalid binding schemas or segments', async (t) => {
+  const { state, harness } = await setup(t);
+  const bind = state.ports.bindInput;
+  const tool = agentTool(async () => ({ text: 'Unused' }));
+  const schema = { ...tool.inputSchema, $id: 'urn:example:skill' };
+  const invalid = [
+    { agentTools: [{ ...tool, name: 'remember' }] },
+    { agentTools: [tool, tool] },
+    { agentTools: [{ ...tool, name: 'bad name' }] },
+    { agentTools: [{ ...tool, inputSchema: { type: 'object', properties: [] } }] },
+    {
+      agentTools: [
+        { ...tool, inputSchema: schema },
+        { ...tool, name: 'other_skill', inputSchema: schema },
+      ],
+    },
+    { extraSystemSegments: [{ title: ' ', text: 'text' }] },
+    { extraSystemSegments: [{ title: 'x'.repeat(129), text: 'text' }] },
+    { extraSystemSegments: [{ title: 'Title', text: 'x'.repeat(32769) }] },
+    { extraSystemSegments: Array.from({ length: 17 }, () => ({ title: 'Title', text: 'Text' })) },
+  ];
+  for (const [index, fields] of invalid.entries()) {
+    state.ports.bindInput = async (value) => ({ ...(await bind(value)), ...fields });
+    await assert.rejects(harness.accept(input(`invalid-${index}`, 'Invalid binding')), TypeError);
+  }
+  assert.equal(state.rejections.length, invalid.length);
+});
+
+test('omits resolved and tool-returned images for a text-only model', async (t) => {
+  const client = controlledClient();
+  const { state, harness } = await setup(t, 'model', client, { supportsImages: false });
+  const bind = state.ports.bindInput;
+  const image = { type: 'input_image', image_url: 'data:image/png;base64,Ynl0ZXM=' };
+  const tool = agentTool(async () => ({
+    text: 'Tool receipt',
+    images: [{ bytes: Buffer.from('bytes'), mediaType: 'image/png' }],
+  }));
+  state.ports.bindInput = async (value) => ({
+    ...(await bind(value)),
+    resolvedInput: [image],
+    agentTools: [tool],
+  });
+
+  await harness.accept(input('text-model', 'Read these images'));
+  const first = await client.next(1);
+  const wireInput = JSON.stringify(first.request.input);
+  assert.doesNotMatch(wireInput, /input_image|Ynl0ZXM=/);
+  assert.match(wireInput, /current input includes images that were omitted/);
+  first.complete([call(tool.name, { name: 'drawing' })]);
+  const second = await client.next(2);
+  const result = second.request.input.find((item) => item.type === 'function_call_output');
+  assert.match(result.output, /^Tool receipt\nThe tool returned images/);
+  assert.doesNotMatch(JSON.stringify(second.request.input), /input_image|Ynl0ZXM=/);
+  second.complete([message('Please switch to a model that supports images.')]);
+  await state.wait(() => state.terminals.length === 1);
+  assert.equal(state.terminals[0].replied, true);
+});
+
+test('renders dynamic tool media in the next request and keeps the bytes scoped to that input', async (t) => {
+  const client = controlledClient();
+  const { state, harness } = await setup(t, 'model', client, { supportsImages: true });
+  const bind = state.ports.bindInput;
+  const bytes = Buffer.from('tool image bytes');
+  const tool = agentTool(async () => ({
+    text: 'Tool receipt',
+    images: [{ bytes, mediaType: 'image/png' }],
+  }));
+  state.ports.bindInput = async (value) => ({
+    ...(await bind(value)),
+    agentTools: [tool],
+  });
+  await harness.accept(input('image-tool', 'Read the image'));
+  (await client.next(1)).complete([call(tool.name, { name: 'drawing' })]);
+  const second = await client.next(2);
+  const media = {
+    type: 'input_image',
+    image_url: `data:image/png;base64,${bytes.toString('base64')}`,
+  };
+  const result = second.request.input.find(({ type }) => type === 'function_call_output');
+  assert.deepEqual(result.output[1], media);
+  assert.deepEqual(
+    second.options.context.find(({ item }) => item.type === 'function_call_output').item,
+    result,
+  );
+  second.complete([]);
+  await state.wait(() => state.terminals.length === 1);
+  assert.equal(state.terminals[0].status, 'completed');
+  assert.equal(state.terminals[0].replied, false);
+  assert.deepEqual(state.outputs, []);
+  await harness.accept(input('next-input', 'Another question'));
+  const next = await client.next(3);
+  assert.doesNotMatch(JSON.stringify(next.request), /input_image/);
+  next.complete([message('Done')]);
+  await state.wait(() => state.terminals.length === 2);
+});
+
+test('validates configurable rounds and ends the input at the selected hard limit', async (t) => {
+  const client = controlledClient();
+  const { state, harness, options } = await setup(t, 'model', client, {
+    rounds: { soft: 1, hard: 2 },
+  });
+  for (const rounds of [
+    { soft: 0, hard: 2 },
+    { soft: 2, hard: 1 },
+    { soft: 1, hard: 65 },
+    { soft: 1.5, hard: 2 },
+    { hard: 2 },
+  ]) {
+    await assert.rejects(createCorticoHarness({ ...options, rounds }, state.ports), TypeError);
+  }
+  await harness.accept(input('rounds', 'Check work'));
+  (await client.next(1)).complete([call('list_work', {}, 'first')]);
+  (await client.next(2)).complete([call('list_work', {}, 'second')]);
+  await state.wait(() => state.terminals.length === 1);
+  assert.equal(client.calls.length, 2);
+  assert.equal(state.terminals[0].status, 'completed');
+  assert.equal(state.terminals[0].replied, false);
+});
+
+test('stopForeground aborts and drains an owner tool waiting for an answer', async (t) => {
+  const client = controlledClient();
+  const entered = deferred();
+  const aborted = deferred();
+  const release = deferred();
+  const { state, harness } = await setup(t, 'model', client, { release: release.resolve });
+  const bind = state.ports.bindInput;
+  const tool = {
+    ...agentTool(async (_args, { signal }) => {
+      signal.addEventListener('abort', () => aborted.resolve(signal), { once: true });
+      entered.resolve();
+      await aborted.promise;
+      await release.promise;
+      return { text: 'Late answer' };
+    }),
+    name: 'ask_user',
+  };
+  state.ports.bindInput = async (value) => ({ ...(await bind(value)), agentTools: [tool] });
+  await harness.accept(input('waiting', 'Ask me first'));
+  (await client.next(1)).complete([call(tool.name, { name: 'drawing' })]);
+  await within(entered.promise);
+
+  const stopping = harness.stopForeground();
+  assert.equal((await within(aborted.promise)).aborted, true);
+  assert.equal(state.terminals.length, 0);
+  release.resolve();
+  await within(stopping);
+  assert.equal(client.calls.length, 1);
+  assert.equal(state.terminals[0].status, 'cancelled');
+  assert.equal(state.terminals[0].cleanup, 'settled');
+  assert.deepEqual(state.outputs, []);
+});
 
 test('keeps owner avatar labels in current user data with a static system instruction', async (t) => {
   const client = controlledClient();
@@ -1105,7 +1349,7 @@ test('private input ports isolate history, role tools, applied acknowledgements 
 test('parked cancellation makes no model call and holds capacity until the terminal acknowledgement', async (t) => {
   const client = controlledClient();
   const terminalRelease = deferred();
-  const { state, harness } = await setup(t, 'model', client, () => terminalRelease.resolve());
+  const { state, harness } = await setup(t, 'model', client, { release: terminalRelease.resolve });
   const bind = state.ports.bindInput;
   const parked = new AbortController();
   const terminalEntered = deferred();
@@ -1151,7 +1395,7 @@ test('parked cancellation makes no model call and holds capacity until the termi
 test('host-resolved native image parts and complete long text reach their private ports', async (t) => {
   const client = controlledClient();
   const release = deferred();
-  const { state, harness } = await setup(t, 'model', client, () => release.resolve());
+  const { state, harness } = await setup(t, 'model', client, { release: release.resolve });
   const bind = state.ports.bindInput;
   const image = {
     type: 'input_image',

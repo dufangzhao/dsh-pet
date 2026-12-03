@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "pet.tool-avatar",
+  "version": "0.1.0",
+  "displayName": { "en": "Avatar tools", "zh-CN": "形象工具" },
+  "description": {
+    "en": "Generates images through the abstract image model capability and validates or installs avatar packs through host ports",
+    "zh-CN": "通过抽象图像模型能力生成图片，并经宿主端口校验与安装形象包"
+  },
+  "license": "MIT",
+  "host": "^1.0.0",
+  "platforms": [
+    "linux-x64",
+    "linux-arm64",
+    "darwin-x64",
+    "darwin-arm64",
+    "win32-x64",
+    "win32-arm64"
+  ],
+  "entries": { "runtime": "dist/index.mjs" },
+  "provides": [{ "id": "avatar-tools", "capability": "companion.agent.tools@1" }],
+  "permissions": [{ "kind": "files", "scope": "user-selected", "access": "read-write" }]
+}

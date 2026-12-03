@@ -5,13 +5,37 @@ import {
   type CompanionMagpieCatalog,
   type CompanionMagpieModel,
   type CompanionMagpieSource,
+  type ModelCapabilitiesMeta,
 } from '@pet/contracts';
+import { validateModelCapabilitiesMeta } from '@pet/contracts/validation';
 
 export const MAGPIE_LOCAL_CLIENT_ID = 'magpie-dsh-pet';
 
 export interface MagpieCatalogFeed {
   readonly baseUrl: string | null;
   readonly catalog: CompanionMagpieCatalog;
+}
+
+export function responseObject(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+export function modelCapabilities(row: Record<string, unknown>): ModelCapabilitiesMeta | undefined {
+  const contextWindow = row['context_window'];
+  const maxOutputTokens = row['max_output_tokens'];
+  const supportsImages = row['supports_images'];
+  const supportsImageGeneration = row['supports_image_generation'];
+  const capabilities = {
+    ...(typeof contextWindow === 'number' ? { contextWindow } : {}),
+    ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
+    ...(typeof supportsImages === 'boolean' ? { supportsImages } : {}),
+    ...(typeof supportsImageGeneration === 'boolean' ? { supportsImageGeneration } : {}),
+  };
+  if (!Object.keys(capabilities).length) return undefined;
+  const checked = validateModelCapabilitiesMeta(capabilities);
+  return checked.ok ? checked.value : undefined;
 }
 
 export function noCatalog(

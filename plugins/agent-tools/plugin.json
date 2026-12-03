@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "pet.agent-tools",
+  "version": "0.1.0",
+  "displayName": { "en": "Agent tools", "zh-CN": "Agent 工具" },
+  "description": {
+    "en": "Provides standard filesystem, shell, interaction and host tools",
+    "zh-CN": "提供标准文件、命令、交互和宿主工具"
+  },
+  "license": "MIT",
+  "host": "^1.0.0",
+  "platforms": [
+    "linux-x64",
+    "linux-arm64",
+    "darwin-x64",
+    "darwin-arm64",
+    "win32-x64",
+    "win32-arm64"
+  ],
+  "entries": { "runtime": "dist/index.mjs" },
+  "provides": [{ "id": "tools", "capability": "companion.agent.tools@1" }]
+}

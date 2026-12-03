@@ -2,15 +2,18 @@ import { definePlugin, type PluginDefinition } from '@pet/plugin-sdk';
 import type { JsonObject, JsonValue } from '@pet/contracts';
 import {
   parseResponsesConnectionSettings,
+  type ImageModelProvider,
   type ModelConnectionDescription,
   type ModelConnectionPortsFor,
 } from '@pet/companion-runtime';
 import { KernelFault } from '@pet/host-kernel';
+import { createMagpieImageProvider } from './image-provider.js';
 
 export { createMagpieNativeProvider } from './native-provider.mjs';
 export { MAGPIE_LOCAL_CLIENT_ID, type MagpieCatalogFeed } from './catalog.js';
 export { readMagpieHandoff } from './handoff.js';
-export { readMagpieLocalGateway } from './local-gateway.js';
+export { readMagpieImageCatalog, readMagpieLocalGateway } from './local-gateway.js';
+export { createMagpieImageProvider, type MagpieImageProviderOptions } from './image-provider.js';
 
 export function parseMagpieConfig(config: JsonObject) {
   const { magpieManaged, magpieSource, ...connection } = config;
@@ -47,13 +50,23 @@ export function describeMagpieConfig(config: JsonObject): ModelConnectionDescrip
 }
 
 /** Ordinary plugin; the host binds credentials/native references, never a gateway process. */
-export function createMagpieConnectionPlugin(portsFor: ModelConnectionPortsFor): PluginDefinition {
+export function createMagpieConnectionPlugin(
+  portsFor: ModelConnectionPortsFor,
+  imageProvider: ImageModelProvider = createMagpieImageProvider(),
+): PluginDefinition {
   return definePlugin({
     activate(context) {
       const description = describeMagpieConfig(context.config);
       context.provide('magpie', {
         describe: async () => ({ ...description }) as unknown as JsonValue,
       });
+      // The QQ participation plugin reuses the text factory under its own manifest.
+      if (context.owner.pluginId === 'pet.model-connection-magpie') {
+        context.provide('image', {
+          catalog: async ({ signal }) =>
+            (await imageProvider.catalog(signal)) as unknown as JsonValue,
+        });
+      }
       if (!description.model || !description.settings) return;
       const ports = portsFor(context);
       const transport = ports.authorizedResponses(description.settings.baseUrl);

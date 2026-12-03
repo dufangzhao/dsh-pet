@@ -21,6 +21,7 @@ export type {
   CorticoHarnessPorts,
   CorticoHarnessInputPorts,
   HarnessInputBinding,
+  HarnessAgentTool,
   HarnessInputTerminal,
   HarnessResolvedImage,
   HarnessInput,

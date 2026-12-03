@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "id": "pet.model-connection-manual",
+  "version": "0.1.0",
+  "displayName": { "en": "Manual model connection", "zh-CN": "手动模型连接" },
+  "description": {
+    "en": "Connects to a configured OpenAI-compatible provider",
+    "zh-CN": "连接已配置的 OpenAI 兼容供应商"
+  },
+  "license": "MIT",
+  "host": "^1.0.0",
+  "platforms": ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win32-x64"],
+  "entries": { "runtime": "dist/index.mjs" },
+  "provides": [
+    {
+      "id": "manual",
+      "capability": "companion.model.connection@1",
+      "features": {
+        "nativeResponses": 1,
+        "methodPermissions": {
+          "describe": [{ "kind": "files", "scope": "plugin-data", "access": "read" }]
+        }
+      }
+    }
+  ],
+  "permissions": [
+    { "kind": "files", "scope": "plugin-data", "access": "read-write" },
+    { "kind": "credentials", "keys": ["model-api-key"] }
+  ],
+  "config": {
+    "version": 1,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["providers", "activeProviderId", "activeModelId"],
+      "properties": {
+        "providers": {
+          "type": "array",
+          "maxItems": 16,
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "baseUrl", "authMode", "models"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+              "baseUrl": { "type": "string", "minLength": 1, "maxLength": 2048 },
+              "authMode": { "type": "string", "enum": ["api-key", "none"] },
+              "models": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "label", "contextWindow", "maxOutputTokens", "supportsImages"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+                    "label": { "type": "string", "minLength": 1, "maxLength": 256 },
+                    "contextWindow": { "type": "integer", "minimum": 1, "maximum": 2000000 },
+                    "maxOutputTokens": { "type": "integer", "minimum": 1, "maximum": 256000 },
+                    "supportsImages": { "type": "boolean" },
+                    "supportsImageGeneration": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "activeProviderId": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 128,
+          "default": null
+        },
+        "activeModelId": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 256,
+          "default": null
+        }
+      }
+    },
+    "apply": {
+      "providers": "reload",
+      "activeProviderId": "reload",
+      "activeModelId": "reload"
+    }
+  }
+}

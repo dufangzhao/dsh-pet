@@ -7,6 +7,7 @@ import {
   COMPANION_TASK_MATERIAL_MAX,
   COMPANION_INPUT_MATERIAL_MAX,
 } from '@pet/contracts';
+import { jsonPreflight } from '@pet/contracts/validation';
 
 const id = {
   type: 'string',
@@ -137,6 +138,11 @@ const validateOptions = ajv.compile(
       persona: text(16384),
       profileRevision: { type: 'integer', minimum: 1 },
       documentWork: { type: 'boolean' },
+      rounds: object({
+        soft: { type: 'integer', minimum: 1, maximum: 64 },
+        hard: { type: 'integer', minimum: 1, maximum: 64 },
+      }),
+      supportsImages: { type: 'boolean' },
       mode: { enum: ['scripted', 'model'] },
       model: text(128),
       baseUrl: text(2048),
@@ -162,6 +168,8 @@ export function parseInput(value) {
 export function parseOptions(value) {
   const { client, ...config } = value;
   const options = check(validateOptions, config, 'Harness options');
+  const rounds = options.rounds ?? { soft: 8, hard: 12 };
+  if (rounds.soft > rounds.hard) throw new TypeError('Harness soft round limit exceeds hard limit');
   if (options.mode === 'model' && (!client || typeof client.respond !== 'function')) {
     throw new TypeError('Model mode requires a host-authorized ResponseClient');
   }
@@ -179,7 +187,64 @@ export function parseOptions(value) {
       throw new TypeError('Model base URL must not contain credentials, query, or fragment');
     }
   }
-  return { ...options, client };
+  return { ...options, client, rounds, supportsImages: options.supportsImages ?? true };
+}
+
+export function parseSystemSegments(segments = []) {
+  if (!Array.isArray(segments) || segments.length > 16)
+    throw new TypeError('Invalid Harness system segments');
+  return Array.from(segments, (segment) => {
+    const { title, text } = segment ?? {};
+    if (
+      typeof title !== 'string' ||
+      !title.trim() ||
+      title.length > 128 ||
+      typeof text !== 'string' ||
+      !text.trim() ||
+      text.length > 32768
+    )
+      throw new TypeError('Invalid Harness system segment');
+    return { title, text };
+  });
+}
+
+export function parseAgentTools(tools = []) {
+  if (!Array.isArray(tools)) throw new TypeError('Invalid Harness agent tools');
+  if (!tools.length) return [];
+  const names = new Set(Object.keys(toolSchemas));
+  const schemas = new Ajv({ strict: true });
+  return Array.from(tools, (tool) => {
+    const { name, description, inputSchema, interruptible, invoke } = tool ?? {};
+    const schema = jsonPreflight(inputSchema);
+    if (
+      typeof name !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,64}$/u.test(name) ||
+      names.has(name) ||
+      typeof description !== 'string' ||
+      !description.trim() ||
+      typeof interruptible !== 'boolean' ||
+      typeof invoke !== 'function' ||
+      !schema.ok ||
+      schema.value?.type !== 'object' ||
+      schema.value.$async !== undefined
+    )
+      throw new TypeError('Invalid or duplicate Harness agent tool');
+    let validate;
+    try {
+      validate = schemas.compile(schema.value);
+    } catch (cause) {
+      throw new TypeError(`Invalid schema for Harness agent tool ${name}`, { cause });
+    }
+    names.add(name);
+    return {
+      name,
+      description,
+      parameters: schema.value,
+      interruptible,
+      parseArgs: (args) => check(validate, args, 'agent tool arguments'),
+      invoke: invoke.bind(tool),
+    };
+  });
 }
 
 export function parseTool(name, value, { documentWork, workResult }) {

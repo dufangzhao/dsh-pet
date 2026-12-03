@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "pet.skill-filesystem",
+  "version": "0.1.0",
+  "displayName": {
+    "en": "Standard Skills filesystem",
+    "zh-CN": "标准 Skills 文件系统"
+  },
+  "description": {
+    "en": "Discovers agentskills.io SKILL.md bundles in workspace, user and builtin tiers and reads them on demand",
+    "zh-CN": "按工作区、用户与内置三级发现 agentskills.io 标准 SKILL.md，并按需读取正文与参考文件"
+  },
+  "license": "MIT",
+  "host": "^1.0.0",
+  "platforms": [
+    "linux-x64",
+    "linux-arm64",
+    "darwin-x64",
+    "darwin-arm64",
+    "win32-x64",
+    "win32-arm64"
+  ],
+  "entries": { "runtime": "dist/index.mjs" },
+  "provides": [
+    {
+      "id": "skills",
+      "capability": "companion.skills@1",
+      "features": {
+        "format": "agentskills.io",
+        "tiers": ["workspace", "user", "builtin"],
+        "progressiveDisclosure": 3
+      }
+    }
+  ],
+  "permissions": [
+    { "kind": "files", "scope": "resources", "access": "read" },
+    { "kind": "files", "scope": "user-selected", "access": "read" }
+  ]
+}
