@@ -20,6 +20,12 @@ const failure = <T>(code: Parameters<typeof makeError>[0]): Result<T> => ({
 });
 const target = (value: unknown): value is DeploymentTarget =>
   value === 'local' || value === 'remote';
+const hasPendingLocal = (data: JsonObject): boolean =>
+  data['pendingLocalModel'] === true ||
+  data['pendingLocalWorkspace'] === true ||
+  data['pendingLocalVoice'] === true;
+const hasPendingRemote = (data: JsonObject): boolean =>
+  data['pendingRemoteModel'] === true || data['pendingRemoteWorkspace'] === true;
 
 /**
  * The saved answer to "where does the Agent run", read by both trusted windows.
@@ -74,8 +80,16 @@ export class DeploymentChoiceController {
         (exactKeys(current.data, ['mode', 'timestamp', 'pendingLocalModel']) &&
           current.data['pendingLocalModel'] === true) ||
         (target(mode) &&
+          exactKeys(current.data, ['mode', 'timestamp', 'pendingLocalWorkspace']) &&
+          current.data['pendingLocalWorkspace'] === true) ||
+        (target(mode) &&
           exactKeys(current.data, ['mode', 'timestamp', 'pendingLocalVoice']) &&
-          current.data['pendingLocalVoice'] === true)
+          current.data['pendingLocalVoice'] === true) ||
+        (mode === 'remote' &&
+          ['pendingRemoteModel', 'pendingRemoteWorkspace'].some(
+            (step) =>
+              exactKeys(current.data, ['mode', 'timestamp', step]) && current.data[step] === true,
+          ))
       ) ||
       !(mode === 'unset' || target(mode)) ||
       !Number.isSafeInteger(current.data['timestamp']) ||
@@ -100,19 +114,42 @@ export class DeploymentChoiceController {
         ...(mode === 'local' && this.current.data['pendingLocalModel'] === true
           ? { pendingLocalModel: true }
           : {}),
+        ...(mode === 'local' && this.current.data['pendingLocalWorkspace'] === true
+          ? { pendingLocalWorkspace: true }
+          : {}),
         ...(mode === 'local' && this.current.data['pendingLocalVoice'] === true
           ? { pendingLocalVoice: true }
           : {}),
+        ...(mode === 'remote' && this.pendingRemoteModel() ? { pendingRemoteModel: true } : {}),
+        ...(mode === 'remote' && this.current.data['pendingRemoteWorkspace'] === true
+          ? { pendingRemoteWorkspace: true }
+          : {}),
       },
     };
+  }
+
+  private pendingRemoteModel(): boolean {
+    return this.current.data['pendingRemoteModel'] === true || hasPendingLocal(this.current.data);
   }
 
   /** Saves run one at a time, so two quick answers never conflict on one stored revision. */
   set(mode: DeploymentTarget): Promise<Result<DeploymentChoice>> {
     return this.queue(async () => {
       if (!target(mode)) return failure('invalid-input');
-      if (!(await this.write({ ...this.current.data, mode, timestamp: Date.now() })))
-        return failure('conflict');
+      const timestamp = Date.now();
+      const data = this.current.data;
+      const next: JsonObject = { mode, timestamp };
+      if (mode === 'remote') {
+        if (this.pendingRemoteModel()) next['pendingRemoteModel'] = true;
+        else if (data['pendingRemoteWorkspace'] === true) next['pendingRemoteWorkspace'] = true;
+      } else if (hasPendingRemote(data) || data['pendingLocalModel'] === true) {
+        next['pendingLocalModel'] = true;
+      } else if (data['pendingLocalWorkspace'] === true) {
+        next['pendingLocalWorkspace'] = true;
+      } else if (data['pendingLocalVoice'] === true) {
+        next['pendingLocalVoice'] = true;
+      }
+      if (!(await this.write(next))) return failure('conflict');
       this.options.apply(mode);
       this.options.changed();
       return this.get();
@@ -121,34 +158,63 @@ export class DeploymentChoiceController {
 
   complete(
     input: DesktopAgentSetupCompletion,
-    verify: (input: DesktopAgentSetupCompletion, mode: DeploymentTarget) => Promise<Result<null>>,
+    verify: (
+      input: DesktopAgentSetupCompletion,
+      mode: DeploymentTarget,
+    ) => Promise<Result<AbortSignal | null>>,
   ): Promise<Result<DeploymentChoice>> {
     return this.queue(async () => {
       const mode = this.read();
       if (mode === 'unset') return failure('not-ready');
+      const next: JsonObject = { mode, timestamp: this.current.data['timestamp'] as number };
+      if (mode === 'local') {
+        if (this.current.data['pendingLocalModel'] !== true) return this.get();
+        next['pendingLocalWorkspace'] = true;
+      } else if (this.pendingRemoteModel()) {
+        next['pendingRemoteWorkspace'] = true;
+      } else if (this.current.data['pendingRemoteWorkspace'] !== true) {
+        return this.get();
+      }
       const verified = await verify(input, mode);
       if (!verified.ok) return verified;
-      if (this.current.data['pendingLocalModel'] !== true) return this.get();
-      return this.saveProgress({
-        mode,
-        timestamp: this.current.data['timestamp'] as number,
-        ...(mode === 'local' ? { pendingLocalVoice: true } : {}),
-      });
+      if (verified.value?.aborted) return failure('stale-owner');
+      return this.saveProgress(next, verified.value ?? undefined);
     });
+  }
+
+  completeLocalWorkspaceSetup(
+    verify: () => Promise<Result<AbortSignal>>,
+  ): Promise<Result<DeploymentChoice>> {
+    return this.completeLocalStep('pendingLocalWorkspace', verify);
   }
 
   completeLocalVoiceSetup(
     verify: () => Promise<Result<AbortSignal>>,
   ): Promise<Result<DeploymentChoice>> {
+    return this.completeLocalStep('pendingLocalVoice', verify);
+  }
+
+  private completeLocalStep(
+    step: 'pendingLocalWorkspace' | 'pendingLocalVoice',
+    verify: () => Promise<Result<AbortSignal>>,
+  ): Promise<Result<DeploymentChoice>> {
     return this.queue(async () => {
       if (this.read() !== 'local') return failure('stale-owner');
+      if (
+        this.current.data['pendingLocalModel'] === true ||
+        (step === 'pendingLocalVoice' && this.current.data['pendingLocalWorkspace'] === true)
+      )
+        return failure('not-ready');
       const verified = await verify();
       if (!verified.ok) return verified;
       if (verified.value.aborted) return failure('stale-owner');
-      if (this.current.data['pendingLocalModel'] === true) return failure('not-ready');
-      if (this.current.data['pendingLocalVoice'] !== true) return this.get();
+      if (this.current.data[step] !== true) return this.get();
       return this.saveProgress(
-        { mode: 'local', timestamp: this.current.data['timestamp'] as number },
+        {
+          mode: 'local',
+          timestamp: this.current.data['timestamp'] as number,
+          ...(step === 'pendingLocalWorkspace' ? { pendingLocalVoice: true } : {}),
+        },
         verified.value,
       );
     });

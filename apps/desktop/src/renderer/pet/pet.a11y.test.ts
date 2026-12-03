@@ -436,8 +436,11 @@ describe('可点区域与字号：读真实声明', () => {
     expect(declarationPx('.pet-menu__header-button.pet-menu__quit', 'min-height')).toBe(30);
     expect(declarationPx('.pet-menu__tile', 'width')).toBe(46);
     expect(declarationPx('.pet-menu__tile', 'height')).toBe(46);
-    expect(declarationPx('.pet-composer__send', 'min-height')).toBe(28);
-    expect(declarationPx('.pet-composer__send', 'min-width')).toBe(44);
+    expect(declarationPx('.pet-composer__send', 'height')).toBe(28);
+    expect(declarationPx('.pet-composer__send', 'width')).toBe(28);
+    expect(
+      rulesFor('.pet-composer__send').every((rule) => rule.declarations['min-width'] === undefined),
+    ).toBe(true);
     expect(rulesFor('.pet-dialog__choice').at(-1)?.declarations['min-height']).toBe('36px');
   });
 
@@ -716,16 +719,13 @@ describe('紧凑视口保留实际控件与可滚动内容', () => {
       ),
     ).toBe(true);
   });
-  it('默认保持单行参考高度，展开后多行在同一输入框内滚动', () => {
+  it('输入框保持单行参考高度，多行内容在同一输入框内滚动', () => {
     const textarea = rulesFor('.pet-composer__input').at(-1);
     expect(textarea?.declarations['height']).toBe('34px');
-    expect(
-      rulesFor(".pet-composer[data-expanded='true'] .pet-composer__input").at(-1)?.declarations[
-        'height'
-      ],
-    ).toBe('90px');
     expect(textarea?.declarations['line-height']).toBe('20px');
     expect(textarea?.declarations['overflow-y']).toBe('auto');
+    // 展开按钮已移除：不能再留下按展开态改高度的规则。
+    expect(rulesFor(".pet-composer[data-expanded='true'] .pet-composer__input")).toHaveLength(0);
   });
   it('两个侧边圆形工具使用明确要求的 34px 目标并保留可见焦点', () => {
     expect(declarationPx('.pet-tool', 'width')).toBe(34);
@@ -817,9 +817,9 @@ describe('Must-Fix #8：桌面角色可见键盘焦点', () => {
 });
 
 /**
- * 回归：日常气泡引入 @pet/ui-kit 的语音控件后，ui-kit 的 theme.css 会在 :root 上
- * 设不透明底色与 16px/1.5 排版。桌宠是透明窗口，若不覆盖，整窗会变成白板、
- * 气泡文字被行高撑开。这里盯住 pet.css 自己的 :root 声明，别让覆盖被删掉。
+ * 回归：共享 UI 主题会在 :root 上设不透明底色与 16px/1.5 排版。
+ * 桌宠是透明窗口，若不覆盖，整窗会变成白板、气泡文字被行高撑开。
+ * 这里盯住 pet.css 自己的 :root 声明，别让覆盖被删掉。
  */
 describe('透明窗口不被共享 UI 主题刷成白底', () => {
   it(':root 明确声明透明底色，压过 @pet/ui-kit 的 --pk-bg', () => {
@@ -831,15 +831,60 @@ describe('透明窗口不被共享 UI 主题刷成白底', () => {
     expect(declaration(':root', 'background-color')).toBe('transparent');
   });
 
-  it('语音控件里的可见文字不小于 12px', () => {
+  it('语音条的可见文字不小于 12px，麦克风开关保持紧凑且有焦点环', () => {
     for (const selector of [
-      '.pet-composer__voice .tc-voice__hint',
-      '.pet-composer__voice .tc-voice__note',
-      '.pet-composer__voice .tc-voice__state',
-      '.pet-composer__voice .pk-field__label',
-      '.pet-composer__voice .pk-field__hint',
-      '.pet-composer__voice .pk-button',
-      '.pet-composer__voice .tc-voice__preview',
+      '.pet-composer__voice-state',
+      '.pet-composer__voice-error',
+      '.pet-composer__voice-note',
+      '.pet-composer__voice-preview',
+    ]) {
+      const size = declarationPx(selector, 'font-size');
+      expect(size, selector + ' 的字号').toBeGreaterThanOrEqual(12);
+    }
+    expect(declarationPx('.pet-composer__voice-toggle', 'width')).toBe(28);
+    expect(declarationPx('.pet-composer__voice-toggle', 'height')).toBe(28);
+    expect(declarationPx('.pet-composer__voice-action', 'width')).toBe(28);
+    expect(declaration('.pet-composer__voice-toggle:focus-visible', 'outline')).toContain(
+      'var(--pet-popover-focus)',
+    );
+    expect(declaration('.pet-composer__voice-action:focus-visible', 'outline')).toContain(
+      'var(--pet-popover-focus)',
+    );
+  });
+});
+
+/**
+ * 输入框与右键权限切换这一轮改的是“看得清、按得到”：
+ * 外层气泡框与右上角 × 被拿掉，输入面自己必须有实底和清晰边界；
+ * 权限三档与二次确认都在菜单内完成，也都要有可见焦点环。
+ */
+describe('输入框不再套气泡框，权限切换仍在菜单内可访问', () => {
+  it('外层输入容器透明无框，可见输入面是实底、有边框和阴影的圆角', () => {
+    const composer = rulesFor('.pet-composer').find((rule) => rule.conditions.length === 0);
+    expect(composer?.declarations['border']).toBeUndefined();
+    expect(composer?.declarations['background']).toBeUndefined();
+    expect(declaration('.pet-bubble__compose', 'background')).toBe('var(--pet-popover-surface)');
+    expect(declaration('.pet-bubble__compose', 'border')).toContain('solid');
+    expect(declaration('.pet-bubble__compose', 'box-shadow')).not.toBe('none');
+  });
+
+  it('权限同一行与三档选项、二次确认都有可见焦点环', () => {
+    for (const selector of [
+      '.pet-menu__context-item:focus-visible',
+      '.pet-menu__preset:focus-visible',
+      '.pet-menu__confirm-go:focus-visible',
+      '.pet-menu__confirm-cancel:focus-visible',
+    ]) {
+      expect(declaration(selector, 'outline'), selector).toContain('solid');
+    }
+  });
+
+  it('权限区与确认条的文字不小于 12px', () => {
+    for (const selector of [
+      '.pet-menu__context-item',
+      '.pet-menu__preset',
+      '.pet-menu__confirm-text',
+      '.pet-menu__permissions-error',
     ]) {
       const size = declarationPx(selector, 'font-size');
       expect(size, selector + ' 的字号').toBeGreaterThanOrEqual(12);

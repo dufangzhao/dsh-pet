@@ -1,14 +1,22 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { PluginManifest } from '@pet/contracts';
+import {
+  QQ_SETTINGS_PLUGIN_ID,
+  SPEECH_FEATURE_PLUGIN_ID,
+  type PluginManifest,
+} from '@pet/contracts';
 import {
   ConfigService,
+  FileConfigStore,
   MemoryConfigStore,
   PluginManager,
   CordisRuntimeDriver,
 } from '@pet/host-kernel';
 import { ConsolePluginRequests } from './console-plugin-request.js';
 import { consoleSnapshot } from './console-snapshot.js';
+import { SharedApplicationState } from './shared-application-state.js';
 const source = {
   senderId: 7,
   expectedId: 7,
@@ -18,6 +26,15 @@ const source = {
 };
 const id = { pluginId: 'test.actions', instanceId: 'default' };
 const hosts: { manager: PluginManager; configs: ConfigService }[] = [];
+const ledgerRoots: string[] = [];
+async function ledgerFixture() {
+  const root = await mkdtemp(path.join(tmpdir(), 'console-plugin-ledger-'));
+  ledgerRoots.push(root);
+  const directory = path.join(root, 'host-settings');
+  await mkdir(directory);
+  const ledger = await SharedApplicationState.create(root);
+  return { root, ledger, store: new FileConfigStore(directory) };
+}
 async function setup(
   options: {
     trust?: boolean;
@@ -103,12 +120,28 @@ async function setup(
     requests: new ConsolePluginRequests(host, snapshot, options.adopted),
     owner: () => manager.get(id)!.owner,
     received: () => received,
+    async install(pluginId: string) {
+      const identity = { pluginId, instanceId: 'default' };
+      const plugin = { ...manifest, id: pluginId };
+      expect(manager.install(plugin, { directory, origin: 'builtin' }).ok).toBe(true);
+      expect(configs.register(identity, plugin).ok).toBe(true);
+      expect((await configs.initialize(identity)).ok).toBe(true);
+      return identity;
+    },
   };
 }
 afterEach(async () => {
   for (const host of hosts.splice(0)) {
     host.configs.close();
     await host.manager.shutdown();
+  }
+  for (const root of ledgerRoots.splice(0)) {
+    if (
+      path.dirname(root) !== path.resolve(tmpdir()) ||
+      !path.basename(root).startsWith('console-plugin-ledger-')
+    )
+      throw new Error('Unexpected temp directory');
+    await rm(root, { recursive: true });
   }
 });
 it('reports adopted intent only for the acted-on role, not unrelated installed defaults or rejected actions', async () => {
@@ -200,7 +233,8 @@ it('enables with the persisted candidate and returns the new owner and real cont
   });
 });
 it('returns changed unready generation on denied trust without approving it', async () => {
-  const f = await setup({ trust: false });
+  const adopted = vi.fn(async (_pluginId: string, _enabled: boolean) => {});
+  const f = await setup({ trust: false, adopted });
   expect(await f.requests.handle(source, [{ owner: f.owner(), action: 'enable' }])).toMatchObject({
     ok: true,
     value: {
@@ -209,7 +243,96 @@ it('returns changed unready generation on denied trust without approving it', as
     },
   });
   expect(f.received()).toBeUndefined();
+  expect(adopted).not.toHaveBeenCalled();
 });
+
+it('adopts simultaneous QQ enable and speech disable through the same ledger', async () => {
+  const { root, ledger } = await ledgerFixture();
+  let release = () => {};
+  const both = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let arrivals = 0;
+  const f = await setup({
+    adopted: async (pluginId, enabled) => {
+      if (++arrivals === 2) release();
+      await both;
+      await ledger.record(pluginId, enabled);
+    },
+  });
+  const qq = await f.install(QQ_SETTINGS_PLUGIN_ID);
+  const speech = await f.install(SPEECH_FEATURE_PLUGIN_ID);
+  expect((await f.host.manager.enable(speech, { count: 1 })).ok).toBe(true);
+  await ledger.record(speech.pluginId, true);
+
+  const results = await Promise.all([
+    f.requests.handle(source, [{ owner: f.host.manager.get(qq)!.owner, action: 'enable' }]),
+    f.requests.handle(source, [{ owner: f.host.manager.get(speech)!.owner, action: 'disable' }]),
+  ]);
+  for (const result of results) {
+    expect(result).toMatchObject({ ok: true, value: { operationError: null } });
+  }
+  expect(f.host.manager.get(qq)?.state).toBe('active');
+  expect(f.host.manager.get(speech)?.state).toBe('disabled');
+  const restarted = await SharedApplicationState.create(root);
+  expect(restarted.disabled(qq.pluginId)).toBe(false);
+  expect(restarted.disabled(speech.pluginId)).toBe(true);
+});
+
+it.each(['enable', 'disable', 'uninstall'] as const)(
+  'rolls back runtime %s when another writer wins the ledger CAS',
+  async (action) => {
+    const { root, ledger, store } = await ledgerFixture();
+    const remove = vi.fn(async () => false);
+    const f = await setup({
+      adopted: (pluginId, enabled) => ledger.record(pluginId, enabled),
+      remove,
+    });
+    const qq = await f.install(QQ_SETTINGS_PLUGIN_ID);
+    const wasActive = action !== 'enable';
+    if (wasActive) {
+      expect((await f.host.configs.save(qq, { count: 9 }, 1)).ok).toBe(true);
+      expect(
+        await f.requests.handle(source, [
+          { owner: f.host.manager.get(qq)!.owner, action: 'enable' },
+        ]),
+      ).toMatchObject({ ok: true, value: { operationError: null } });
+    }
+    const identity = { pluginId: 'host.application-state', instanceId: 'default' };
+    const current = await store.read(identity);
+    if (!current) throw new Error('Missing ledger');
+    expect(
+      await store.compareAndSet(identity, current.revision, {
+        ...current,
+        revision: current.revision + 1,
+        data: { ...current.data, deferred: true },
+      }),
+    ).toBe(true);
+
+    expect(
+      await f.requests.handle(source, [{ owner: f.host.manager.get(qq)!.owner, action }]),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        operationError: { code: 'unavailable' },
+        snapshot: {
+          plugins: expect.arrayContaining([
+            expect.objectContaining({
+              owner: expect.objectContaining(qq),
+              state: wasActive ? 'active' : 'disabled',
+              desiredActive: wasActive,
+            }),
+          ]),
+          contributions: wasActive ? [expect.objectContaining({ id: 'settings' })] : [],
+        },
+      },
+    });
+    if (action === 'uninstall') expect(remove).toHaveBeenCalledOnce();
+    if (wasActive) expect(f.received()).toEqual({ count: 9 });
+    expect((await SharedApplicationState.create(root)).disabled(qq.pluginId)).toBe(!wasActive);
+    expect((await store.read(identity))?.data['deferred']).toBe(true);
+  },
+);
 it('retains failed uninstall state, allows explicit retry and preserves stored configuration', async () => {
   let removable = false;
   const remove = vi.fn(async () => removable);

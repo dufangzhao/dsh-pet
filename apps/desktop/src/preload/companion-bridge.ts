@@ -1,5 +1,6 @@
 import {
   DESKTOP_COMPANION_IPC,
+  DESKTOP_COMPANION_AGENT_IPC,
   DESKTOP_LOCAL_HOST_IPC,
   PLUGIN_SETTINGS_IPC,
   type PluginSettingsSection,
@@ -43,7 +44,7 @@ export function createDesktopCompanionBridge(
   const noArgs = new Set(['getState', 'getDeploymentChoice']);
   const events = new Set(['changed', 'deploymentChoiceChanged']);
   const methods = Object.fromEntries(
-    Object.entries(DESKTOP_COMPANION_IPC)
+    Object.entries({ ...DESKTOP_COMPANION_IPC, ...DESKTOP_COMPANION_AGENT_IPC })
       .filter(([name]) => !events.has(name))
       .map(([name, channel]) => [name, call(invoke, channel, noArgs.has(name) ? 0 : 1)]),
   );

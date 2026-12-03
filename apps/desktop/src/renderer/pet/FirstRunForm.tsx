@@ -34,7 +34,7 @@ export function FirstRunForm({
   };
   return (
     <form
-      className="pet-bubble__form"
+      className="pet-onboard__form"
       data-testid="pet-first-run-form"
       noValidate
       onSubmit={(event) => {
@@ -42,12 +42,12 @@ export function FirstRunForm({
         submit();
       }}
     >
-      <label className="pet-bubble__field" htmlFor={addressId}>
-        <span className="pet-bubble__field-label">{PET_COPY.firstRunAddress}</span>
+      <label className="pet-onboard__field" htmlFor={addressId}>
+        <span className="pet-onboard__field-label">{PET_COPY.firstRunAddress}</span>
         <input
           ref={address}
           id={addressId}
-          className="pet-bubble__input"
+          className="pet-onboard__input pet-onboard__input--mono"
           type="url"
           inputMode="url"
           autoComplete="off"
@@ -63,41 +63,45 @@ export function FirstRunForm({
           }}
         />
         {form.missingAddress ? (
-          <span className="pet-bubble__field-error" id={`${addressId}-error`} role="alert">
+          <span className="pet-onboard__field-error" id={`${addressId}-error`} role="alert">
             {PET_COPY.firstRunAddressMissing}
           </span>
         ) : null}
       </label>
-      <label className="pet-bubble__field" htmlFor={tokenId}>
-        <span className="pet-bubble__field-label">{PET_COPY.firstRunToken}</span>
+      <label className="pet-onboard__field" htmlFor={tokenId}>
+        <span className="pet-onboard__field-label">{PET_COPY.firstRunToken}</span>
         <input
           ref={token}
           id={tokenId}
-          className="pet-bubble__input"
+          className="pet-onboard__input"
           type="password"
           autoComplete="off"
           spellCheck={false}
+          placeholder={PET_COPY.firstRunTokenPlaceholder}
           value={form.token}
           readOnly={blocked}
           aria-invalid={form.missingToken}
           aria-describedby={form.missingToken ? `${tokenId}-error` : undefined}
-          onChange={(event) => form.setToken(event.target.value)}
+          onChange={(event) => {
+            form.setToken(event.target.value);
+            onGeometryChange?.();
+          }}
         />
         {form.missingToken ? (
-          <span className="pet-bubble__field-error" id={`${tokenId}-error`} role="alert">
+          <span className="pet-onboard__field-error" id={`${tokenId}-error`} role="alert">
             {PET_COPY.firstRunTokenMissing}
           </span>
         ) : null}
       </label>
       {form.error !== null ? (
-        <p className="pet-bubble__action-error" role="alert">
+        <p className="pet-status-strip" role="alert" data-tone="error">
           {form.error}
         </p>
       ) : null}
       {form.readLatestAddress !== null ? (
         <button
           type="button"
-          className="pet-bubble__submit"
+          className="pet-btn pet-btn--secondary"
           onClick={() => {
             form.readLatestAddress?.();
             address.current?.focus();
@@ -106,7 +110,12 @@ export function FirstRunForm({
           {PET_COPY.firstRunReadLatestAddress}
         </button>
       ) : null}
-      <button type="submit" className="pet-bubble__submit" aria-busy={form.busy} disabled={blocked}>
+      <button
+        type="submit"
+        className="pet-btn pet-btn--primary pet-onboard__submit"
+        aria-busy={form.busy}
+        disabled={blocked}
+      >
         {PET_COPY.firstRunConnect}
       </button>
     </form>

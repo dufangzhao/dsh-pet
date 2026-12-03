@@ -7,6 +7,7 @@ import type {
   SpeechCatalog,
   SpeechTtsSettings,
   SpeechView,
+  VoiceConnectionCheck,
 } from '@pet/contracts';
 import { SPEECH_PROTOCOL, SPEECH_TTS_PROVIDER, makeError } from '@pet/contracts';
 import type { CompanionView } from '../../shared/use-companion.js';
@@ -242,11 +243,50 @@ const catalog: SpeechCatalog = {
   candidates: [],
 };
 
+/** 服务端通过的那份回执：身份与请求一致，status 为 passed。 */
+const passedCheck = (view: SpeechView): VoiceConnectionCheck => ({
+  providerRef: view.feature.providerRef,
+  bindingId: 'binding',
+  featureRevision: view.feature.configRevision,
+  status: 'passed',
+  error: null,
+});
+
+const withCandidates = (modelRef: string): SpeechCatalog => ({
+  providerRef: SPEECH_TTS_PROVIDER,
+  bindingId: 'binding',
+  candidates: [
+    {
+      modelRef,
+      label: 'MiMo v2.5 TTS',
+      role: 'tts',
+      classification: 'known-name',
+      protocol: SPEECH_PROTOCOL,
+      selectable: true,
+      reason: null,
+    },
+    {
+      modelRef: 'other/unsupported-tts',
+      label: '不支持协议的候选',
+      role: 'tts',
+      classification: 'unknown',
+      protocol: null,
+      selectable: false,
+      reason: 'unsupported-protocol',
+    },
+  ],
+});
+
 function install(
   script: Partial<
     Pick<
       DesktopSpeechBridge,
-      'getState' | 'readSpeech' | 'saveTtsProvider' | 'readTtsCatalog' | 'stop'
+      | 'getState'
+      | 'readSpeech'
+      | 'saveTtsProvider'
+      | 'readTtsCatalog'
+      | 'testTtsConnection'
+      | 'stop'
     >
   > = {},
 ) {
@@ -259,6 +299,9 @@ function install(
     script.saveTtsProvider ?? (async () => ok(speechView('https://saved.synthetic.invalid/v1', 2))),
   );
   const readTtsCatalog = vi.fn(script.readTtsCatalog ?? (async () => ok(catalog)));
+  const testTtsConnection = vi.fn(
+    script.testTtsConnection ?? (async () => ok({ ...A, connectionCheck: passedCheck(A) })),
+  );
   const stop = vi.fn(script.stop ?? (async ({ connectionId }) => ok(localState(connectionId))));
   const onChanged = vi.fn((listener: () => void) => {
     listeners.add(listener);
@@ -274,7 +317,7 @@ function install(
     readTtsCatalog,
     setEnabled: () => getState(),
     setSpeechEnabled: async () => ({ ok: false, error: makeError('not-ready', false) }),
-    testTtsConnection: async () => ({ ok: false, error: makeError('not-ready', false) }),
+    testTtsConnection,
     stop,
     onChanged,
     playerReady: async () => ok(null),
@@ -289,6 +332,7 @@ function install(
     readSpeech,
     saveTtsProvider,
     readTtsCatalog,
+    testTtsConnection,
     stop,
     onChanged,
     listeners,
@@ -562,5 +606,184 @@ describe('shared speech settings ownership', () => {
     expect(bridge.readSpeech).not.toHaveBeenCalled();
     expect(form().draft).toBeNull();
     expect(form().readError).not.toBeNull();
+  });
+});
+
+describe('shared speech connection test', () => {
+  it('tests the saved binding with the read feature revision and reports a pass', async () => {
+    const bridge = install();
+    render('A');
+    await flush();
+    await track(form().testConnection());
+    expect(bridge.testTtsConnection).toHaveBeenCalledExactlyOnceWith({
+      connectionId: 'A',
+      providerRef: SPEECH_TTS_PROVIDER,
+      bindingId: 'binding',
+      expectedFeatureRevision: 1,
+    });
+    expect(form().testResult).toEqual({ ok: true, text: '连接测试通过' });
+    expect(form().testing).toBe(false);
+  });
+
+  it('reports the exact failure reason and keeps the form editable', async () => {
+    const bridge = install({
+      testTtsConnection: async () => ({ ok: false, error: makeError('auth-failed', false) }),
+    });
+    render('A');
+    await flush();
+    await track(form().testConnection());
+    expect(bridge.testTtsConnection).toHaveBeenCalledTimes(1);
+    expect(form().testResult?.ok).toBe(false);
+    expect(form().testResult?.text).not.toBe('');
+    expect(form().dirty).toBe(false);
+    expect(form().testing).toBe(false);
+  });
+
+  it('clears the verdict when the draft is edited or the owner changes', async () => {
+    install();
+    render('A');
+    await flush();
+    const savedModel = form().draft!.modelRef;
+    await track(form().testConnection());
+    expect(form().testResult).not.toBeNull();
+    form().edit({ modelRef: 'edited-after-test' });
+    expect(form().testResult).toBeNull();
+
+    form().edit({ modelRef: savedModel });
+    await track(form().testConnection());
+    expect(form().testResult).not.toBeNull();
+    render('B');
+    await flush();
+    expect(form().testResult).toBeNull();
+  });
+
+  it('discards a held verdict when the model is edited during the test', async () => {
+    const receipt = ok({ ...A, connectionCheck: passedCheck(A) });
+    const tested = gate<Result<SpeechView>>(receipt);
+    const bridge = install({ testTtsConnection: () => tested.promise });
+    render('A');
+    await flush();
+
+    const testing = track(form().testConnection());
+    expect(bridge.testTtsConnection).toHaveBeenCalledOnce();
+    expect(form().testing).toBe(true);
+    form().edit({ modelRef: 'edited-during-test' });
+    tested.resolve(receipt);
+    await testing;
+
+    expect(form().testResult).toBeNull();
+    expect(form().dirty).toBe(true);
+    expect(form().draft?.modelRef).toBe('edited-during-test');
+    expect(form().testing).toBe(false);
+  });
+
+  it('a held test result cannot land after the target switched to B', async () => {
+    const tested = gate<Result<SpeechView>>(ok({ ...A, connectionCheck: passedCheck(A) }));
+    const bridge = install({ testTtsConnection: () => tested.promise });
+    render('A');
+    await flush();
+    const testing = track(form().testConnection());
+    expect(bridge.testTtsConnection).toHaveBeenCalledTimes(1);
+    expect(form().testing).toBe(true);
+    render('B');
+    await flush();
+    tested.resolve(ok({ ...A, connectionCheck: passedCheck(A) }));
+    await testing;
+    await flush();
+    expect(form().testResult).toBeNull();
+    expect(form().testing).toBe(false);
+  });
+
+  it.each(['provider', 'binding', 'feature revision'] as const)(
+    'a reload changing the %s invalidates an in-flight test on the same connection',
+    async (change) => {
+      const oldReceipt = ok({ ...A, connectionCheck: passedCheck(A) });
+      const tested = gate<Result<SpeechView>>(oldReceipt);
+      const replacement = gate<Result<SpeechView>>(oldReceipt);
+      let remote = A;
+      const bridge = install({ readSpeech: async () => ok(remote) });
+      bridge.testTtsConnection
+        .mockImplementationOnce(() => tested.promise)
+        .mockImplementationOnce(() => replacement.promise);
+      render('A');
+      await flush();
+      const oldTest = track(form().testConnection());
+      expect(bridge.testTtsConnection).toHaveBeenCalledTimes(1);
+      expect(form().testing).toBe(true);
+
+      const providerRef = change === 'provider' ? 'another-tts' : A.feature.providerRef;
+      remote = {
+        ...B,
+        feature: {
+          ...B.feature,
+          providerRef,
+          configRevision: change === 'feature revision' ? 2 : 1,
+        },
+        providers: [
+          {
+            ...B.providers[0]!,
+            providerRef,
+            bindingId: change === 'binding' ? 'binding-b' : 'binding',
+          },
+        ],
+      };
+      form().reload();
+      await flush();
+      expect(form().speech).toEqual(remote);
+      expect(form().testing).toBe(false);
+      expect(form().testResult).toBeNull();
+
+      const newTest = track(form().testConnection());
+      expect(bridge.testTtsConnection).toHaveBeenCalledTimes(2);
+      tested.resolve(oldReceipt);
+      await oldTest;
+      expect(form().speech).toEqual(remote);
+      expect(form().testResult).toBeNull();
+      expect(form().testing).toBe(true);
+
+      replacement.resolve(
+        ok({
+          ...remote,
+          connectionCheck: { ...passedCheck(remote), bindingId: remote.providers[0]!.bindingId! },
+        }),
+      );
+      await newTest;
+      expect(form().testResult?.ok).toBe(true);
+      remote = { ...remote, feature: { ...remote.feature, configRevision: 3 } };
+      form().reload();
+      await flush();
+      expect(form().testResult).toBeNull();
+    },
+  );
+
+  it('fills an empty model field from the first selectable candidate and says why', async () => {
+    install({ readTtsCatalog: async () => ok(withCandidates('xiaomi/mimo-v2.5-tts')) });
+    render('A');
+    await flush();
+    // 表单本来就有模型时不动它。
+    form().edit({ modelRef: '' });
+    await track(form().readCatalog());
+    expect(form().draft?.modelRef).toBe('xiaomi/mimo-v2.5-tts');
+    expect(form().notice).toBe('已获取可用模型，保存后即可测试连接。');
+  });
+
+  it('keeps model text typed while the catalog is loading', async () => {
+    const discovered = withCandidates('xiaomi/mimo-v2.5-tts');
+    const candidates = ok(discovered);
+    const pending = gate<Result<SpeechCatalog>>(candidates);
+    const bridge = install({ readTtsCatalog: () => pending.promise });
+    render('A');
+    await flush();
+    form().edit({ modelRef: '' });
+    const reading = track(form().readCatalog());
+    expect(bridge.readTtsCatalog).toHaveBeenCalledTimes(1);
+    expect(form().readingCatalog).toBe(true);
+    form().edit({ modelRef: 'my/own-tts' });
+    expect(form().draft?.modelRef).toBe('my/own-tts');
+    pending.resolve(candidates);
+    await reading;
+    expect(form().catalog).toEqual(discovered);
+    expect(form().draft?.modelRef).toBe('my/own-tts');
+    expect(form().notice).toBeNull();
   });
 });

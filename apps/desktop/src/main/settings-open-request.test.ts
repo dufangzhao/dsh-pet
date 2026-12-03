@@ -63,17 +63,26 @@ it.each<SettingsDestination>([
   'appearance',
   'pet',
   'conversation',
+  'model',
   'voice',
   'qq',
   'plugins',
+  'permissions',
   'about',
-])('accepts the existing %s destination', async (view) => {
+])('accepts the %s destination', async (view) => {
   const navigate = vi.fn();
   expect(await handleSettingsOpenRequest(source, [{ view }], () => {}, navigate)).toEqual({
     ok: true,
     value: null,
   });
   expect(navigate).toHaveBeenCalledExactlyOnceWith({ view });
+});
+it('normalizes the model section before navigation', async () => {
+  const navigate = vi.fn();
+  expect(
+    await handleSettingsOpenRequest(source, [{ section: 'model' }], () => {}, navigate),
+  ).toEqual({ ok: true, value: null });
+  expect(navigate).toHaveBeenCalledExactlyOnceWith({ view: 'model' });
 });
 it('navigates a reopened settings window and preserves selection for a plain reopen', async () => {
   const settings = new ConsoleWindow('console.html', 'preload.js');
@@ -145,6 +154,7 @@ it('accepts only zero arguments or one exact destination object', async () => {
     [[]],
     [{}],
     [{ view: 'unknown' }],
+    [{ view: 'agent-permissions' }],
     [{ view: 'https://example.com/settings' }],
     [{ view: 'plugin:pet.page-qq/default/1' }],
     [{ view: 'plugin:pet.page-qq/default/1/setup/extra' }],

@@ -6,9 +6,12 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
+  AgentApprovalDecisionCommand,
+  AgentPermissionPolicyView,
   CompanionMessageCommand,
   CompanionModelSaveCommand,
   CompanionModelTestCommand,
+  CompanionModelView,
   CompanionProfileView,
   CompanionSnapshot,
   CompanionTask,
@@ -18,7 +21,12 @@ import type {
   DesktopLocalHostState,
   Result,
 } from '@pet/contracts';
-import { DESKTOP_LOCAL_HOST_IPC, errorMessage, makeError } from '@pet/contracts';
+import {
+  COMPANION_MANUAL_CONNECTOR_ID,
+  DESKTOP_LOCAL_HOST_IPC,
+  errorMessage,
+  makeError,
+} from '@pet/contracts';
 import { createDesktopLocalHostBridge } from '../../preload/companion-bridge.js';
 
 const harness = vi.hoisted(() => ({
@@ -100,7 +108,7 @@ import {
   rebaseOnConnect,
   settleTarget,
 } from './companion-state.js';
-import { useCompanion, type CompanionView } from './use-companion.js';
+import { useCompanion, type CompanionAgentView } from './use-companion.js';
 
 const snapshot = (agentName: string): CompanionSnapshot => ({
   protocolVersion: 1,
@@ -250,8 +258,8 @@ function mount(bridge: DesktopCompanionBridge, localHost?: DesktopLocalHostBridg
 }
 
 /** 当前这一帧的返回值；重渲染后换成新的那份。 */
-function view(): CompanionView {
-  return harness.view as CompanionView;
+function view(): CompanionAgentView {
+  return harness.view as CompanionAgentView;
 }
 
 /**
@@ -985,5 +993,295 @@ describe('语音目录读取也走同一条栅栏', () => {
     expect(current()?.revision).toBe(2);
     expect(view().readVoice).toBe(readVoice);
     expect(view().saveAsrProvider).toBe(saveAsrProvider);
+  });
+});
+
+const manualModel = (over: Partial<CompanionModelView> = {}): CompanionModelView => {
+  const binding = {
+    connectorId: COMPANION_MANUAL_CONNECTOR_ID,
+    configRevision: 7,
+    credentialVersion: 'v1',
+  };
+  return {
+    profileRevision: 3,
+    desired: { mode: 'model', connectorId: COMPANION_MANUAL_CONNECTOR_ID },
+    applied: binding,
+    enabled: true,
+    connectors: [
+      {
+        id: COMPANION_MANUAL_CONNECTOR_ID,
+        label: 'Manual',
+        synthetic: false,
+        configRevision: 7,
+        settings: {
+          baseUrl: 'https://api.example.test/v1',
+          model: 'gpt-4o',
+          authMode: 'gateway-key',
+        },
+        model: 'gpt-4o',
+        credential: {
+          required: true,
+          available: true,
+          source: 'memory',
+          version: 'v1',
+          writable: true,
+        },
+        capabilities: { supportsImages: true },
+        manual: {
+          providers: [
+            {
+              id: 'p1',
+              label: 'OpenAI',
+              baseUrl: 'https://api.example.test/v1',
+              authMode: 'api-key',
+              models: [
+                {
+                  id: 'gpt-4o',
+                  label: 'gpt-4o',
+                  contextWindow: 128_000,
+                  maxOutputTokens: 8192,
+                  supportsImages: true,
+                },
+              ],
+            },
+          ],
+          activeProviderId: 'p1',
+          activeModelId: 'gpt-4o',
+        },
+      },
+    ],
+    check: {
+      state: 'verified',
+      commandId: 'test-1',
+      binding,
+      startedAt: 1,
+      checkedAt: 2,
+      elapsedMs: 9,
+      evidence: 'network',
+      error: null,
+    },
+    error: null,
+    ...over,
+  };
+};
+
+const policyView = (): AgentPermissionPolicyView => ({
+  scope: 'workspace-write',
+  approval: 'ask',
+  networkPolicy: 'ask',
+  preset: 'workspace-ask',
+  workspaceRoot: 'D:\\Projects\\dsh-pet',
+  policyEpoch: 1,
+  revision: 3,
+});
+
+const approvalDecision = (): AgentApprovalDecisionCommand => ({
+  approvalId: 'ap-1',
+  approved: false,
+  actionDigest: 'a'.repeat(64),
+  policyEpoch: 1,
+});
+
+describe('send 把附件与技能送到桥', () => {
+  it('只在真的有材料/技能时出现这两个字段', async () => {
+    const sendMessage = vi.fn(
+      async (_input: { connectionId: string; commandId: string; text: string }) =>
+        ({ ok: true, value: receipt() }) as const,
+    );
+    mount(bridgeWith([{ ok: true, value: state(1, 'c1') }], { sendMessage }));
+    await flush();
+
+    await view().send('cmd-1', '看图', undefined, {
+      materialIds: ['m1', 'm2'],
+      skillHint: 'pet-avatar-creator',
+    });
+    expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({
+      connectionId: 'c1',
+      commandId: 'cmd-1',
+      materialIds: ['m1', 'm2'],
+      skillHint: 'pet-avatar-creator',
+    });
+
+    await view().send('cmd-2', '没有附件');
+    expect(sendMessage.mock.calls[1]?.[0]).not.toHaveProperty('materialIds');
+    expect(sendMessage.mock.calls[1]?.[0]).not.toHaveProperty('skillHint');
+  });
+});
+
+describe('WP7a Agent 动作同样过换代栅栏', () => {
+  it('用当前渲染的连接提交桌宠互动，并拒绝换代前的旧动作', async () => {
+    const recordPetInteraction = vi.fn(async () => ({ ok: true, value: null }) as const);
+    const bridge = bridgeWith([{ ok: true, value: state(1, 'A') }], { recordPetInteraction });
+    mount(bridge);
+    await flush();
+    const recordedOnA = view().recordPetInteraction;
+    const command = { commandId: 'gesture', kind: 'pat' as const };
+    expect(await recordedOnA(command)).toEqual({ ok: true, value: null });
+    expect(recordPetInteraction).toHaveBeenCalledExactlyOnceWith({ connectionId: 'A', command });
+
+    bridge.getState = async () => ({ ok: true, value: state(2, 'B') });
+    await view().refresh();
+    await flush();
+    expect(await recordedOnA(command)).toMatchObject({
+      ok: false,
+      error: { code: 'stale-owner' },
+    });
+    expect(recordPetInteraction).toHaveBeenCalledOnce();
+  });
+
+  it('旧渲染的动作在换代后直接 stale-owner，零 IPC', async () => {
+    const calls = {
+      readSkills: vi.fn(async () => ({ ok: true, value: { skills: [], revision: 1 } }) as const),
+      decideAgentApproval: vi.fn(async () => ({ ok: true, value: null }) as const),
+      readImageCatalog: vi.fn(
+        async () =>
+          ({
+            ok: true,
+            value: { status: 'unlinked', connectorId: null, models: [], defaultModelId: null },
+          }) as const,
+      ),
+    };
+    const bridge = bridgeWith([{ ok: true, value: state(1, 'A') }], calls);
+    mount(bridge);
+    await flush();
+    const renderedA = view();
+    bridge.getState = async () => ({ ok: true, value: state(2, 'B') });
+    await view().refresh();
+    await flush();
+    expect(current()?.connectionId).toBe('B');
+
+    for (const run of [
+      () => renderedA.readSkills(),
+      () => renderedA.readImageCatalog(),
+      () => renderedA.decideAgentApproval(approvalDecision()),
+    ]) {
+      const result = await run();
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe('stale-owner');
+    }
+    expect(calls.readSkills).not.toHaveBeenCalled();
+    expect(calls.readImageCatalog).not.toHaveBeenCalled();
+    expect(calls.decideAgentApproval).not.toHaveBeenCalled();
+  });
+
+  it('当前帧的动作带当前 connectionId 发出', async () => {
+    const calls = {
+      decideAgentApproval: vi.fn(
+        async (_input: { connectionId: string }) => ({ ok: true, value: null }) as const,
+      ),
+      updateAgentPolicy: vi.fn(
+        async (_input: { connectionId: string }) => ({ ok: true, value: policyView() }) as const,
+      ),
+      pickWorkspaceDirectory: vi.fn(
+        async (_input: { connectionId: string }) => ({ ok: true, value: null }) as const,
+      ),
+    };
+    mount(bridgeWith([{ ok: true, value: state(1, 'c1') }], calls));
+    await flush();
+
+    expect((await view().decideAgentApproval(approvalDecision())).ok).toBe(true);
+    expect(calls.decideAgentApproval).toHaveBeenCalledWith({
+      connectionId: 'c1',
+      command: approvalDecision(),
+    });
+    expect(
+      (
+        await view().updateAgentPolicy({
+          scope: 'workspace-write',
+          approval: 'ask',
+          networkPolicy: 'ask',
+          expectedRevision: 3,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(calls.updateAgentPolicy).toHaveBeenCalledWith({
+      connectionId: 'c1',
+      command: {
+        scope: 'workspace-write',
+        approval: 'ask',
+        networkPolicy: 'ask',
+        expectedRevision: 3,
+      },
+    });
+    // 用户取消目录选择是 null，不是失败。
+    expect(await view().pickWorkspaceDirectory({ expectedRevision: 3 })).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(calls.pickWorkspaceDirectory).toHaveBeenCalledWith({
+      connectionId: 'c1',
+      expectedRevision: 3,
+    });
+  });
+
+  it('契约里的可选通道缺失时如实报 not-ready', async () => {
+    mount(bridgeWith([{ ok: true, value: state(1, 'c1') }]));
+    await flush();
+    const result = await view().readImageCatalog();
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('not-ready');
+  });
+});
+
+describe('completeAgentSetup 不再只认 Magpie', () => {
+  const localState = (model: CompanionModelView): DesktopCompanionState =>
+    state(1, 'c1', {
+      mode: 'local-host',
+      localAgent: { phase: 'running', error: null },
+      snapshot: { ...snapshot('阿蓝'), model },
+    });
+  const proof = {
+    commandId: 'test-1',
+    binding: {
+      connectorId: COMPANION_MANUAL_CONNECTOR_ID,
+      configRevision: 7,
+      credentialVersion: 'v1',
+    },
+  };
+
+  it('手动供应商的 applied 绑定通过网络测试后可以收口 Step 2', async () => {
+    const completeAgentSetup = vi.fn(
+      async () =>
+        ({
+          ok: true,
+          value: { mode: 'local', timestamp: 1, pendingLocalWorkspace: true },
+        }) as const,
+    );
+    mount(bridgeWith([{ ok: true, value: localState(manualModel()) }], { completeAgentSetup }));
+    await flush();
+    const result = await view().completeAgentSetup(proof);
+    expect(result.ok).toBe(true);
+    expect(completeAgentSetup).toHaveBeenCalledWith({
+      connectionId: 'c1',
+      commandId: 'test-1',
+    });
+  });
+
+  it('synthetic 测试证据或绑定漂移都不算通过，也不发请求', async () => {
+    const completeAgentSetup = vi.fn(
+      async () =>
+        ({
+          ok: true,
+          value: { mode: 'local', timestamp: 1, pendingLocalWorkspace: true },
+        }) as const,
+    );
+    mount(
+      bridgeWith(
+        [
+          {
+            ok: true,
+            value: localState(
+              manualModel({ check: { ...manualModel().check, evidence: 'synthetic' } }),
+            ),
+          },
+        ],
+        { completeAgentSetup },
+      ),
+    );
+    await flush();
+    const result = await view().completeAgentSetup(proof);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('stale-owner');
+    expect(completeAgentSetup).not.toHaveBeenCalled();
   });
 });

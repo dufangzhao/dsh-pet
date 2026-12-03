@@ -52,6 +52,14 @@ const sameOwner = (a: FormOwner | null, b: FormOwner | null): boolean =>
     a.connectionId === b.connectionId &&
     a.providerRef === b.providerRef);
 
+interface TestTarget {
+  readonly owner: FormOwner;
+  readonly bindingId: string;
+  readonly featureRevision: number;
+}
+
+type ConfigOperation = { readonly kind: 'save' } | ({ readonly kind: 'test' } & TestTarget);
+
 interface FormState {
   owner: FormOwner | null;
   speech: SpeechView | null;
@@ -67,6 +75,15 @@ interface FormState {
   saving: boolean;
   stopping: boolean;
   readingCatalog: boolean;
+  testing: boolean;
+  /** 一次真实连接测试的结论；编辑、保存或换 owner 后它就不再成立。 */
+  testResult: TestResult | null;
+}
+
+/** 连接测试的结论：成功只说它验到了什么，失败给服务端的确切原因。 */
+export interface TestResult {
+  readonly ok: boolean;
+  readonly text: string;
 }
 
 export interface SharedSpeechForm extends FormState {
@@ -77,6 +94,7 @@ export interface SharedSpeechForm extends FormState {
   edit(patch: Partial<SpeechProviderDraft>): void;
   save(): Promise<void>;
   readCatalog(): Promise<void>;
+  testConnection(): Promise<void>;
   stop(): Promise<void>;
   reload(): void;
 }
@@ -96,6 +114,8 @@ const EMPTY: FormState = {
   saving: false,
   stopping: false,
   readingCatalog: false,
+  testing: false,
+  testResult: null,
 };
 
 const draftOf = (settings: SpeechTtsSettings): SpeechProviderDraft => ({
@@ -119,9 +139,19 @@ function providerOf(speech: SpeechView | null): SpeechProviderView | null {
   return speech.providers.find((item) => item.providerRef === speech.feature.providerRef) ?? null;
 }
 
+function matchesTest(state: FormState, target: TestTarget): boolean {
+  return (
+    sameOwner(state.owner, target.owner) &&
+    state.speech?.feature.providerRef === target.owner.providerRef &&
+    state.speech.feature.configRevision === target.featureRevision &&
+    providerOf(state.speech)?.bindingId === target.bindingId
+  );
+}
+
 export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
   const [state, setState] = useState<FormState>(EMPTY);
   const alive = useRef(false);
+  const draftVersion = useRef(0);
   /** 每次 refresh 递增：旧读取结果不能覆盖新一次读取。 */
   const readSequence = useRef(0);
   /**
@@ -134,11 +164,11 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
   /**
    * 在途操作：一个 token 同时表达"这类操作在跑"和"跑在哪个目标上"。
    *
-   * 远端配置的 save 与 catalog 互斥（改的是同一份表单视图）；stop 独立成域，
-   * 不参与配置互斥——一次卡住的保存不能挡住停止声音。
+   * 远端动作互斥，但读目录不会挡住编辑。stop 不受配置动作影响。
    */
   const inflight = useRef({
-    config: null as { readonly token: symbol; readonly target: string | null } | null,
+    config: null as ConfigOperation | null,
+    catalog: null as symbol | null,
     stop: null as { readonly token: symbol; readonly target: string } | null,
   });
   /**
@@ -159,7 +189,10 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
     readSequence.current += 1;
     // 目标换代：上一份 remote form 的在途锁一并作废（stop 域独立保留）。
     inflight.current.config = null;
+    inflight.current.catalog = null;
   }
+  const config = inflight.current.config;
+  if (config?.kind === 'test' && !matchesTest(state, config)) inflight.current.config = null;
   const available = typeof window !== 'undefined' && window.petSharedSpeech !== undefined;
 
   /**
@@ -185,6 +218,9 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
   /** 这次渲染是否仍是最新目标（旧 render 的动作直接拒绝，零 IPC）。 */
   const currentRender = (): boolean =>
     alive.current && renderEpoch === targetEpoch.current && renderTarget === targetRef.current;
+
+  const remoteBusy = (): boolean =>
+    inflight.current.catalog !== null || inflight.current.config !== null;
 
   /** 只更新本机播放事实；不触发远端配置读取。 */
   const acceptLocal = useCallback((local: DesktopSpeechState): void => {
@@ -215,6 +251,8 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
         setState((current) => ({
           ...current,
           speech: null,
+          testing: false,
+          testResult: null,
           loading: false,
           readError: describeError(remote.error),
         }));
@@ -228,6 +266,11 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
       setState((current) => {
         // owner 换代：旧草稿一律不迁移，直接换成新 owner 的表单。
         const replaced = !sameOwner(current.owner, nextOwner);
+        const bindingChanged =
+          replaced || providerOf(current.speech)?.bindingId !== provider?.bindingId;
+        const testChanged =
+          bindingChanged ||
+          current.speech?.feature.configRevision !== speech.feature.configRevision;
         const draft = provider === null ? null : draftOf(provider.settings);
         const reseed =
           provider !== null &&
@@ -241,6 +284,8 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
           speech,
           loading: false,
           readError: null,
+          ...(bindingChanged ? { catalog: null } : {}),
+          ...(testChanged ? { testing: false, testResult: null } : {}),
           ...(replaced ? { conflict: false, failure: null, notice: null } : {}),
           ...(reseed && provider !== null
             ? {
@@ -344,6 +389,8 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
       catalog: null,
       saving: false,
       readingCatalog: false,
+      testing: false,
+      testResult: null,
       conflict: false,
       failure: null,
       notice: null,
@@ -371,11 +418,19 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
 
   const edit = useCallback((patch: Partial<SpeechProviderDraft>): void => {
     // 只有**本目标**正在保存时才挡编辑；别的目标在途不关这份表单的事。
-    if (inflight.current.config?.target === targetRef.current) return;
+    if (inflight.current.config?.kind === 'save') return;
+    draftVersion.current += 1;
     setState((current) =>
       current.draft === null
         ? current
-        : { ...current, draft: { ...current.draft, ...patch }, failure: null, notice: null },
+        : {
+            ...current,
+            draft: { ...current.draft, ...patch },
+            failure: null,
+            notice: null,
+            // 改了地址或模型，上一次测试就不再代表现在这份配置。
+            testResult: null,
+          },
     );
   }, []);
 
@@ -391,7 +446,7 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
       state.conflict ||
       state.readError !== null ||
       // 同一目标上的远端配置写操作互斥；换目标就是另一份表单，互不阻塞。
-      (inflight.current.config !== null && inflight.current.config.target === targetRef.current) ||
+      remoteBusy() ||
       sameDraft(state.draft, state.seed.draft)
     )
       return;
@@ -418,9 +473,16 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
     if (!currentRender()) return;
     const epoch = renderEpoch;
     const target = renderTarget;
-    const token = Symbol('save');
-    inflight.current.config = { token, target };
-    setState((current) => ({ ...current, saving: true, failure: null, notice: null }));
+    const operation = { kind: 'save' } as const;
+    inflight.current.config = operation;
+    setState((current) => ({
+      ...current,
+      saving: true,
+      failure: null,
+      notice: null,
+      // 保存会换掉绑定，旧测试结论不再属于这条配置。
+      testResult: null,
+    }));
     const live = (): boolean =>
       stillTarget(epoch, target) && formBelongsTo(ownerRef.current, target);
     try {
@@ -443,6 +505,8 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
       setState((current) => ({
         ...current,
         speech,
+        testing: false,
+        testResult: null,
         draft,
         seed:
           provider === null
@@ -456,7 +520,7 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
       if (live()) setState((current) => ({ ...current, failure: CALL_REJECTED }));
     } finally {
       // 只释放**自己**那把锁；旧目标的 completion 不许清掉新目标的忙态。
-      if (inflight.current.config?.token === token) inflight.current.config = null;
+      if (inflight.current.config === operation) inflight.current.config = null;
       if (stillTarget(epoch, target)) setState((current) => ({ ...current, saving: false }));
     }
   };
@@ -470,36 +534,132 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
       owner === null ||
       provider === null ||
       provider.bindingId === null ||
-      (inflight.current.config !== null && inflight.current.config.target === targetRef.current)
+      remoteBusy()
     )
       return;
     if (!formBelongsTo(owner, renderTarget)) return;
     if (!currentRender()) return;
     const epoch = renderEpoch;
     const target = renderTarget;
+    const bindingId = provider.bindingId;
     const token = Symbol('catalog');
-    inflight.current.config = { token, target };
+    inflight.current.catalog = token;
     setState((current) => ({ ...current, readingCatalog: true, failure: null, notice: null }));
-    const live = (): boolean =>
-      stillTarget(epoch, target) && formBelongsTo(ownerRef.current, target);
+    const settle = (update: (current: FormState) => FormState): void => {
+      if (!stillTarget(epoch, target) || !sameOwner(ownerRef.current, owner)) return;
+      setState((current) =>
+        sameOwner(current.owner, owner) && providerOf(current.speech)?.bindingId === bindingId
+          ? update(current)
+          : current,
+      );
+    };
     try {
       const result = await bridge.readTtsCatalog({
         connectionId: owner.connectionId,
         providerRef: owner.providerRef,
-        bindingId: provider.bindingId,
+        bindingId,
       });
-      if (!live()) return;
-      setState((current) =>
-        result.ok
-          ? { ...current, catalog: result.value }
-          : { ...current, failure: describeError(result.error) },
-      );
+      if (!result.ok) {
+        settle((current) => ({ ...current, failure: describeError(result.error) }));
+        return;
+      }
+      const catalog = result.value;
+      const first = catalog.candidates.find((candidate) => candidate.selectable);
+      settle((current) => {
+        /*
+         * 模型一栏还是空的时候顺手填上第一个可用候选：用户点一次「重新获取模型」
+         * 就是为了拿到一个能填进去的值，再让他手抄一遍模型名没有意义。
+         * 已有内容一律不动——那是用户自己选的。
+         */
+        if (current.draft === null || current.draft.modelRef.trim() !== '' || first === undefined)
+          return { ...current, catalog };
+        return {
+          ...current,
+          catalog,
+          draft: { ...current.draft, modelRef: first.modelRef },
+          notice: '已获取可用模型，保存后即可测试连接。',
+        };
+      });
     } catch {
-      if (live()) setState((current) => ({ ...current, failure: CALL_REJECTED }));
+      settle((current) => ({ ...current, failure: CALL_REJECTED }));
     } finally {
-      if (inflight.current.config?.token === token) inflight.current.config = null;
+      if (inflight.current.catalog === token) inflight.current.catalog = null;
       if (stillTarget(epoch, target))
         setState((current) => ({ ...current, readingCatalog: false }));
+    }
+  };
+
+  /**
+   * 测一次真实连接。
+   *
+   * 测的是**已保存**的绑定（服务端按 bindingId 取配置），所以草稿有未保存改动时
+   * 按钮是禁用的——否则用户会以为刚改的地址通了，其实测的还是旧的那份。
+   */
+  const testConnection = async (): Promise<void> => {
+    const bridge = window.petSharedSpeech;
+    const owner = state.owner;
+    const provider = providerOf(state.speech);
+    if (
+      !bridge ||
+      owner === null ||
+      provider === null ||
+      provider.bindingId === null ||
+      state.speech === null ||
+      remoteBusy()
+    )
+      return;
+    if (!formBelongsTo(owner, renderTarget)) return;
+    if (!currentRender()) return;
+    const epoch = renderEpoch;
+    const target = renderTarget;
+    const operation = {
+      kind: 'test',
+      owner,
+      bindingId: provider.bindingId,
+      featureRevision: state.speech.feature.configRevision,
+    } as const;
+    const capturedDraftVersion = draftVersion.current;
+    inflight.current.config = operation;
+    setState((current) => ({ ...current, testing: true, failure: null, testResult: null }));
+    const settle = (testResult: TestResult): void => {
+      if (
+        inflight.current.config !== operation ||
+        !stillTarget(epoch, target) ||
+        !sameOwner(ownerRef.current, owner)
+      )
+        return;
+      setState((current) =>
+        draftVersion.current === capturedDraftVersion &&
+        sameDraft(current.draft, current.seed?.draft ?? null) &&
+        matchesTest(current, operation)
+          ? { ...current, testResult }
+          : current,
+      );
+    };
+    try {
+      const result = await bridge.testTtsConnection({
+        connectionId: owner.connectionId,
+        providerRef: owner.providerRef,
+        bindingId: operation.bindingId,
+        expectedFeatureRevision: operation.featureRevision,
+      });
+      if (!result.ok) {
+        settle({ ok: false, text: describeError(result.error) });
+        return;
+      }
+      const check = result.value.connectionCheck;
+      settle(
+        check?.status === 'passed'
+          ? { ok: true, text: '连接测试通过' }
+          : { ok: false, text: '连接测试未通过，请检查网关与密钥。' },
+      );
+    } catch {
+      settle({ ok: false, text: CALL_REJECTED });
+    } finally {
+      if (inflight.current.config === operation) {
+        inflight.current.config = null;
+        if (stillTarget(epoch, target)) setState((current) => ({ ...current, testing: false }));
+      }
     }
   };
 
@@ -552,6 +712,7 @@ export function useSharedSpeech(companion: CompanionView): SharedSpeechForm {
     edit,
     save,
     readCatalog,
+    testConnection,
     stop,
     reload: (): void => {
       void refresh(true);

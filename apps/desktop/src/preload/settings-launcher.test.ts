@@ -14,10 +14,16 @@ it('freezes the launcher and forwards static and plugin destinations', async () 
   expect(Object.keys(bridge)).toEqual(['open', 'onNavigate']);
   expect(await bridge.open()).toEqual({ ok: true, value: null });
   expect(await bridge.open({ view: 'appearance' })).toEqual({ ok: true, value: null });
+  expect(await bridge.open({ view: 'permissions' })).toEqual({ ok: true, value: null });
+  expect(await bridge.open({ view: 'model' })).toEqual({ ok: true, value: null });
+  expect(await bridge.open({ section: 'model' })).toEqual({ ok: true, value: null });
   expect(await bridge.open({ view: pluginView })).toEqual({ ok: true, value: null });
   expect(invoke.mock.calls).toEqual([
     [CONSOLE_IPC.open],
     [CONSOLE_IPC.open, { view: 'appearance' }],
+    [CONSOLE_IPC.open, { view: 'permissions' }],
+    [CONSOLE_IPC.open, { view: 'model' }],
+    [CONSOLE_IPC.open, { section: 'model' }],
     [CONSOLE_IPC.open, { view: pluginView }],
   ]);
 });
@@ -35,6 +41,8 @@ it('rejects malformed optional payloads and extra arguments before transport', a
     [{ view: 'plugin:pet.page-qq/default/03/setup' }],
     [Object.defineProperty({}, 'view', { enumerable: true, get: () => pluginView })],
     [{ view: 'voice', path: 'x' }],
+    [{ section: 'permissions' }],
+    [{ section: 'model', view: 'model' }],
     [{ view: 'voice' }, {}],
   ])
     expect(await open(...args)).toMatchObject({ ok: false, error: { code: 'invalid-input' } });

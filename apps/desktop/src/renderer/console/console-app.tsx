@@ -105,9 +105,27 @@ type RecoveryView = (typeof RECOVERY_VIEWS)[number];
 type CoreView = ConsoleView | RecoveryView;
 type Selection = CoreView | PluginSectionKey | 'qq';
 
+/** 外壳状态：视图和盖在它上面的配置面板必须一起变。 */
+export interface ConsoleShell {
+  readonly view: Selection;
+  readonly configuring: ConsolePlugin | null;
+}
+
+/**
+ * 一次切页：配置面板只是盖在当前页上的浮层，不是另一个页面。
+ *
+ * 切页必须把它一起收掉，否则正文仍被旧面板占着；无法解析的目标不改变现状。
+ */
+export function jumpSelection(current: ConsoleShell, destination: string): ConsoleShell {
+  const view = isCoreView(destination) ? destination : resolveConsoleView(destination);
+  return view === null ? current : { view, configuring: null };
+}
+
 export function ConsoleApp(): JSX.Element {
   const { bridge: settingsBridge, sections } = usePluginSettings();
-  const [view, setView] = useState<Selection>('start');
+  const [shell, setShell] = useState<ConsoleShell>({ view: 'start', configuring: null });
+  const view = shell.view;
+  const configuring = shell.configuring;
   const selectedSection = sections?.find((section) =>
     view === 'qq' ? section.view === 'qq-setup' : pluginSectionKey(section) === view,
   );
@@ -116,9 +134,8 @@ export function ConsoleApp(): JSX.Element {
   useEffect(() => {
     if (view !== 'qq' || sections === null) return;
     const next = sectionKey ?? 'plugins';
-    setView((current) => (current === 'qq' ? next : current));
+    setShell((current) => (current.view === 'qq' ? { ...current, view: next } : current));
   }, [view, sections, sectionKey]);
-  const [configuring, setConfiguring] = useState<ConsolePlugin | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     plugin: ConsolePlugin;
     action: 'disable' | 'uninstall';
@@ -142,7 +159,9 @@ export function ConsoleApp(): JSX.Element {
   const currentConfig = qqOwnerKey === null ? configuring : (managedQQ ?? null);
   useEffect(() => {
     if (configuring !== null && currentConfig === null) {
-      setConfiguring((current) => (current === configuring ? null : current));
+      setShell((current) =>
+        current.configuring === configuring ? { ...current, configuring: null } : current,
+      );
     }
   }, [configuring, currentConfig]);
   const securityState = useSecurity();
@@ -162,11 +181,8 @@ export function ConsoleApp(): JSX.Element {
   const { clearNotice } = companion;
   const select = useCallback(
     (destination: string) => {
-      const next = isCoreView(destination) ? destination : resolveConsoleView(destination);
-      if (next === null) return;
       clearNotice();
-      setConfiguring(null);
-      setView(next);
+      setShell((current) => jumpSelection(current, destination));
     },
     [clearNotice],
   );
@@ -210,7 +226,10 @@ export function ConsoleApp(): JSX.Element {
     onRetry: snapshotState.refresh,
   };
 
-  const pendingApprovals = securityState.security?.pending.length ?? 0;
+  // 顶部汇总：插件待审批 + Agent 待审批。停在任何设置页都能一键去处理。
+  const agentPendingApprovals = companion.state?.snapshot?.pendingApprovals?.length ?? 0;
+  const pluginPendingApprovals = securityState.security?.pending.length ?? 0;
+  const pendingApprovals = pluginPendingApprovals + agentPendingApprovals;
   const items = [...consoleNavItems(sections ?? []), ...RECOVERY_ITEMS];
   const summary =
     managedQQ || selectedSection?.view === 'qq-setup'
@@ -223,7 +242,12 @@ export function ConsoleApp(): JSX.Element {
   const connection = companion.state === null ? null : connectionView(companion.state);
   const notice =
     pendingApprovals === 0 ? undefined : (
-      <ApprovalNotice count={pendingApprovals} onOpen={() => setView('permissions')} />
+      <ApprovalNotice
+        agentCount={agentPendingApprovals}
+        pluginCount={pluginPendingApprovals}
+        onOpenAgent={() => select('start')}
+        onOpenPlugin={() => select('permissions')}
+      />
     );
 
   return (
@@ -283,7 +307,7 @@ export function ConsoleApp(): JSX.Element {
           selected={currentConfig === null ? sectionKey : null}
           bridge={settingsBridge ?? null}
         />
-        <div hidden={coreView !== 'start' || currentConfig !== null}>
+        <div className="page__stack" hidden={coreView !== 'start' || currentConfig !== null}>
           <StartPage
             companion={companion}
             presentation={presentation}
@@ -333,7 +357,7 @@ export function ConsoleApp(): JSX.Element {
         <QQSettingsPage
           key={qqOwnerKey}
           companion={companion}
-          onBack={() => setConfiguring(null)}
+          onBack={() => setShell((current) => ({ ...current, configuring: null }))}
         />
       );
     }
@@ -343,7 +367,7 @@ export function ConsoleApp(): JSX.Element {
           key={pluginOwnerKey(currentConfig.owner)}
           owner={currentConfig.owner}
           backLabel={COPY.backToRecovery}
-          onBack={() => setConfiguring(null)}
+          onBack={() => setShell((current) => ({ ...current, configuring: null }))}
         />
       );
     }
@@ -385,7 +409,7 @@ export function ConsoleApp(): JSX.Element {
           />
         );
       case 'model':
-        return <ModelPage companion={companion} />;
+        return <ModelPage companion={companion} notify={notify} />;
       case 'asr':
         return (
           <AsrPage
@@ -428,10 +452,12 @@ export function ConsoleApp(): JSX.Element {
         return (
           <PluginsPage
             {...shared}
-            onOpenConfig={setConfiguring}
-            onOpenPermissions={() => setView('permissions')}
+            onOpenConfig={(plugin) => setShell((current) => ({ ...current, configuring: plugin }))}
+            onOpenPermissions={() => select('permissions')}
             pending={pluginActions.pending}
             onAction={requestPluginAction}
+            companion={companion}
+            notify={notify}
           />
         );
     }

@@ -19,7 +19,15 @@ export type IconName =
   | 'key'
   | 'check'
   | 'x'
+  | 'folder'
+  | 'shield'
+  | 'plus'
+  | 'trash'
+  | 'paperclip'
+  | 'image'
+  | 'sparkles'
   | 'chevron-left'
+  | 'corner-down-left'
   | 'server'
   | 'model'
   | 'qq'
@@ -120,6 +128,47 @@ const GLYPHS: Readonly<Record<IconName, ReactNode>> = {
     </>
   ),
   'chevron-left': <path d="m15 5-7 7 7 7" />,
+  // 回车：折返的左箭头，代表「把这句发出去」。
+  'corner-down-left': (
+    <>
+      <path d="M19 5v6a4 4 0 0 1-4 4H5" />
+      <path d="m9 11-4 4 4 4" />
+    </>
+  ),
+  folder: (
+    <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v7.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5Z" />
+  ),
+  shield: <path d="M12 3.5 19 6v5.5c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6Z" />,
+  plus: (
+    <>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4 7h16" />
+      <path d="M9.5 7V5.6c0-.9.7-1.6 1.6-1.6h1.8c.9 0 1.6.7 1.6 1.6V7" />
+      <path d="m6.6 7 .8 11.2c.1 1 .9 1.8 2 1.8h5.2c1.1 0 1.9-.8 2-1.8L17.4 7" />
+      <path d="M10.5 11v5.5M13.5 11v5.5" />
+    </>
+  ),
+  paperclip: (
+    <path d="M20 11.5 12.3 19a4.6 4.6 0 0 1-6.5-6.5l7.4-7.4a3.1 3.1 0 0 1 4.4 4.4l-7.3 7.3a1.6 1.6 0 0 1-2.2-2.2l6.7-6.7" />
+  ),
+  image: (
+    <>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <circle cx="9" cy="10" r="1.8" />
+      <path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5" />
+    </>
+  ),
+  sparkles: (
+    <>
+      <path d="M11 4.5 12.6 9 17 10.5 12.6 12 11 16.5 9.4 12 5 10.5 9.4 9Z" />
+      <path d="M18 15.5 18.8 18l2.2.8-2.2.7L18 22l-.8-2.5-2.2-.7 2.2-.8Z" />
+    </>
+  ),
   server: (
     <>
       <rect x="3" y="4" width="18" height="7" rx="2" />

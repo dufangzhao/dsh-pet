@@ -254,6 +254,164 @@
   margin: 0;
   font-size: 13px;
 }
+
+/* ---------------------------------------------------------------- 人格页 */
+/*
+ * 页 H1 已经是「人格」，卡片不再重复标题，只留右上角一枚同步胶囊。
+ * 卡片自己不再有 .card__head，所以内边距在这里补齐，不与页面的间距叠加。
+ */
+.persona-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 20px 20px;
+}
+.persona-sync {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 22px;
+  margin-bottom: -4px;
+}
+/* 胶囊只有背景与圆角，没有边框：它挨着人格正文，不该比正文更显眼。 */
+.persona-sync__pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-quiet);
+  color: var(--ink-quiet);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.persona-sync__pill[data-tone='ok'] {
+  color: var(--ok);
+}
+.persona-sync__pill[data-tone='warn'] {
+  color: var(--warn);
+}
+
+/* ---------------------------------------------------------- 高风险确认框 */
+.agent-risk-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 4px;
+}
+.agent-risk-dialog__lead {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+/* 能力清单一整块是有底色的提示区：左侧危险色描边，条目自己不再套圆角卡。 */
+.agent-risk-dialog__box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--danger-surface);
+  border-left: 3px solid var(--danger-fill);
+  border-radius: var(--radius-field);
+}
+.agent-risk-dialog__box-title {
+  color: var(--ink-quiet);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.agent-risk-dialog__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-risk-dialog__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.agent-risk-dialog__list svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--danger);
+}
+.agent-risk-dialog__note {
+  margin: 0;
+  color: var(--ink-quiet);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* ------------------------------------------------ 语音输出的候选模型胶囊 */
+/*
+ * 目录读回来之后，候选模型在模型输入框下面排成一行胶囊：点一下就填进去，
+ * 不用手抄一长串模型名。等宽字，因为这些值要能逐字比对。
+ */
+.speech-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.speech-candidate {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-quiet);
+  font: 12px/1.5 var(--font-mono);
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+.speech-candidate:hover:not(:disabled) {
+  border-color: var(--ink-quiet);
+  color: var(--ink);
+}
+.speech-candidate:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.speech-candidate:disabled {
+  background: var(--surface-quiet);
+  border-color: var(--line);
+  color: var(--ink-quiet);
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------ 图像模型 */
+.model-image__model {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.model-image__name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.model-image__id {
+  color: var(--ink-quiet);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.model-image__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .model-form {
   display: flex;
   flex-direction: column;
@@ -290,10 +448,6 @@
 .btn--small {
   min-height: 34px;
   padding: 0 12px;
-}
-.btn--danger {
-  border-color: var(--danger);
-  color: var(--danger);
 }
 .titlebar__spacer {
   flex: 1;
@@ -427,6 +581,11 @@ button.stage__pet {
   --ok: light-dark(#16734e, #6fd5a7);
   --warn: light-dark(#8a5a12, #efca85);
   --danger: light-dark(#b42318, #ff9690);
+  /* 危险主按钮的实心填充：白字在两种主题下都 >= 5:1，不靠颜色单独表达危险。 */
+  --danger-fill: light-dark(#b42318, #c0392e);
+  --danger-fill-hover: light-dark(#971a11, #a83026);
+  --danger-surface: light-dark(#fdf1f0, #2b1715);
+  --on-danger: #ffffff;
   color-scheme: light;
   --on-primary: light-dark(#ffffff, #151717);
   --ground: light-dark(#f2f4f5, #151719);
@@ -442,6 +601,8 @@ button.stage__pet {
   --font:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans',
     'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+  /* 路径、工具名与模型 ID 用等宽：这些值要能逐字比对。 */
+  --font-mono: 'Cascadia Mono', Consolas, 'Courier New', monospace;
 }
 
 * {
@@ -799,20 +960,6 @@ body[data-motion='off'] * {
   gap: 6px;
   min-width: 0;
 }
-.magpie-model__select {
-  width: 100%;
-  min-height: 40px;
-  padding: 0 10px;
-  border: 1.5px solid var(--field);
-  border-radius: var(--radius-field);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-}
-.magpie-model__select:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
 .magpie-model__actions {
   display: flex;
   flex-wrap: wrap;
@@ -830,7 +977,13 @@ body[data-motion='off'] * {
   color: var(--ink-quiet);
 }
 .magpie-model__error {
-  color: var(--pk-danger);
+  color: var(--danger);
+}
+.magpie-model__model-id {
+  margin: 0;
+  color: var(--ink-quiet);
+  font: 12px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
 }
 .inputForm[data-multiline] {
   height: auto;
@@ -859,117 +1012,268 @@ dialog > form.card {
   color: #a2a8ad;
 }
 
-.select {
-  flex: 1;
+.cs[data-surface='console'],
+.cs-popover {
+  --cs-muted: var(--ink-quiet);
+  --cs-well: var(--surface-quiet);
+  --cs-selected: light-dark(#eaf0fd, #1e2c47);
+  --cs-check-ink: light-dark(#1d4ed8, #9ec0ff);
+  --cs-disabled: light-dark(#f1f3f6, #242930);
+  --cs-disabled-ink: light-dark(#566171, #aeb5bc);
   min-width: 0;
+}
+[data-appearance='dark'] :is(.cs[data-surface='console'], .cs-popover) {
+  color-scheme: dark;
+}
+.inputForm--select {
+  padding: 0;
+}
+.inputForm--select > .cs {
+  width: 100%;
   height: 100%;
-  border: none;
-  background: none;
+}
+.cs-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid var(--field);
+  border-radius: var(--radius-field);
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
+  text-align: start;
   cursor: pointer;
 }
-.select:focus {
-  outline: none;
+.inputForm--select .cs-trigger {
+  height: 100%;
+  border: 0;
+  background: transparent;
 }
-
-/*
- * 原生下拉（Chrome 156 实测 CSS.supports 与 ::picker(select) 都可用）：
- * 键盘、方向键、Escape、外部点击关闭和现有 change 事件都交给原生 select，
- * 这一层只补材料——白底、细灰线、10px 圆角、柔和弹出阴影、灰 hover、黑色选中勾、蓝色焦点。
- */
-@supports (appearance: base-select) {
-  .select,
-  .select::picker(select) {
-    appearance: base-select;
-  }
-  .inputForm:has(> .select) {
-    padding: 0;
-  }
-  .select {
-    padding: 0 12px;
-  }
-  .select::picker-icon {
-    display: none;
-  }
-  .select > .select__trigger {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    border: none;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-  }
-  .select__selected {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-  .select__arrow {
-    flex: 0 0 16px;
-    margin-left: auto;
-    width: 16px;
-    height: 16px;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7176' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
-      center / contain no-repeat;
-    transition: transform 0.2s ease-in-out;
-  }
-  .select:open .select__arrow {
-    transform: rotate(180deg);
-  }
-  .select::picker(select) {
-    padding: 6px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--surface);
-    color: var(--ink);
-    font: inherit;
-    box-shadow: 0 12px 30px rgba(21, 23, 23, 0.12);
-  }
-  .select option {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 42px;
-    padding: 6px 10px;
-    border-radius: var(--radius-field);
-    color: var(--ink);
-    font: inherit;
-  }
-  .select option:hover {
-    background: #f1f3f4;
-  }
-  .select option:checked {
-    background: none;
-    font-weight: 600;
-  }
-  .select option::checkmark {
-    order: 1;
-    margin-inline-start: auto;
-    color: var(--ink);
-  }
-  .select option:focus-visible {
-    outline: 2px solid var(--blue);
-    outline-offset: -2px;
-  }
+.cs-trigger[data-placeholder='true'] {
+  color: var(--cs-muted);
 }
-
-.opt__mark {
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
+.cs-trigger:hover:not(:disabled) {
+  background: var(--cs-well);
 }
-.opt__name {
+.cs-trigger:focus-visible,
+.cs-trigger[aria-expanded='true'] {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.inputForm--select:has(.cs-trigger[aria-invalid='true']),
+.cs-trigger[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.cs-trigger:disabled {
+  background: var(--cs-disabled);
+  color: var(--cs-disabled-ink);
+  cursor: not-allowed;
+}
+.cs-label,
+.cs-subtitle {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.cs-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+}
+.cs-chevron,
+.cs-check {
+  flex: none;
+  margin-inline-start: auto;
+}
+.cs-chevron {
+  color: var(--cs-muted);
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.cs-trigger[aria-expanded='true'] .cs-chevron {
+  transform: rotate(180deg);
+}
+.cs-popover {
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  padding: 5px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 32px light-dark(#15171726, #0009);
+  font: 13px/1.35 var(--font);
+  transform-origin: top center;
+  animation: cs-enter 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --cs-enter-from: -4px;
+  --cs-enter-scale: 0.98;
+}
+.cs-popover[data-placement='above'] {
+  transform-origin: bottom center;
+  --cs-enter-from: 4px;
+  --cs-enter-scale: 1;
+}
+@keyframes cs-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--cs-enter-from)) scale(var(--cs-enter-scale));
+  }
+}
+.cs-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  margin: 0 0 4px;
+  padding: 0 8px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: var(--cs-well);
+  color: var(--cs-muted);
+}
+.cs-search:focus-within {
+  border-color: var(--blue);
+}
+.cs-search > svg {
+  flex: none;
+}
+.cs-search > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.cs-search > input::placeholder {
+  color: var(--cs-muted);
+}
+.cs-clear {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.cs-clear:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.cs-listbox {
+  display: grid;
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.cs-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.cs-option__text {
+  flex: 1;
+  min-width: 0;
+}
+.cs-option:has(.cs-subtitle) {
+  min-height: 50px;
+}
+.cs-subtitle {
+  margin-top: 2px;
+  color: var(--cs-muted);
+  font: 12px/1.35 var(--font-mono);
+}
+.cs-option:hover:not([aria-disabled='true']) {
+  background: var(--cs-well);
+}
+.cs-option[aria-selected='true'] {
+  background: var(--cs-selected);
+  font-weight: 600;
+}
+.cs-option[data-active='true'] {
+  background: var(--cs-well);
+  box-shadow: inset 2.5px 0 0 var(--blue);
+}
+.cs-option[aria-disabled='true'] {
+  background: var(--cs-disabled);
+  cursor: not-allowed;
+}
+.cs-option[aria-disabled='true'],
+.cs-option[aria-disabled='true'] .cs-subtitle {
+  color: var(--cs-disabled-ink);
+}
+.cs-check {
+  color: var(--cs-check-ink);
+}
+.cs-empty {
+  margin: 0;
+  padding: 10px 8px;
+  color: var(--cs-muted);
+  font-size: 12px;
+  text-align: center;
+}
+body[data-motion='off'] :is(.cs-popover, .cs-chevron) {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-popover,
+  .cs-chevron {
+    animation: none;
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .cs-trigger,
+  .cs-popover,
+  .cs-search {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+  .cs-trigger:focus-visible,
+  .cs-trigger[aria-expanded='true'] {
+    outline-color: Highlight;
+  }
+  .cs-option[data-active='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .cs-search:focus-within {
+    border-color: Highlight;
+  }
+  .cs-option[aria-selected='true'] {
+    border: 1px solid Highlight;
+  }
+  .cs-trigger:disabled,
+  .cs-option[aria-disabled='true'],
+  .cs-option[aria-disabled='true'] .cs-subtitle {
+    color: GrayText;
+  }
+  .cs-check {
+    color: Highlight;
+  }
 }
 
 .icon-btn {
@@ -1089,6 +1393,20 @@ dialog > form.card {
 .btn--primary:hover {
   background: color-mix(in srgb, var(--ink) 90%, var(--surface));
   border-color: var(--ink);
+}
+/*
+ * 危险主按钮：实心红，和「取消」这种白底次按钮一眼分得开。
+ * 旧写法只染了描边和文字，`--danger` 在深浅两套里都是浅色文字，
+ * 落在白底上等于普通按钮，确认框因此看起来没有主次。
+ */
+.btn--danger {
+  border-color: var(--danger-fill);
+  background: var(--danger-fill);
+  color: var(--on-danger);
+}
+.btn--danger:hover:not(:disabled) {
+  border-color: var(--danger-fill-hover);
+  background: var(--danger-fill-hover);
 }
 .model-action-status:empty {
   display: none;

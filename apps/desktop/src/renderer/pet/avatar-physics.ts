@@ -432,6 +432,10 @@ export const REST_DIZZY: DizzyState = {
   cooldownUntilMs: 0,
 };
 
+export function resetDizzyGesture(state: DizzyState): DizzyState {
+  return { ...REST_DIZZY, cooldownUntilMs: state.cooldownUntilMs };
+}
+
 /** 低于这个速度不算一次有意的晃动（DIP/s）。 */
 export const DIZZY_MIN_VELOCITY = 320;
 /** 两次翻转超过这个间隔就重新计数。 */

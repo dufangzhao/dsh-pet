@@ -93,7 +93,7 @@ export interface PetWindowDependencies {
   gazePollMs?: number;
 }
 
-export const PET_WINDOW_DEFAULT_SIZE: PetWindowSize = { width: 380, height: 420 };
+export const PET_WINDOW_DEFAULT_SIZE: PetWindowSize = { width: 420, height: 540 };
 export const PET_WINDOW_DRAG_TICK_MS = 16;
 export const PET_WINDOW_DRAG_TIMEOUT_MS = 30_000;
 export const PET_WINDOW_SNAPSHOT_DEBOUNCE_MS = 40;

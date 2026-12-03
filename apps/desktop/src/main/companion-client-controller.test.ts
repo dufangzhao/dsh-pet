@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type ServerResponse, type IncomingMessage } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -12,19 +12,28 @@ import {
 } from './companion-client-controller.js';
 import {
   COMPANION_MAGPIE_CONNECTOR_ID,
+  COMPANION_MANUAL_CONNECTOR_ID,
   DESKTOP_COMPANION_IPC,
+  DESKTOP_COMPANION_AGENT_IPC,
+  COMPANION_MATERIAL_IMAGE_MAX_BYTES,
   makeError,
   SPEECH_AUDIO_HEADER,
   SPEECH_FORMAT,
   type CompanionMagpieCatalog,
   type CompanionModelView,
+  type AgentPermissionPolicyView,
+  type ManualConnectionSettings,
   type CompanionSnapshot,
   type Result,
   type SpeechSegmentKey,
 } from '@pet/contracts';
 import { KernelFault } from '@pet/host-kernel';
 import type { SpeechConnectionEvent } from './companion-speech-service.js';
-import type { DesktopCompanionHostPort, DesktopCompanionSource } from './companion-client-types.js';
+import type {
+  DesktopAgentDirectories,
+  DesktopCompanionHostPort,
+  DesktopCompanionSource,
+} from './companion-client-types.js';
 import { handleDesktopCompanionRequest } from './companion-client-request.js';
 import { DeploymentChoiceController } from './deployment-choice.js';
 import { handleDeploymentRequest } from './deployment-request.js';
@@ -53,13 +62,25 @@ const snapshot: CompanionSnapshot = {
   facts: [],
   plugins: [],
 };
+const agentPolicy = {
+  workspaceRoot: null,
+  revision: 1,
+  policyEpoch: 1,
+  scope: 'workspace-write',
+  approval: 'ask',
+  networkPolicy: 'ask',
+  preset: 'workspace-ask',
+} satisfies AgentPermissionPolicyView;
+
 async function fixture(
   projected: CompanionSnapshot = snapshot,
   openExternal?: (url: string) => Promise<void>,
+  directories?: DesktopAgentDirectories,
 ) {
   const responses = new Set<ServerResponse>();
   const messages: string[] = [];
   const messageCommands: unknown[] = [];
+  const petInteractions: unknown[] = [];
   let failReads = false;
   let rejectsAvatarVocab = false;
   let streamsOpened = 0;
@@ -93,13 +114,19 @@ async function fixture(
       response.end(JSON.stringify({ ok: true, value: projected }));
       return;
     }
-    if (request.url === '/api/messages' || request.url === '/api/tasks/task/stop') {
+    if (
+      request.url === '/api/messages' ||
+      request.url === '/api/tasks/task/stop' ||
+      request.url === '/api/pet-interactions'
+    ) {
       let body = '';
       request.on('data', (data) => {
         body += data;
       });
       request.on('end', () => {
         const command = JSON.parse(body);
+        const isPetInteraction = request.url === '/api/pet-interactions';
+        if (isPetInteraction) petInteractions.push(command);
         if (request.url === '/api/messages') {
           messages.push(command.text);
           messageCommands.push(command);
@@ -111,12 +138,14 @@ async function fixture(
         }
         const serialized = JSON.stringify({
           ok: true,
-          value: {
-            commandId: command.commandId,
-            status: 'accepted',
-            messageId: request.url === '/api/messages' ? 'm' : null,
-            taskId: request.url === '/api/messages' ? null : 'task',
-          },
+          value: isPetInteraction
+            ? null
+            : {
+                commandId: command.commandId,
+                status: 'accepted',
+                messageId: request.url === '/api/messages' ? 'm' : null,
+                taskId: request.url === '/api/messages' ? null : 'task',
+              },
         });
         admitted++;
         void Promise.resolve(receiptGate).then(() => {
@@ -168,6 +197,7 @@ async function fixture(
     { choose: async () => null },
     () => {},
     openExternal,
+    directories,
   );
   await controller.initialize();
   close.push(async () => {
@@ -181,6 +211,7 @@ async function fixture(
     host,
     messages,
     messageCommands,
+    petInteractions,
     rejectAvatarVocab: () => {
       rejectsAvatarVocab = true;
     },
@@ -777,6 +808,128 @@ describe('shared desktop contract seam', () => {
     });
     await vi.waitFor(() => expect(fixture_.streamsOpened()).toBe(2));
   });
+  it.each(['agentId', 'epoch'])(
+    'aborts a pending Magpie catalog HTTP request when the same connection adopts a new %s',
+    async (changed) => {
+      const f = await fixture();
+      const route = '/api/model/magpie-catalog';
+      const requested = vi.fn();
+      f.speechRoute((request) => {
+        if (request.url !== route) return false;
+        requested();
+        return true;
+      });
+      await f.controller.selectDeployment('local');
+      const connected = await f.controller.connectOwnedAgent(
+        { baseUrl: f.baseUrl, token: 't'.repeat(24) },
+        new AbortController().signal,
+      );
+      if (!connected.ok || !connected.value.connectionId) throw new Error('connect failed');
+      const target = { connectionId: connected.value.connectionId };
+      await vi.waitFor(() => expect(f.streamsOpened()).toBe(1));
+      const fetches = vi.spyOn(globalThis, 'fetch');
+      close.push(async () => fetches.mockRestore());
+
+      const reading = f.controller.readMagpieCatalog(target);
+      await vi.waitFor(() => expect(requested).toHaveBeenCalledOnce());
+      const signal = fetches.mock.calls.find(([url]) => url === `${f.baseUrl}${route}`)?.[1]
+        ?.signal;
+      expect(signal?.aborted).toBe(false);
+
+      await f.controller.refresh(target);
+      expect(signal?.aborted).toBe(false);
+
+      const replacement = {
+        ...snapshot,
+        agent: { ...snapshot.agent, id: changed === 'agentId' ? 'agent-b' : snapshot.agent.id },
+        epoch: changed === 'epoch' ? 'epoch-b' : snapshot.epoch,
+      };
+      f.setProjection(replacement);
+      f.endStreams();
+      await vi.waitFor(async () =>
+        expect(await f.controller.getState()).toMatchObject({
+          ok: true,
+          value: { ...target, phase: 'live', snapshot: replacement },
+        }),
+      );
+      expect(signal?.aborted).toBe(true);
+      expect(await reading).toMatchObject({ ok: false, error: { code: 'stale-owner' } });
+    },
+  );
+
+  it.each(['agentId', 'epoch'])(
+    'rejects old policy confirmation after reconnect on the same URL with a new %s',
+    async (changed) => {
+      const f = await fixture({ ...snapshot, agentPolicy });
+      const write = vi.fn();
+      f.speechRoute((request, response) => {
+        if (request.url !== '/api/agent-policy' || request.method !== 'POST') return false;
+        write();
+        response.end(JSON.stringify({ ok: true, value: agentPolicy }));
+        return true;
+      });
+      const connected = await f.controller.connect({
+        baseUrl: f.baseUrl,
+        token: 't'.repeat(24),
+        expectedRevision: 1,
+      });
+      if (!connected.ok || !connected.value.connectionId) throw new Error('connect failed');
+      const target = { connectionId: connected.value.connectionId };
+      await vi.waitFor(() => expect(f.streamsOpened()).toBe(1));
+      f.endStreams();
+      await vi.waitFor(async () =>
+        expect(await f.controller.getState()).toMatchObject({ value: { phase: 'offline' } }),
+      );
+      const replacement = {
+        ...snapshot,
+        agent: { ...snapshot.agent, id: changed === 'agentId' ? 'agent-b' : snapshot.agent.id },
+        epoch: changed === 'epoch' ? 'epoch-b' : snapshot.epoch,
+        agentPolicy,
+      };
+      f.setProjection(replacement);
+      expect(await f.controller.reconnect(target)).toMatchObject({
+        ok: true,
+        value: { ...target, phase: 'live', snapshot: replacement },
+      });
+      const source = {
+        role: 'console' as const,
+        senderId: 1,
+        expectedId: 1,
+        mainFrame: true,
+        frameUrl: 'file:///app/console.html',
+        expectedUrl: 'file:///app/console.html',
+      };
+      const request = {
+        ...target,
+        expectedAgentId: snapshot.agent.id,
+        expectedEpoch: snapshot.epoch,
+        command: {
+          scope: 'full-access',
+          approval: 'ask',
+          networkPolicy: 'ask',
+          expectedRevision: agentPolicy.revision,
+          confirmFullAccess: true,
+        },
+      };
+      const submit = (body: unknown) =>
+        handleDesktopCompanionRequest(source, 'updateAgentPolicy', [body], f.controller);
+      expect(await submit(request)).toMatchObject({ ok: false, error: { code: 'stale-owner' } });
+      expect(await submit({ ...request, expectedEpoch: 2 })).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-input' },
+      });
+      expect(write).not.toHaveBeenCalled();
+      expect(
+        await submit({
+          ...request,
+          expectedAgentId: replacement.agent.id,
+          expectedEpoch: replacement.epoch,
+        }),
+      ).toMatchObject({ ok: true });
+      expect(write).toHaveBeenCalledOnce();
+    },
+  );
+
   it('carries a legal near64KiB wire snapshot in the separate80KiB Main aggregate', async () => {
     const messages = Array.from({ length: 9 }, (_, i) => ({
       id: `m-${i}`,
@@ -1139,6 +1292,55 @@ describe('shared desktop contract seam', () => {
     expectedUrl: 'file:///pet.html',
   };
 
+  it('only sends validated pet interactions from the trusted pet frame to the captured Agent', async () => {
+    const f = await fixture();
+    const endpoint = { baseUrl: f.baseUrl, token: 't'.repeat(24), expectedRevision: 1 };
+    const started = await f.controller.connect(endpoint);
+    if (!started.ok || !started.value.connectionId) throw new Error('connect failed');
+    const input = {
+      connectionId: started.value.connectionId,
+      command: { commandId: 'pet-action', kind: 'move' as const, x: -20.4, y: 50.2 },
+    };
+    const pet = createDesktopCompanionBridge(
+      async (channel, ...args) => {
+        expect(channel).toBe(DESKTOP_COMPANION_IPC.recordPetInteraction);
+        return handleDesktopCompanionRequest(petSource, 'recordPetInteraction', args, f.controller);
+      },
+      () => () => {},
+      () => () => {},
+    );
+    for (const source of [
+      { ...petSource, mainFrame: false },
+      { ...petSource, role: 'console' as const },
+    ]) {
+      expect(
+        await handleDesktopCompanionRequest(source, 'recordPetInteraction', [input], f.controller),
+      ).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
+    }
+    expect(
+      await pet.recordPetInteraction({ ...input, command: { commandId: 'invalid', kind: 'move' } }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
+    expect(f.petInteractions).toEqual([]);
+    expect(await pet.recordPetInteraction(input)).toEqual({ ok: true, value: null });
+    expect(f.petInteractions).toEqual([input.command]);
+
+    const rebound = await f.controller.connect({
+      ...endpoint,
+      expectedRevision: started.value.configRevision,
+    });
+    expect(rebound).toMatchObject({ ok: true });
+    expect(await pet.recordPetInteraction(input)).toMatchObject({
+      ok: false,
+      error: { code: 'stale-owner' },
+    });
+    expect(f.petInteractions).toEqual([input.command]);
+    if (!rebound.ok || !rebound.value.connectionId) throw new Error('rebind failed');
+    f.holdReceipt(Promise.resolve(), true);
+    expect(
+      await pet.recordPetInteraction({ ...input, connectionId: rebound.value.connectionId }),
+    ).toMatchObject({ ok: false, error: { code: 'network' } });
+  });
+
   it('passes optional avatar words from the pet bridge to HTTP and rejects invalid vocab', async () => {
     const { controller, baseUrl, messageCommands } = await fixture();
     const connected = await controller.connect({
@@ -1325,157 +1527,560 @@ describe('shared desktop contract seam', () => {
     sent.mockRestore();
   });
 
-  it('resumes voice setup across restart after proof from the current Magpie binding', async () => {
-    const f = await fixture();
-    const profile = await mkdtemp(path.join(tmpdir(), 'pet-owned-model-'));
+  it.each([COMPANION_MAGPIE_CONNECTOR_ID, COMPANION_MANUAL_CONNECTOR_ID])(
+    'resumes local workspace and voice setup across restart after network proof from %s',
+    async (connectorId) => {
+      const f = await fixture();
+      const profile = await mkdtemp(path.join(tmpdir(), 'pet-owned-model-'));
+      close.push(() => rm(profile, { recursive: true, force: true }));
+      const options = { apply: () => {}, changed: vi.fn() };
+      const deployment = await DeploymentChoiceController.create(profile, '', options);
+      const chosen = await deployment.set('local');
+      if (!chosen.ok) throw new Error('cannot choose local');
+      expect(chosen.value.pendingLocalModel).toBe(true);
+      let reopened = await DeploymentChoiceController.create(profile, '', options);
+      expect(reopened.get()).toEqual(chosen);
+      await f.controller.selectDeployment('local');
+      const connected = await f.controller.connectOwnedAgent(
+        { baseUrl: f.baseUrl, token: 't'.repeat(24) },
+        new AbortController().signal,
+      );
+      if (!connected.ok || !connected.value.connectionId) throw new Error('connect failed');
+      const { connectionId } = connected.value;
+      const magpie = connectorId === COMPANION_MAGPIE_CONNECTOR_ID;
+      const model = 'group/pet-fixture-route';
+      const catalog = {
+        status: 'ready',
+        revision: 'a'.repeat(64),
+        models: [{ id: model, label: 'Fixture route' }],
+      } satisfies CompanionMagpieCatalog;
+      const applied = {
+        connectorId,
+        configRevision: 2,
+        credentialVersion: 'fixture:slot',
+        ...(magpie ? {} : { providerId: 'selected-provider', modelId: model }),
+      };
+      let view: CompanionModelView = {
+        profileRevision: 2,
+        desired: { mode: 'model', connectorId },
+        applied,
+        enabled: true,
+        error: null,
+        connectors: [
+          {
+            id: connectorId,
+            label: 'Magpie',
+            synthetic: false,
+            configRevision: applied.configRevision,
+            model,
+            settings: null,
+            ...(magpie ? { magpie: { available: true } } : {}),
+            credential: {
+              required: false,
+              available: true,
+              source: 'local-client-id',
+              version: applied.credentialVersion,
+              writable: false,
+            },
+          },
+        ],
+        check: {
+          state: 'configured',
+          commandId: null,
+          binding: null,
+          startedAt: null,
+          checkedAt: null,
+          elapsedMs: null,
+          evidence: null,
+          error: null,
+        },
+      };
+      let workspaceRoot: string | null = null;
+      f.speechRoute((request, response) => {
+        if (request.url === '/api/agent-policy') {
+          response.end(JSON.stringify({ ok: true, value: { ...agentPolicy, workspaceRoot } }));
+          return true;
+        }
+        if (request.url === '/api/model/magpie-catalog') {
+          expect(request.method).toBe('GET');
+          response.end(JSON.stringify({ ok: true, value: { ...catalog, privatePath: profile } }));
+          return true;
+        }
+        if (request.url !== '/api/model') return false;
+        response.end(JSON.stringify({ ok: true, value: view }));
+        return true;
+      });
+      const bridge = createDesktopCompanionBridge(
+        async (channel, ...args) => {
+          if (channel === DESKTOP_COMPANION_IPC.readMagpieCatalog)
+            return handleDesktopCompanionRequest(
+              petSource,
+              'readMagpieCatalog',
+              args,
+              f.controller,
+            );
+          if (channel === DESKTOP_COMPANION_IPC.completeLocalWorkspaceSetup)
+            return handleDeploymentRequest(
+              petSource,
+              'completeLocalWorkspaceSetup',
+              args,
+              reopened,
+              f.controller,
+            );
+          if (channel === DESKTOP_COMPANION_IPC.completeLocalVoiceSetup)
+            return handleDeploymentRequest(
+              petSource,
+              'completeLocalVoiceSetup',
+              args,
+              reopened,
+              f.controller,
+            );
+          expect(channel).toBe(DESKTOP_COMPANION_IPC.completeAgentSetup);
+          return handleDeploymentRequest(
+            petSource,
+            'completeAgentSetup',
+            args,
+            reopened,
+            f.controller,
+          );
+        },
+        () => () => {},
+        () => () => {},
+      );
+      expect(await bridge.readMagpieCatalog({ connectionId })).toEqual({
+        ok: true,
+        value: catalog,
+      });
+      expect(await bridge.readMagpieCatalog({ connectionId: 'stale-connection' })).toMatchObject({
+        ok: false,
+        error: { code: 'stale-owner' },
+      });
+      const proof = { connectionId, commandId: 'explicit-test' };
+      const pending = { ok: false, error: { code: 'not-ready' } };
+      expect(await bridge.completeLocalWorkspaceSetup!({ connectionId })).toMatchObject(pending);
+      expect(await bridge.completeLocalVoiceSetup({ connectionId })).toMatchObject(pending);
+      expect(await bridge.completeAgentSetup({ connectionId })).toMatchObject(pending);
+      expect(await bridge.completeAgentSetup(proof)).toMatchObject(pending);
+      view = {
+        ...view,
+        check: {
+          state: 'verified',
+          commandId: proof.commandId,
+          binding: { ...applied, credentialVersion: 'old:slot' },
+          startedAt: 1,
+          checkedAt: 2,
+          elapsedMs: 1,
+          evidence: 'network',
+          error: null,
+        },
+      };
+      expect(await bridge.completeAgentSetup(proof)).toMatchObject(pending);
+      expect(reopened.get()).toEqual(chosen);
+      if (!magpie) {
+        for (const binding of [
+          { ...applied, providerId: 'another-provider' },
+          { ...applied, modelId: 'another-model' },
+        ]) {
+          view = { ...view, check: { ...view.check, binding } };
+          expect(await bridge.completeAgentSetup(proof)).toMatchObject(pending);
+        }
+      }
+      view = { ...view, check: { ...view.check, binding: applied } };
+      expect(await bridge.completeAgentSetup({ ...proof, commandId: 'old-test' })).toMatchObject(
+        pending,
+      );
+      const complete = { ok: true, value: { mode: 'local', timestamp: chosen.value.timestamp } };
+      const workspacePending = {
+        ok: true,
+        value: { ...complete.value, pendingLocalWorkspace: true },
+      };
+      const voicePending = { ok: true, value: { ...complete.value, pendingLocalVoice: true } };
+      expect(await bridge.completeAgentSetup(proof)).toEqual(workspacePending);
+      expect(await bridge.completeLocalWorkspaceSetup!({ connectionId })).toMatchObject(pending);
+      expect(options.changed).toHaveBeenCalledTimes(2);
+
+      await f.controller.retireOwnedAgent();
+      reopened = await DeploymentChoiceController.create(profile, '', options);
+      expect(reopened.get()).toEqual(workspacePending);
+      const resumed = await f.controller.connectOwnedAgent(
+        { baseUrl: f.baseUrl, token: 't'.repeat(24) },
+        new AbortController().signal,
+      );
+      if (!resumed.ok || !resumed.value.connectionId) throw new Error('reconnect failed');
+      const stale = { ok: false, error: { code: 'stale-owner' } };
+      expect(await bridge.completeLocalWorkspaceSetup!({ connectionId })).toMatchObject(stale);
+      expect(reopened.get()).toEqual(workspacePending);
+
+      const target = { connectionId: resumed.value.connectionId };
+      expect(await bridge.completeLocalVoiceSetup(target)).toMatchObject(pending);
+      workspaceRoot = profile;
+      expect(
+        await bridge.completeLocalWorkspaceSetup!({ ...target, expectedWorkspaceRoot: '' }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-input' },
+      });
+      expect(
+        await bridge.completeLocalWorkspaceSetup!({
+          ...target,
+          expectedWorkspaceRoot: profile + '/old',
+        }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'conflict' },
+      });
+      expect(reopened.get()).toEqual(workspacePending);
+      expect(
+        await bridge.completeLocalWorkspaceSetup!({ ...target, expectedWorkspaceRoot: profile }),
+      ).toEqual(voicePending);
+      const trust = vi.spyOn(f.host, 'isCurrent').mockResolvedValue(false);
+      expect(await bridge.completeLocalVoiceSetup(target)).toMatchObject(stale);
+      expect(reopened.get()).toEqual(voicePending);
+      trust.mockRestore();
+
+      expect(await bridge.completeLocalVoiceSetup(target)).toEqual(complete);
+      expect(await bridge.completeLocalVoiceSetup(target)).toEqual(complete);
+      expect((await DeploymentChoiceController.create(profile, '', options)).get()).toEqual(
+        complete,
+      );
+      expect(options.changed).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it('fences native workspace changes and preserves policy dials and the pending prompt ID', async () => {
+    const profile = await mkdtemp(path.join(tmpdir(), 'pet-workspace-'));
     close.push(() => rm(profile, { recursive: true, force: true }));
-    const options = { apply: () => {}, changed: vi.fn() };
-    const deployment = await DeploymentChoiceController.create(profile, '', options);
-    const chosen = await deployment.set('local');
-    if (!chosen.ok) throw new Error('cannot choose local');
-    expect(chosen.value.pendingLocalModel).toBe(true);
-    let reopened = await DeploymentChoiceController.create(profile, '', options);
-    expect(reopened.get()).toEqual(chosen);
+    const defaultWorkspace = path.join(profile, 'workspace');
+    const userSkills = path.join(profile, 'skills');
+    const directories = {
+      defaultWorkspace,
+      userSkills,
+      pickWorkspace: vi.fn<(senderId: number) => Promise<string | null>>().mockResolvedValue(null),
+      openDirectory: vi.fn<(directory: string) => Promise<string>>().mockResolvedValue(''),
+    };
+    const f = await fixture({ ...snapshot, agentPolicy }, undefined, directories);
+    const submitted: unknown[] = [];
+    f.speechRoute((request, response) => {
+      if (request.url !== '/api/agent-policy' || request.method !== 'POST') return false;
+      let body = '';
+      request.on('data', (chunk) => {
+        body += chunk;
+      });
+      request.on('end', () => {
+        const values = JSON.parse(body);
+        submitted.push(values);
+        const { scope, approval, networkPolicy, workspaceRoot } = values;
+        const value = {
+          ...agentPolicy,
+          scope,
+          approval,
+          networkPolicy,
+          workspaceRoot,
+          revision: 2,
+        };
+        f.setProjection({ ...snapshot, agentPolicy: value });
+        response.end(JSON.stringify({ ok: true, value }));
+      });
+      return true;
+    });
     await f.controller.selectDeployment('local');
     const connected = await f.controller.connectOwnedAgent(
       { baseUrl: f.baseUrl, token: 't'.repeat(24) },
       new AbortController().signal,
     );
     if (!connected.ok || !connected.value.connectionId) throw new Error('connect failed');
-    const { connectionId } = connected.value;
-    const connectorId = COMPANION_MAGPIE_CONNECTOR_ID;
-    const model = 'group/pet-fixture-route';
-    const catalog = {
-      status: 'ready',
-      revision: 'a'.repeat(64),
-      models: [{ id: model, label: 'Fixture route' }],
-    } satisfies CompanionMagpieCatalog;
-    const applied = { connectorId, configRevision: 2, credentialVersion: 'fixture:slot' };
-    let view: CompanionModelView = {
-      profileRevision: 2,
+    expect(connected.value.defaultWorkspacePath).toBe(defaultWorkspace);
+    const target = { connectionId: connected.value.connectionId };
+    const pick = { ...target, expectedRevision: 1, promptId: 'workspace-prompt' };
+    const submit = (
+      action: keyof typeof DESKTOP_COMPANION_AGENT_IPC,
+      body: unknown,
+      source = petSource,
+      stillTrusted?: () => boolean,
+    ) => handleDesktopCompanionRequest(source, action, [body], f.controller, stillTrusted);
+    const denied = { ok: false, error: { code: 'permission-denied' } };
+    for (const action of Object.keys(
+      DESKTOP_COMPANION_AGENT_IPC,
+    ) as (keyof typeof DESKTOP_COMPANION_AGENT_IPC)[])
+      expect(await submit(action, target, { ...petSource, mainFrame: false })).toMatchObject(
+        denied,
+      );
+    expect(await submit('fetchModels', target)).toMatchObject(denied);
+    expect(await submit('writeModelCredential', target)).toMatchObject(denied);
+    expect(
+      await submit('pickWorkspaceDirectory', { ...pick, connectionId: 'stale' }),
+    ).toMatchObject({ ok: false, error: { code: 'stale-owner' } });
+    expect(await submit('pickWorkspaceDirectory', pick)).toEqual({ ok: true, value: null });
+    expect(await submit('pickWorkspaceDirectory', pick, petSource, () => false)).toMatchObject(
+      denied,
+    );
+    expect(submitted).toEqual([]);
+    const { scope, approval, networkPolicy } = agentPolicy;
+    const invalid = { ok: false, error: { code: 'invalid-input' } };
+    expect(
+      await submit('updateAgentPolicy', {
+        ...target,
+        command: { scope, approval, networkPolicy, expectedRevision: 1, workspaceRoot: profile },
+      }),
+    ).toMatchObject(invalid);
+    for (const command of [
+      { promptId: 'prompt', workspacePath: profile },
+      { promptId: 'prompt', answer: 'a', selectedOption: 'b' },
+      { promptId: 'prompt', answer: 'a', cancelled: false },
+    ])
+      expect(await submit('answerAgentPrompt', { ...target, command })).toMatchObject(invalid);
+    expect(
+      await submit('uploadMaterial', {
+        ...target,
+        name: 'over-limit.png',
+        mediaType: 'image/png',
+        bytes: new Uint8Array(COMPANION_MATERIAL_IMAGE_MAX_BYTES + 1),
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'quota-exceeded' } });
+    expect(await submit('openUserSkillsDirectory', { ...target, path: profile })).toMatchObject(
+      invalid,
+    );
+    expect(await submit('openUserSkillsDirectory', target)).toEqual({ ok: true, value: null });
+    expect(directories.openDirectory).toHaveBeenCalledExactlyOnceWith(userSkills);
+    expect((await stat(userSkills)).isDirectory()).toBe(true);
+
+    directories.pickWorkspace.mockResolvedValueOnce(profile);
+    expect(await submit('pickWorkspaceDirectory', pick)).toMatchObject({
+      ok: true,
+      value: { workspaceRoot: profile },
+    });
+    expect(submitted).toEqual([
+      {
+        scope,
+        approval,
+        networkPolicy,
+        expectedRevision: 1,
+        workspaceRoot: profile,
+        completePromptId: 'workspace-prompt',
+      },
+    ]);
+    await vi.waitFor(async () =>
+      expect(await f.controller.getState()).toMatchObject({
+        value: { snapshot: { agentPolicy: { workspaceRoot: profile, revision: 2 } } },
+      }),
+    );
+    expect(await submit('useDefaultWorkspace', { ...target, expectedRevision: 2 })).toMatchObject({
+      ok: true,
+      value: { workspaceRoot: defaultWorkspace },
+    });
+    expect((await stat(defaultWorkspace)).isDirectory()).toBe(true);
+  });
+
+  it('forwards material and Skill inputs without reusing a command ID for different payloads', async () => {
+    const f = await fixture();
+    const connected = await f.controller.connect({
+      baseUrl: f.baseUrl,
+      token: 't'.repeat(24),
+      expectedRevision: 1,
+    });
+    if (!connected.ok || !connected.value.connectionId) throw new Error('connect failed');
+    const input = {
+      connectionId: connected.value.connectionId,
+      commandId: 'with-material',
+      text: 'hello',
+      materialIds: ['material-1'],
+      skillHint: 'pet-avatar-creator',
+    };
+    const send = (body: unknown) =>
+      handleDesktopCompanionRequest(petSource, 'sendMessage', [body], f.controller);
+    for (const bad of [{ materialIds: ['material-1', 'material-1'] }, { skillHint: '../skill' }])
+      expect(await send({ ...input, ...bad })).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-input' },
+      });
+    expect(await send(input)).toMatchObject({ ok: true });
+    expect(f.messageCommands).toEqual([
+      {
+        commandId: input.commandId,
+        text: input.text,
+        materialIds: input.materialIds,
+        skillHint: input.skillHint,
+      },
+    ]);
+    expect(await send({ ...input, materialIds: ['material-2'] })).toMatchObject({
+      ok: false,
+      error: { code: 'conflict' },
+    });
+    expect(f.admitted()).toBe(1);
+  });
+
+  it('preserves manual credential permissions for the owned console and restricts the pet to model selection', async () => {
+    const provider = {
+      id: 'provider',
+      label: 'Provider',
+      baseUrl: 'http://127.0.0.1:9437/v1',
+      authMode: 'api-key',
+      models: ['one', 'two'].map((id) => ({
+        id,
+        label: id,
+        contextWindow: 8192,
+        maxOutputTokens: 1024,
+        supportsImages: false,
+      })),
+    } as const;
+    const config = {
+      providers: [provider],
+      activeProviderId: 'provider',
+      activeModelId: 'one',
+    } satisfies ManualConnectionSettings;
+    const connectorId = COMPANION_MANUAL_CONNECTOR_ID;
+    const credential = {
+      required: true,
+      available: true,
+      source: 'memory' as const,
+      version: 'fixture:slot',
+      writable: true,
+    };
+    const model = {
+      profileRevision: 1,
       desired: { mode: 'model', connectorId },
-      applied,
-      enabled: true,
+      applied: null,
+      enabled: false,
       error: null,
       connectors: [
         {
           id: connectorId,
-          label: 'Magpie',
+          label: 'Manual',
           synthetic: false,
-          configRevision: applied.configRevision,
-          model,
+          configRevision: 1,
           settings: null,
-          magpie: { available: true },
-          credential: {
-            required: false,
-            available: true,
-            source: 'local-client-id',
-            version: applied.credentialVersion,
-            writable: false,
-          },
+          model: 'one',
+          manual: config,
+          credential,
+          providerCredentials: { provider: credential },
         },
       ],
       check: {
         state: 'configured',
-        commandId: null,
         binding: null,
+        commandId: null,
         startedAt: null,
         checkedAt: null,
-        elapsedMs: null,
         evidence: null,
+        elapsedMs: null,
         error: null,
       },
-    };
+    } satisfies CompanionModelView;
+    const f = await fixture({ ...snapshot, model });
+    const modelWrites = vi.fn();
     f.speechRoute((request, response) => {
-      if (request.url === '/api/model/magpie-catalog') {
-        expect(request.method).toBe('GET');
-        response.end(JSON.stringify({ ok: true, value: { ...catalog, privatePath: profile } }));
-        return true;
-      }
       if (request.url !== '/api/model') return false;
-      response.end(JSON.stringify({ ok: true, value: view }));
+      if (request.method === 'GET') response.end(JSON.stringify({ ok: true, value: model }));
+      else {
+        let body = '';
+        request.on('data', (chunk) => {
+          body += chunk;
+        });
+        request.on('end', () => {
+          const command = JSON.parse(body);
+          modelWrites(command);
+          response.end(
+            JSON.stringify({
+              ok: true,
+              value: {
+                view: model,
+                receipt: {
+                  commandId: command.commandId,
+                  status: 'accepted',
+                  messageId: null,
+                  taskId: null,
+                },
+              },
+            }),
+          );
+        });
+      }
       return true;
     });
-    const bridge = createDesktopCompanionBridge(
-      async (channel, ...args) => {
-        if (channel === DESKTOP_COMPANION_IPC.readMagpieCatalog)
-          return handleDesktopCompanionRequest(petSource, 'readMagpieCatalog', args, f.controller);
-        if (channel === DESKTOP_COMPANION_IPC.completeLocalVoiceSetup)
-          return handleDeploymentRequest(
-            petSource,
-            'completeLocalVoiceSetup',
-            args,
-            reopened,
-            f.controller,
-          );
-        expect(channel).toBe(DESKTOP_COMPANION_IPC.completeAgentSetup);
-        return handleDeploymentRequest(
-          petSource,
-          'completeAgentSetup',
-          args,
-          reopened,
-          f.controller,
-        );
-      },
-      () => () => {},
-      () => () => {},
-    );
-    expect(await bridge.readMagpieCatalog({ connectionId })).toEqual({ ok: true, value: catalog });
-    expect(await bridge.readMagpieCatalog({ connectionId: 'stale-connection' })).toMatchObject({
-      ok: false,
-      error: { code: 'stale-owner' },
-    });
-    const proof = { connectionId, commandId: 'explicit-test' };
-    const pending = { ok: false, error: { code: 'not-ready' } };
-    expect(await bridge.completeLocalVoiceSetup({ connectionId })).toMatchObject(pending);
-    expect(await bridge.completeAgentSetup({ connectionId })).toMatchObject(pending);
-    expect(await bridge.completeAgentSetup(proof)).toMatchObject(pending);
-    view = {
-      ...view,
-      check: {
-        state: 'verified',
-        commandId: proof.commandId,
-        binding: { ...applied, credentialVersion: 'old:slot' },
-        startedAt: 1,
-        checkedAt: 2,
-        elapsedMs: 1,
-        evidence: 'network',
-        error: null,
-      },
-    };
-    expect(await bridge.completeAgentSetup(proof)).toMatchObject(pending);
-    expect(reopened.get()).toEqual(chosen);
-    view = { ...view, check: { ...view.check, binding: applied } };
-    expect(await bridge.completeAgentSetup({ ...proof, commandId: 'old-test' })).toMatchObject(
-      pending,
-    );
-    const complete = { ok: true, value: { mode: 'local', timestamp: chosen.value.timestamp } };
-    const voicePending = { ok: true, value: { ...complete.value, pendingLocalVoice: true } };
-    expect(await bridge.completeAgentSetup(proof)).toEqual(voicePending);
-    expect(options.changed).toHaveBeenCalledTimes(2);
-
-    await f.controller.retireOwnedAgent();
-    reopened = await DeploymentChoiceController.create(profile, '', options);
-    expect(reopened.get()).toEqual(voicePending);
-    const resumed = await f.controller.connectOwnedAgent(
+    await f.controller.selectDeployment('local');
+    const connected = await f.controller.connectOwnedAgent(
       { baseUrl: f.baseUrl, token: 't'.repeat(24) },
       new AbortController().signal,
     );
-    if (!resumed.ok || !resumed.value.connectionId) throw new Error('reconnect failed');
-    const stale = { ok: false, error: { code: 'stale-owner' } };
-    expect(await bridge.completeLocalVoiceSetup({ connectionId })).toMatchObject(stale);
-    expect(reopened.get()).toEqual(voicePending);
-
-    const target = { connectionId: resumed.value.connectionId };
-    const trust = vi.spyOn(f.host, 'isCurrent').mockResolvedValue(false);
-    expect(await bridge.completeLocalVoiceSetup(target)).toMatchObject(stale);
-    expect(reopened.get()).toEqual(voicePending);
-    trust.mockRestore();
-
-    expect(await bridge.completeLocalVoiceSetup(target)).toEqual(complete);
-    expect(await bridge.completeLocalVoiceSetup(target)).toEqual(complete);
-    expect((await DeploymentChoiceController.create(profile, '', options)).get()).toEqual(complete);
-    expect(options.changed).toHaveBeenCalledTimes(3);
+    if (!connected.ok || !connected.value.connectionId) throw new Error('connect failed');
+    const canWrite = (writable: boolean) => ({
+      credential: { writable },
+      providerCredentials: { provider: { writable } },
+    });
+    expect(
+      await handleDesktopCompanionRequest(
+        { ...petSource, role: 'console' },
+        'getState',
+        [],
+        f.controller,
+      ),
+    ).toMatchObject({ value: { snapshot: { model: { connectors: [canWrite(true)] } } } });
+    expect(
+      await handleDesktopCompanionRequest(petSource, 'getState', [], f.controller),
+    ).toMatchObject({ value: { snapshot: { model: { connectors: [canWrite(false)] } } } });
+    const selection = { ...config, activeModelId: 'two' };
+    const save = (candidate: unknown, activate = true) =>
+      handleDesktopCompanionRequest(
+        petSource,
+        'saveModel',
+        [
+          {
+            connectionId: connected.value.connectionId,
+            command: {
+              commandId: 'select-model',
+              connectorId,
+              expectedConfigRevision: 1,
+              expectedProfileRevision: 1,
+              mode: 'model',
+              config: candidate,
+              activate,
+            },
+          },
+        ],
+        f.controller,
+      );
+    expect(
+      await save({
+        ...selection,
+        providers: [{ ...provider, baseUrl: 'http://127.0.0.1:9438/v1' }],
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
+    expect(await save(selection, false)).toMatchObject({
+      ok: false,
+      error: { code: 'permission-denied' },
+    });
+    for (const candidate of [
+      { ...selection, activeProviderId: 'missing' },
+      { ...selection, activeModelId: 'missing' },
+    ]) {
+      expect(
+        await f.controller.saveModel(
+          {
+            connectionId: connected.value.connectionId,
+            command: {
+              commandId: 'select-missing',
+              connectorId,
+              expectedConfigRevision: 1,
+              expectedProfileRevision: 1,
+              mode: 'model',
+              config: candidate,
+            },
+          },
+          true,
+        ),
+      ).toMatchObject({ ok: false, error: { code: 'not-ready' } });
+    }
+    credential.available = false;
+    expect(await save(selection)).toMatchObject({ ok: false, error: { code: 'not-ready' } });
+    expect(modelWrites).not.toHaveBeenCalled();
+    credential.available = true;
+    expect(await save(selection)).toMatchObject({
+      ok: true,
+      value: { connectors: [canWrite(false)] },
+    });
+    expect(modelWrites).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ config: selection }),
+    );
   });
 
   it('retries one offline owned connection through the pet deployment choice', async () => {
@@ -1610,6 +2215,33 @@ describe('shared desktop contract seam', () => {
       ok: false,
       error: { code: 'invalid-input' },
     });
+    const blocked = { ok: false, error: { code: 'permission-denied' } };
+    const connectorId = COMPANION_MANUAL_CONNECTOR_ID;
+    const binding = {
+      providerId: 'remote-provider',
+      expectedConfigRevision: 1,
+      expectedCredentialVersion: 'slot',
+    };
+    expect(
+      await controller.saveModel({
+        ...target,
+        command: {
+          connectorId,
+          commandId: 'remote-manual',
+          mode: 'model',
+          activate: false,
+          expectedConfigRevision: 1,
+          expectedProfileRevision: 1,
+        },
+      }),
+    ).toMatchObject(blocked);
+    expect(await controller.fetchModels({ ...target, command: binding })).toMatchObject(blocked);
+    expect(
+      await controller.writeModelCredential({
+        ...target,
+        command: { ...binding, connectorId, apiKey: 'test-only-api-key' },
+      }),
+    ).toMatchObject(blocked);
     expect(await controller.readMagpieCatalog(target)).toMatchObject({
       ok: false,
       error: { code: 'permission-denied' },

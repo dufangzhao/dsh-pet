@@ -1,13 +1,33 @@
 import {
   COMPANION_MAGPIE_CONNECTOR_ID,
+  COMPANION_MANUAL_CONNECTOR_ID,
+  COMPANION_INPUT_MATERIAL_MAX,
+  COMPANION_MATERIAL_IMAGE_MAX_BYTES,
+  COMPANION_MATERIAL_IMAGE_TYPES,
   makeError,
   isAvatarPromptVocab,
   isCompanionAudience,
   isCompanionMagpieSource,
+  isCompanionRecordId,
+  isSkillName,
   type DesktopCompanionBridge,
   type Result,
 } from '@pet/contracts';
-import { jsonPreflight } from '@pet/contracts/validation';
+import {
+  jsonPreflight,
+  validateAgentApprovalDecisionCommand,
+  validateAgentSkillToggleCommand,
+  validateCompanionModelCredentialCommand,
+  validateCompanionModelFetchCommand,
+  validateCompanionModelSaveCommand,
+  validateCompanionModelTestCommand,
+  validateCompanionPetInteractionCommand,
+  validateDesktopAgentPolicyUpdateCommand,
+  validateDesktopAgentPromptAnswerCommand,
+  validateDesktopMaterialUpload,
+  validateDesktopWorkspacePickRequest,
+  validateManualConnectionSettings,
+} from '@pet/contracts/validation';
 import { exactKeys, record } from '@pet/host-kernel';
 import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 import type { DesktopCompanionController } from './companion-client-controller.js';
@@ -32,22 +52,37 @@ export async function handleDesktopCompanionRequest(
   action: DesktopCompanionAction,
   args: readonly unknown[],
   controller: DesktopCompanionController,
+  stillTrusted: () => boolean = () => true,
 ): Promise<Result<unknown>> {
   if (!isTrustedPetSource(source)) return denied('permission-denied');
+  const consoleRole = source.role === 'console';
+  if (!consoleRole && source.role !== 'pet') return denied('permission-denied');
   if (
-    (action === 'openWeb' || action === 'connect') &&
-    source.role !== 'console' &&
-    source.role !== 'pet'
-  )
-    return denied('permission-denied');
-  if (
-    ['reconnect', 'disconnect', 'saveProfile', 'upsertFact', 'forgetFact'].includes(action) &&
-    source.role !== 'console'
+    [
+      'reconnect',
+      'disconnect',
+      'saveProfile',
+      'upsertFact',
+      'forgetFact',
+      'fetchModels',
+      'writeModelCredential',
+    ].includes(action) &&
+    !consoleRole
   )
     return denied('permission-denied');
   if (action === 'getState')
-    return args.length === 0 ? controller.getState() : denied('invalid-input');
+    return args.length === 0 ? controller.getState(consoleRole) : denied('invalid-input');
   if (args.length !== 1) return denied('invalid-input');
+  if (action === 'uploadMaterial') {
+    const upload = validateDesktopMaterialUpload(args[0]);
+    if (!upload.ok) return upload;
+    const { mediaType, bytes } = upload.value;
+    const image = COMPANION_MATERIAL_IMAGE_TYPES.some((type) => type === mediaType);
+    if (image && bytes.byteLength > COMPANION_MATERIAL_IMAGE_MAX_BYTES)
+      return denied('quota-exceeded');
+    const kind = image ? 'image' : mediaType.startsWith('text/') ? 'text' : 'file';
+    return controller.uploadMaterial(upload.value, kind);
+  }
   const checked = jsonPreflight(args[0]);
   const body = checked.ok ? record(checked.value) : null;
   if (!body) return denied('invalid-input');
@@ -70,6 +105,14 @@ export async function handleDesktopCompanionRequest(
   }
   if (!id(body['connectionId'])) return denied('invalid-input');
   const target = { connectionId: body['connectionId'] };
+  if (action === 'recordPetInteraction') {
+    if (source.role !== 'pet') return denied('permission-denied');
+    if (!exactKeys(body, ['connectionId', 'command'])) return denied('invalid-input');
+    const command = validateCompanionPetInteractionCommand(body['command']);
+    return command.ok
+      ? controller.recordPetInteraction({ ...target, command: command.value })
+      : command;
+  }
   if (action === 'readMagpieCatalog') {
     if (exactKeys(body, ['connectionId'])) return controller.readMagpieCatalog(target);
     if (!exactKeys(body, ['connectionId', 'source']) || !isCompanionMagpieSource(body['source']))
@@ -85,16 +128,20 @@ export async function handleDesktopCompanionRequest(
       'stopForeground',
       'readProfile',
       'readMemory',
+      'readSkills',
+      'rescanSkills',
+      'openUserSkillsDirectory',
+      'readImageCatalog',
     ].includes(action)
   ) {
     if (!exactKeys(body, ['connectionId'])) return denied('invalid-input');
     switch (action) {
       case 'reconnect':
-        return controller.reconnect(target);
+        return controller.reconnect(target, consoleRole);
       case 'disconnect':
         return controller.disconnect(target);
       case 'refresh':
-        return controller.refresh(target);
+        return controller.refresh(target, consoleRole);
       case 'openWeb':
         return controller.openWeb(target);
       case 'stopForeground':
@@ -103,6 +150,100 @@ export async function handleDesktopCompanionRequest(
         return controller.readMemory(target);
       case 'readProfile':
         return controller.readProfile(target);
+      case 'readSkills':
+        return controller.readSkills(target);
+      case 'rescanSkills':
+        return controller.rescanSkills(target);
+      case 'openUserSkillsDirectory':
+        return controller.openUserSkillsDirectory(target);
+      case 'readImageCatalog':
+        return controller.readImageCatalog(target);
+    }
+  }
+  if (action === 'pickWorkspaceDirectory' || action === 'useDefaultWorkspace') {
+    if (action === 'useDefaultWorkspace' && !exactKeys(body, ['connectionId', 'expectedRevision']))
+      return denied('invalid-input');
+    const input = validateDesktopWorkspacePickRequest(body);
+    if (!input.ok) return input;
+    return action === 'pickWorkspaceDirectory'
+      ? controller.pickWorkspaceDirectory(input.value, source.senderId, stillTrusted)
+      : controller.useDefaultWorkspace(input.value);
+  }
+  if (action === 'readAgentAudit') {
+    const { cursor, limit } = body;
+    if (
+      !exactKeys(body, [
+        'connectionId',
+        ...(Object.hasOwn(body, 'cursor') ? ['cursor'] : []),
+        ...(Object.hasOwn(body, 'limit') ? ['limit'] : []),
+      ]) ||
+      (cursor !== undefined &&
+        cursor !== null &&
+        (typeof cursor !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/u.test(cursor))) ||
+      (limit !== undefined && (!revision(limit) || limit < 1 || limit > 100))
+    )
+      return denied('invalid-input');
+    return controller.readAgentAudit({
+      ...target,
+      ...(cursor === undefined ? {} : { cursor }),
+      ...(limit === undefined ? {} : { limit }),
+    });
+  }
+  switch (action) {
+    case 'updateAgentPolicy': {
+      const { expectedAgentId, expectedEpoch } = body;
+      if (
+        !exactKeys(body, [
+          'connectionId',
+          'command',
+          ...(expectedAgentId === undefined ? [] : ['expectedAgentId']),
+          ...(expectedEpoch === undefined ? [] : ['expectedEpoch']),
+        ]) ||
+        (expectedAgentId !== undefined && typeof expectedAgentId !== 'string') ||
+        (expectedEpoch !== undefined && typeof expectedEpoch !== 'string')
+      )
+        return denied('invalid-input');
+      const result = validateDesktopAgentPolicyUpdateCommand(body['command']);
+      return result.ok
+        ? controller.updateAgentPolicy({
+            ...target,
+            command: result.value,
+            ...(expectedAgentId === undefined ? {} : { expectedAgentId }),
+            ...(expectedEpoch === undefined ? {} : { expectedEpoch }),
+          })
+        : result;
+    }
+    case 'decideAgentApproval': {
+      if (!exactKeys(body, ['connectionId', 'command'])) return denied('invalid-input');
+      const result = validateAgentApprovalDecisionCommand(body['command']);
+      return result.ok
+        ? controller.decideAgentApproval({ ...target, command: result.value })
+        : result;
+    }
+    case 'answerAgentPrompt': {
+      if (!exactKeys(body, ['connectionId', 'command'])) return denied('invalid-input');
+      const result = validateDesktopAgentPromptAnswerCommand(body['command']);
+      if (!result.ok) return result;
+      if (Object.keys(result.value).length !== 2) return denied('invalid-input');
+      return controller.answerAgentPrompt({ ...target, command: result.value });
+    }
+    case 'toggleSkill': {
+      if (!exactKeys(body, ['connectionId', 'command'])) return denied('invalid-input');
+      const result = validateAgentSkillToggleCommand(body['command']);
+      return result.ok ? controller.toggleSkill({ ...target, command: result.value }) : result;
+    }
+    case 'fetchModels': {
+      if (!exactKeys(body, ['connectionId', 'command'])) return denied('invalid-input');
+      const result = validateCompanionModelFetchCommand(body['command']);
+      return result.ok ? controller.fetchModels({ ...target, command: result.value }) : result;
+    }
+    case 'writeModelCredential': {
+      if (!exactKeys(body, ['connectionId', 'command'])) return denied('invalid-input');
+      const result = validateCompanionModelCredentialCommand(body['command']);
+      if (!result.ok) return result;
+      if (result.value.connectorId !== COMPANION_MANUAL_CONNECTOR_ID)
+        return denied('permission-denied');
+      return controller.writeModelCredential({ ...target, command: result.value });
     }
   }
   if (action === 'saveProfile' || action === 'upsertFact' || action === 'forgetFact') {
@@ -155,18 +296,25 @@ export async function handleDesktopCompanionRequest(
     return controller.upsertFact({ ...target, command: { ...base, value: command['value'] } });
   }
   if (action === 'sendMessage') {
-    const avatarVocab = body['avatarVocab'];
-    const hasAvatarVocab = Object.hasOwn(body, 'avatarVocab');
+    const { avatarVocab, materialIds, skillHint } = body;
     if (
       !exactKeys(body, [
         'connectionId',
         'commandId',
         'text',
-        ...(hasAvatarVocab ? ['avatarVocab'] : []),
+        ...(Object.hasOwn(body, 'avatarVocab') ? ['avatarVocab'] : []),
+        ...(Object.hasOwn(body, 'materialIds') ? ['materialIds'] : []),
+        ...(Object.hasOwn(body, 'skillHint') ? ['skillHint'] : []),
       ]) ||
       !id(body['commandId']) ||
       typeof body['text'] !== 'string' ||
-      (avatarVocab !== undefined && !isAvatarPromptVocab(avatarVocab))
+      (avatarVocab !== undefined && !isAvatarPromptVocab(avatarVocab)) ||
+      (materialIds !== undefined &&
+        (!Array.isArray(materialIds) ||
+          materialIds.length > COMPANION_INPUT_MATERIAL_MAX ||
+          !materialIds.every(isCompanionRecordId) ||
+          new Set(materialIds).size !== materialIds.length)) ||
+      (skillHint !== undefined && !isSkillName(skillHint))
     )
       return denied('invalid-input');
     return controller.sendMessage({
@@ -174,6 +322,8 @@ export async function handleDesktopCompanionRequest(
       commandId: body['commandId'],
       text: body['text'],
       ...(avatarVocab === undefined ? {} : { avatarVocab }),
+      ...(materialIds === undefined ? {} : { materialIds }),
+      ...(skillHint === undefined ? {} : { skillHint }),
     });
   }
   if (action === 'stopTask') {
@@ -202,115 +352,47 @@ export async function handleDesktopCompanionRequest(
   }
   if (action === 'saveModel' || action === 'testModel') {
     const command = record(body['command'] ?? null);
-    const hasMagpie = command !== null && Object.hasOwn(command, 'magpie');
     if (
-      source.role === 'pet' &&
-      (command?.['connectorId'] !== COMPANION_MAGPIE_CONNECTOR_ID ||
-        (action === 'saveModel' && !hasMagpie))
+      !consoleRole &&
+      command?.['connectorId'] !== COMPANION_MAGPIE_CONNECTOR_ID &&
+      command?.['connectorId'] !== COMPANION_MANUAL_CONNECTOR_ID
     )
       return denied('permission-denied');
     if (
       !exactKeys(body, ['connectionId', 'command']) ||
-      !command ||
-      !id(command['commandId']) ||
-      typeof command['connectorId'] !== 'string' ||
+      typeof command?.['connectorId'] !== 'string' ||
       command['connectorId'].length > 255 ||
-      !/^[a-z][a-z0-9.-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(command['connectorId']) ||
-      !revision(command['expectedConfigRevision'])
+      !/^[a-z][a-z0-9.-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(command['connectorId'])
     )
       return denied('invalid-input');
     if (action === 'testModel') {
-      if (
-        !exactKeys(command, [
-          'commandId',
-          'connectorId',
-          'expectedConfigRevision',
-          'expectedCredentialVersion',
-        ]) ||
-        typeof command['expectedCredentialVersion'] !== 'string'
-      )
-        return denied('invalid-input');
-      return controller.testModel(
-        {
-          ...target,
-          command: {
-            commandId: command['commandId'],
-            connectorId: command['connectorId'] as string,
-            expectedConfigRevision: command['expectedConfigRevision'],
-            expectedCredentialVersion: command['expectedCredentialVersion'],
-          },
-        },
-        source.role === 'pet',
-      );
+      const checked = validateCompanionModelTestCommand(command);
+      return checked.ok
+        ? controller.testModel({ ...target, command: checked.value }, !consoleRole)
+        : checked;
     }
-    if (
-      !exactKeys(command, [
-        'commandId',
-        'expectedProfileRevision',
-        'connectorId',
-        'expectedConfigRevision',
-        'mode',
-        ...(Object.hasOwn(command, 'config') ? ['config'] : []),
-        ...(hasMagpie ? ['magpie'] : []),
-      ]) ||
-      !revision(command['expectedProfileRevision']) ||
-      !['scripted', 'model'].includes(command['mode'] as string)
-    )
-      return denied('invalid-input');
-    const config = command['config'] === undefined ? undefined : record(command['config']);
-    if (config === null || (config && hasMagpie)) return denied('invalid-input');
-    const selection = hasMagpie ? record(command['magpie'] ?? null) : null;
-    const catalogRevision = selection?.['catalogRevision'];
-    const modelId = selection?.['modelId'];
-    const magpieSource = selection?.['source'];
-    const hasMagpieSource = selection !== null && Object.hasOwn(selection, 'source');
-    if (
-      hasMagpie &&
-      (!selection ||
-        !exactKeys(selection, [
-          'catalogRevision',
-          'modelId',
-          ...(hasMagpieSource ? ['source'] : []),
-        ]) ||
-        (hasMagpieSource && !isCompanionMagpieSource(magpieSource)) ||
-        command['connectorId'] !== COMPANION_MAGPIE_CONNECTOR_ID ||
-        command['mode'] !== 'model' ||
-        typeof catalogRevision !== 'string' ||
-        !catalogRevision ||
-        catalogRevision.length > 128 ||
-        typeof modelId !== 'string' ||
-        !modelId ||
-        modelId.length > 128)
-    )
-      return denied('invalid-input');
-    if (
-      config &&
-      (!exactKeys(config, ['baseUrl', 'model', 'authMode']) ||
+    if (!consoleRole && command['activate'] === false) return denied('permission-denied');
+    const checked = validateCompanionModelSaveCommand(command);
+    if (!checked.ok) return checked;
+    const { config, connectorId, mode } = checked.value;
+    if (config) {
+      if (connectorId === COMPANION_MANUAL_CONNECTOR_ID) {
+        const validation = validateManualConnectionSettings(config);
+        if (!validation.ok) return validation;
+      } else if (
+        !exactKeys(config, ['baseUrl', 'model', 'authMode']) ||
         typeof config['baseUrl'] !== 'string' ||
         typeof config['model'] !== 'string' ||
-        !['local-client-id', 'gateway-key'].includes(config['authMode'] as string))
+        !['local-client-id', 'gateway-key'].includes(config['authMode'] as string)
+      )
+        return denied('invalid-input');
+    }
+    if (
+      !consoleRole &&
+      (mode !== 'model' || (connectorId === COMPANION_MAGPIE_CONNECTOR_ID && config))
     )
-      return denied('invalid-input');
-    return controller.saveModel({
-      ...target,
-      command: {
-        commandId: command['commandId'],
-        expectedProfileRevision: command['expectedProfileRevision'],
-        connectorId: command['connectorId'] as string,
-        expectedConfigRevision: command['expectedConfigRevision'],
-        mode: command['mode'] as 'model' | 'scripted',
-        ...(config ? { config } : {}),
-        ...(typeof catalogRevision === 'string' && typeof modelId === 'string'
-          ? {
-              magpie: {
-                catalogRevision,
-                modelId,
-                ...(isCompanionMagpieSource(magpieSource) ? { source: magpieSource } : {}),
-              },
-            }
-          : {}),
-      },
-    });
+      return denied('permission-denied');
+    return controller.saveModel({ ...target, command: checked.value }, !consoleRole);
   }
   return denied('invalid-input');
 }

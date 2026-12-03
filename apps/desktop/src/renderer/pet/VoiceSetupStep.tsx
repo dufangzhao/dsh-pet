@@ -90,9 +90,29 @@ function channelCandidates(catalog: ChannelCatalog | null, kind: ChannelKind): C
  * 模型字段：目录候选只是建议，真正的值是完整模型 ID。
  *
  * 真实 Magpie 常常没有可列出的语音模型（目录为空），此时必须能手填；
- * 日常语音设置本来就是手填，首用不该比它更窄。
+ * 日常语音设置本来就是手填，首用不该比它更窄。候选走气泡内联抽屉，
+ * 绝不再弹 Windows 原生灰白建议条。
+ *
+ * 只用 useState/useEffect/useRef：voice-setup.test.ts 的 React 替身只认这些。
  */
 const MODEL_REF_MAX = 128;
+
+const MODEL_CHEVRON = (
+  <svg
+    aria-hidden="true"
+    focusable="false"
+    viewBox="0 0 16 16"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="m4 6 4 4 4-4" />
+  </svg>
+);
 
 interface VoiceModelFieldProps {
   kind: ChannelKind;
@@ -101,6 +121,7 @@ interface VoiceModelFieldProps {
   candidates: readonly ChannelCandidate[];
   savedModel: string;
   onChange: (modelRef: string) => void;
+  onGeometryChange?: (() => void) | undefined;
 }
 
 export function VoiceModelField({
@@ -110,32 +131,173 @@ export function VoiceModelField({
   candidates,
   savedModel,
   onChange,
+  onGeometryChange,
 }: VoiceModelFieldProps): React.JSX.Element {
   const listId = `pet-voice-models-${kind}`;
   const known = candidates.map((candidate) => candidate.modelRef);
   const options = savedModel === '' || known.includes(savedModel) ? known : [savedModel, ...known];
+  const [open, setOpen] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const [activeValue, setActiveValue] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const term = value.trim().toLowerCase();
+  const visible = filtering ? options.filter((ref) => ref.toLowerCase().includes(term)) : options;
+  const active =
+    visible.find((ref) => ref === activeValue) ??
+    visible.find((ref) => ref === value) ??
+    visible[0];
+  const activeIndex = active === undefined ? -1 : visible.indexOf(active);
+  const activeId = open && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined;
+
+  useEffect(() => {
+    if (disabled && open) {
+      setOpen(false);
+      setFiltering(false);
+      setActiveValue(null);
+    }
+  }, [disabled, open]);
+
+  useEffect(() => {
+    onGeometryChange?.();
+  }, [open, visible.length, onGeometryChange]);
+
+  useEffect(() => {
+    if (activeId !== undefined) {
+      input.current?.ownerDocument.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeId, active]);
+
+  const close = (): void => {
+    setOpen(false);
+    setFiltering(false);
+    setActiveValue(null);
+    input.current?.focus({ preventScroll: true });
+  };
+
+  const choose = (modelRef: string): void => {
+    close();
+    onChange(modelRef);
+  };
+
   return (
-    <label className="pet-bubble__field">
-      <span className="pet-bubble__field-label">{PET_COPY.firstRunVoiceModel}</span>
-      <input
-        className="pet-bubble__input"
-        type="text"
-        value={value}
-        maxLength={MODEL_REF_MAX}
-        autoComplete="off"
-        spellCheck={false}
-        list={listId}
-        disabled={disabled}
-        placeholder={PET_COPY.firstRunVoiceModelPlaceholder}
-        data-testid={`voice-model-${kind}`}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <datalist id={listId}>
-        {options.map((modelRef) => (
-          <option key={modelRef} value={modelRef} />
-        ))}
-      </datalist>
-    </label>
+    <div className="pet-onboard__field">
+      <div
+        className="cs-combo"
+        data-open={open ? 'true' : 'false'}
+        onKeyDown={(event) => {
+          const { key } = event;
+          if (open && key === 'Escape') {
+            event.stopPropagation();
+            event.preventDefault();
+            close();
+            return;
+          }
+          if (disabled || event.nativeEvent.isComposing) return;
+          if (!open) {
+            if (key === 'ArrowDown' && options.length > 0) {
+              event.preventDefault();
+              setFiltering(false);
+              setOpen(true);
+              input.current?.focus({ preventScroll: true });
+            }
+            return;
+          }
+          if (active === undefined) return;
+          if (key === 'Enter') {
+            event.preventDefault();
+            choose(active);
+            return;
+          }
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return;
+          event.preventDefault();
+          const lastIndex = visible.length - 1;
+          const nextIndex =
+            key === 'Home'
+              ? 0
+              : key === 'End'
+                ? lastIndex
+                : key === 'ArrowUp'
+                  ? Math.max(0, activeIndex - 1)
+                  : Math.min(lastIndex, activeIndex + 1);
+          setActiveValue(visible[nextIndex] ?? null);
+          input.current?.focus({ preventScroll: true });
+        }}
+      >
+        <input
+          ref={input}
+          className="cs-combo__input"
+          type="text"
+          value={value}
+          maxLength={MODEL_REF_MAX}
+          autoComplete="off"
+          spellCheck={false}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-activedescendant={activeId}
+          aria-label={PET_COPY.firstRunVoiceModel}
+          disabled={disabled}
+          placeholder={PET_COPY.firstRunVoiceModelPlaceholder}
+          data-testid={`voice-model-${kind}`}
+          onChange={(event) => {
+            setActiveValue(null);
+            setFiltering(true);
+            if (options.length > 0) setOpen(true);
+            onChange(event.target.value);
+          }}
+        />
+        {options.length > 0 ? (
+          <button
+            type="button"
+            className="cs-combo__toggle"
+            aria-label="展开候选模型"
+            title="展开候选模型"
+            aria-expanded={open}
+            aria-controls={listId}
+            disabled={disabled}
+            onClick={() => {
+              if (open) close();
+              else {
+                setFiltering(false);
+                setOpen(true);
+                input.current?.focus({ preventScroll: true });
+              }
+            }}
+          >
+            {MODEL_CHEVRON}
+          </button>
+        ) : null}
+      </div>
+      {open ? (
+        <div className="cs-drawer cs-drawer--combo" id={listId} role="listbox">
+          {visible.map((modelRef, index) => (
+            <div
+              key={modelRef}
+              id={`${listId}-${index}`}
+              className="cs-option"
+              role="option"
+              aria-selected={modelRef === value}
+              data-value={modelRef}
+              data-active={modelRef === active ? 'true' : undefined}
+              onPointerEnter={() => setActiveValue(modelRef)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(modelRef)}
+            >
+              <span className="cs-option__text">
+                <span className="cs-label">{modelRef}</span>
+              </span>
+              {modelRef === value ? <span className="cs-check">{PASSED_CHECK}</span> : null}
+            </div>
+          ))}
+          {visible.length === 0 ? (
+            <p className="cs-empty" role="status">
+              {PET_COPY.firstRunVoiceNoMatch}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -146,16 +308,91 @@ function channelIdentity(view: ChannelView): string | null {
     : `${provider.providerRef}:${provider.bindingId}:${view.feature.configRevision}`;
 }
 
+const CHANNEL_ICON: Readonly<Record<ChannelKind, React.JSX.Element>> = {
+  asr: (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 16 16"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="6" y="2" width="4" height="7" rx="2" />
+      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" />
+    </svg>
+  ),
+  tts: (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 16 16"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 6h2l3-2.5v9L5 10H3Z" />
+      <path d="M10.5 5.5a3.5 3.5 0 0 1 0 5" />
+    </svg>
+  ),
+};
+
+const REFRESH_ICON = (spinning: boolean): React.JSX.Element => (
+  <svg
+    aria-hidden="true"
+    focusable="false"
+    data-spinning={spinning ? 'true' : 'false'}
+    viewBox="0 0 16 16"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M13 3.5v3h-3M13 6.5a5 5 0 1 0 .04 3" />
+  </svg>
+);
+
+const PASSED_CHECK = (
+  <svg
+    aria-hidden="true"
+    focusable="false"
+    viewBox="0 0 16 16"
+    width="12"
+    height="12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="m3 8 3 3 7-7" />
+  </svg>
+);
+
 export interface VoiceSetupStepProps {
   companion: CompanionView;
   onContinue: () => Promise<boolean>;
   onSkip?: () => Promise<boolean>;
+  /** 展开/收起卡片、抽屉与状态变化后同步透明命中区。 */
+  onGeometryChange?: () => void;
 }
 
 export function VoiceSetupStep({
   companion,
   onContinue,
   onSkip,
+  onGeometryChange,
 }: VoiceSetupStepProps): React.JSX.Element {
   const connectionId = companion.state?.connectionId ?? null;
   const asrRef = useRef<VoiceChannelHandle>(null);
@@ -182,6 +419,18 @@ export function VoiceSetupStep({
     (!gates.asr.enabled || gates.asr.verified) && (!gates.tts.enabled || gates.tts.verified);
   const canSave =
     connectionId !== null && !saving && gates.asr.ready && gates.tts.ready && verifiedAll;
+
+  useEffect(() => {
+    onGeometryChange?.();
+  }, [
+    gates.asr.enabled,
+    gates.asr.verified,
+    gates.tts.enabled,
+    gates.tts.verified,
+    saving,
+    completionError,
+    onGeometryChange,
+  ]);
 
   // 保存与跳过都要把语音这一步从本地 Agent 上收尾，否则下次启动还会停在这里。
   const finish = async (run: () => Promise<boolean>): Promise<void> => {
@@ -217,7 +466,7 @@ export function VoiceSetupStep({
   };
 
   return (
-    <div className="pet-bubble__voice">
+    <div className="pet-voice">
       <VoiceChannel
         ref={asrRef}
         kind="asr"
@@ -226,6 +475,7 @@ export function VoiceSetupStep({
         connectionId={connectionId}
         disabled={saving}
         onGate={reportGate}
+        onGeometryChange={onGeometryChange}
       />
       <VoiceChannel
         ref={ttsRef}
@@ -235,20 +485,21 @@ export function VoiceSetupStep({
         connectionId={connectionId}
         disabled={saving}
         onGate={reportGate}
+        onGeometryChange={onGeometryChange}
       />
       {verifiedAll ? null : (
-        <p className="pet-bubble__magpie-status">{PET_COPY.firstRunVoiceTestRequired}</p>
+        <p className="pet-onboard__note">{PET_COPY.firstRunVoiceTestRequired}</p>
       )}
       {completionError === null ? null : (
-        <p className="pet-bubble__action-error" role="alert">
+        <p className="pet-status-strip" role="alert" data-tone="error">
           {completionError}
         </p>
       )}
-      <div className="pet-bubble__voice-actions">
+      <div className="pet-onboard__action-row">
         {onSkip !== undefined ? (
           <button
             type="button"
-            className="pet-bubble__submit"
+            className="pet-btn pet-btn--secondary"
             disabled={saving}
             onClick={() => void skip()}
           >
@@ -257,7 +508,7 @@ export function VoiceSetupStep({
         ) : null}
         <button
           type="button"
-          className="pet-bubble__submit"
+          className="pet-btn pet-btn--primary"
           aria-busy={saving}
           disabled={!canSave}
           onClick={() => void save()}
@@ -269,43 +520,6 @@ export function VoiceSetupStep({
   );
 }
 
-export interface VoiceSetupPanelProps {
-  companion: CompanionView;
-  /** 收起面板：开关和模型本来就逐项保存，关闭不需要再提交一次。 */
-  onDone(): void;
-}
-
-/** 日常气泡里的语音补配：首用跳过或日后想改，都回到同一份语音配置。 */
-export function VoiceSetupPanel({ companion, onDone }: VoiceSetupPanelProps): React.JSX.Element {
-  return (
-    <section
-      className="pet-popover pet-voice-panel"
-      data-testid="pet-voice-panel"
-      data-pet-surface
-      aria-label={PET_COPY.voiceSetup}
-    >
-      <button
-        type="button"
-        className="pet-popover__close"
-        data-testid="pet-voice-close"
-        aria-label={PET_COPY.voiceSetupClose}
-        onClick={onDone}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-          <path d="m5 5 6 6m0-6-6 6" />
-        </svg>
-      </button>
-      <VoiceSetupStep
-        companion={companion}
-        onContinue={async () => {
-          onDone();
-          return true;
-        }}
-      />
-    </section>
-  );
-}
-
 interface VoiceChannelProps {
   kind: ChannelKind;
   label: string;
@@ -313,10 +527,11 @@ interface VoiceChannelProps {
   connectionId: string | null;
   disabled: boolean;
   onGate: (kind: ChannelKind, gate: ChannelGate) => void;
+  onGeometryChange?: (() => void) | undefined;
 }
 
 const VoiceChannel = forwardRef<VoiceChannelHandle, VoiceChannelProps>(function VoiceChannel(
-  { kind, label, companion, connectionId, disabled, onGate },
+  { kind, label, companion, connectionId, disabled, onGate, onGeometryChange },
   ref,
 ): React.JSX.Element {
   const [state, setState] = useState<ChannelState>(EMPTY_CHANNEL);
@@ -404,7 +619,10 @@ const VoiceChannel = forwardRef<VoiceChannelHandle, VoiceChannelProps>(function 
   const applyView = useCallback(
     (view: ChannelView, playbackReady: boolean) => {
       const provider = channelProvider(view);
-      observed.current = channelIdentity(view);
+      const enabled = view.feature.source === 'ready' && playbackReady;
+      const identity = enabled ? channelIdentity(view) : null;
+      if (observed.current !== null && identity === null) attemptSeq.current += 1;
+      observed.current = identity;
       setState((prev) => {
         const sameBinding =
           prev.provider !== null &&
@@ -412,7 +630,9 @@ const VoiceChannel = forwardRef<VoiceChannelHandle, VoiceChannelProps>(function 
           prev.provider.providerRef === provider.providerRef &&
           prev.provider.bindingId === provider.bindingId;
         const model = sameBinding ? prev.model : (provider?.settings.modelRef ?? '');
+        const invalidated = prev.status === 'testing' && identity === null;
         const proof =
+          identity !== null &&
           prev.proof !== null &&
           provider !== null &&
           prev.proof.providerRef === provider.providerRef &&
@@ -425,19 +645,19 @@ const VoiceChannel = forwardRef<VoiceChannelHandle, VoiceChannelProps>(function 
           ...prev,
           view,
           provider,
-          enabled: view.feature.source === 'ready' && playbackReady,
+          enabled,
           model,
           proof,
-          status:
-            // 测试期间的推送只更新视图，不能把「测试中」打回「请先测试连接」。
-            prev.status === 'testing'
+          status: invalidated
+            ? 'failed'
+            : prev.status === 'testing'
               ? 'testing'
               : proof !== null
                 ? 'passed'
                 : sameBinding && prev.status === 'failed'
                   ? 'failed'
                   : 'idle',
-          error: null,
+          error: invalidated ? PET_COPY.firstRunVoiceTestStale : null,
           busy: false,
           loading: false,
         };
@@ -674,7 +894,7 @@ const VoiceChannel = forwardRef<VoiceChannelHandle, VoiceChannelProps>(function 
       if (!mounted.current || seq !== attemptSeq.current) return;
       // 测试期间若已读到更新的绑定，旧绑定的回执不能覆盖新的 view。
       const requestIdentity = `${request.providerRef}:${request.bindingId}:${request.expectedFeatureRevision}`;
-      if (observed.current !== null && observed.current !== requestIdentity) {
+      if (observed.current !== requestIdentity) {
         setState((prev) => ({
           ...prev,
           status: 'failed',
@@ -805,44 +1025,67 @@ const VoiceChannel = forwardRef<VoiceChannelHandle, VoiceChannelProps>(function 
   const candidates = channelCandidates(state.catalog, kind);
   const savedModel = state.provider?.settings.modelRef ?? '';
   const controlsDisabled = disabled || state.busy || state.status === 'testing';
+  const toggleDisabled = disabled || state.busy || connectionId === null;
 
   return (
-    <section className="pet-bubble__voice-section">
-      <label className="pet-bubble__voice-toggle">
+    <section className="pet-voice-card" data-expanded={state.enabled ? 'true' : 'false'}>
+      <label className="pet-voice-card__head">
+        <span className="pet-voice-card__icon">{CHANNEL_ICON[kind]}</span>
+        <span className="pet-voice-card__label">{label}</span>
+        {verified ? (
+          <span className="pet-voice-card__pill" data-tone="ok">
+            {PASSED_CHECK}
+            {PET_COPY.firstRunVoiceTestPassed}
+          </span>
+        ) : null}
         <input
           type="checkbox"
+          role="switch"
+          className="pet-voice-card__switch"
           checked={state.enabled}
-          disabled={disabled || state.busy || connectionId === null}
+          disabled={toggleDisabled}
           onChange={(event) => void toggle(event.target.checked)}
         />
-        <span>{label}</span>
       </label>
-      {state.loading ? (
-        <p className="pet-bubble__magpie-status">{PET_COPY.firstRunVoiceLoading}</p>
-      ) : null}
+      {state.loading ? <p className="pet-onboard__note">{PET_COPY.firstRunVoiceLoading}</p> : null}
       {state.error !== null ? (
-        <p className="pet-bubble__action-error" role="alert">
+        <p className="pet-status-strip" role="alert" data-tone="error">
           {state.error}
         </p>
       ) : null}
       {state.enabled ? (
-        <div className="pet-bubble__voice-body">
+        <div className="pet-voice-card__body">
           {state.provider === null || state.provider.bindingId === null ? (
-            <p className="pet-bubble__magpie-status">{PET_COPY.firstRunVoiceProviderUnavailable}</p>
+            <p className="pet-onboard__note">{PET_COPY.firstRunVoiceProviderUnavailable}</p>
           ) : (
             <>
-              <VoiceModelField
-                kind={kind}
-                value={state.model}
-                disabled={controlsDisabled}
-                candidates={candidates}
-                savedModel={savedModel}
-                onChange={selectModel}
-              />
-              <div className="pet-bubble__voice-actions">
+              <div className="pet-voice-card__controls">
+                <VoiceModelField
+                  kind={kind}
+                  value={state.model}
+                  disabled={controlsDisabled}
+                  candidates={candidates}
+                  savedModel={savedModel}
+                  onChange={selectModel}
+                  onGeometryChange={onGeometryChange}
+                />
                 <button
                   type="button"
-                  className="pet-bubble__submit"
+                  className="pet-btn pet-btn--icon"
+                  aria-label={PET_COPY.firstRunVoiceRefresh}
+                  title={PET_COPY.firstRunVoiceRefresh}
+                  disabled={state.catalogLoading}
+                  onClick={() => {
+                    catalogKey.current = null;
+                    if (state.provider !== null && state.provider.bindingId !== null)
+                      void loadCatalog(state.provider.providerRef, state.provider.bindingId);
+                  }}
+                >
+                  {REFRESH_ICON(state.catalogLoading)}
+                </button>
+                <button
+                  type="button"
+                  className="pet-btn pet-btn--secondary"
                   aria-busy={state.status === 'testing'}
                   disabled={controlsDisabled || state.model === '' || state.catalogLoading}
                   onClick={() => void testConnection()}
@@ -851,30 +1094,13 @@ const VoiceChannel = forwardRef<VoiceChannelHandle, VoiceChannelProps>(function 
                     ? PET_COPY.firstRunVoiceTesting
                     : PET_COPY.firstRunVoiceTestConnection}
                 </button>
-                {state.status === 'passed' ? (
-                  <span className="pet-bubble__voice-status" data-tone="ok">
-                    {PET_COPY.firstRunVoiceTestPassed}
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  className="pet-bubble__choice"
-                  disabled={state.catalogLoading}
-                  onClick={() => {
-                    catalogKey.current = null;
-                    if (state.provider !== null && state.provider.bindingId !== null)
-                      void loadCatalog(state.provider.providerRef, state.provider.bindingId);
-                  }}
-                >
-                  {PET_COPY.firstRunVoiceRefresh}
-                </button>
               </div>
               {state.catalogLoading ? (
-                <p className="pet-bubble__magpie-status">{PET_COPY.firstRunVoiceLoading}</p>
+                <p className="pet-onboard__note">{PET_COPY.firstRunVoiceLoading}</p>
               ) : state.catalogError !== null ? (
-                <p className="pet-bubble__magpie-status">{state.catalogError}</p>
+                <p className="pet-onboard__note">{state.catalogError}</p>
               ) : candidates.length === 0 ? (
-                <p className="pet-bubble__magpie-status">{PET_COPY.firstRunVoiceCatalogEmpty}</p>
+                <p className="pet-onboard__note">{PET_COPY.firstRunVoiceCatalogEmpty}</p>
               ) : null}
             </>
           )}

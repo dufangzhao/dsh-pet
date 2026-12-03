@@ -70,6 +70,7 @@ export class LocalPresentationController {
   async save(
     expectedRevision: number,
     patch: JsonObject,
+    signal?: AbortSignal,
   ): Promise<Result<DesktopPresentationSnapshot>> {
     if (
       !Object.keys(patch).length ||
@@ -88,6 +89,7 @@ export class LocalPresentationController {
       identity,
       { ...current.value.data, ...patch },
       expectedRevision,
+      signal,
     );
     if (!saved.ok) return saved;
     await this.refresh();

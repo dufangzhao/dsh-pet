@@ -2,10 +2,11 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <!-- 仅允许本地资源：脚本、样式、图片都来自应用自身，禁止任何网络连接。 -->
+    <!-- 仅允许本地资源：脚本、样式、图片都来自应用自身，禁止任何网络连接。
+         img-src 需要 blob:：附件缩略图用 URL.createObjectURL 生成，不是远端图片。 -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: pet-avatar:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: pet-avatar:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>桌宠 · M0 窗口原型</title>

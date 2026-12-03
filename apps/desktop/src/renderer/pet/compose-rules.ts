@@ -37,3 +37,20 @@ export function isSubmitEnter(event: {
     event.keyCode !== 229
   );
 }
+
+/**
+ * 输入框里这一下按键归谁：组词 > 换行 > 其它。
+ *
+ * 技能浮层只能接管最后一档。输入法选词时的回车若被当成「选中技能」，
+ * 用户就会在组词中途被塞进一个 `/skill` 芯片；Shift+Enter 是换行，
+ * 也不该被浮层吃掉。
+ */
+export function composerKeyPriority(event: {
+  shiftKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+}): 'composing' | 'newline' | 'other' {
+  if (event.isComposing === true || event.keyCode === 229) return 'composing';
+  if (event.shiftKey === true) return 'newline';
+  return 'other';
+}

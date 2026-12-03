@@ -65,6 +65,13 @@ export class ConsolePluginRequests {
         }
         let error = outcome.ok ? null : outcome.error;
         const after = this.host.manager.get(identity);
+        // The manager can set desiredActive before trust and permission checks finish.
+        if (
+          action === 'enable' &&
+          (error?.code === 'permission-denied' ||
+            (after?.state === 'unready' && after.reason?.code === 'permission-denied'))
+        )
+          return reply(makeError('permission-denied', false));
         // Failure can follow adopted desired state (e.g. pending_restart during stop).
         // Conversely an outer reply or an unchanged default false is not an adopted intent.
         const changed =
@@ -82,7 +89,27 @@ export class ConsolePluginRequests {
         const adopted = after
           ? after.desiredActive === desired && (outcome.ok || changed || removalFailedAfterStop)
           : action === 'uninstall' && outcome.ok;
-        if (adopted) await this.adopted?.(identity.pluginId, desired);
+        if (adopted) {
+          try {
+            await this.adopted?.(identity.pluginId, desired);
+          } catch {
+            const latest = this.host.manager.get(identity);
+            if (
+              changed &&
+              latest?.owner.generation === after?.owner.generation &&
+              latest?.state === after?.state
+            ) {
+              if (action === 'enable') await this.host.manager.disable(identity);
+              else if (
+                (action === 'disable' || removalFailedAfterStop) &&
+                current.state === 'active' &&
+                latest?.state === 'disabled'
+              )
+                await this.host.manager.enable(identity);
+            }
+            return reply(makeError('unavailable', false));
+          }
+        }
         if (
           outcome.ok &&
           action !== 'uninstall' &&

@@ -497,7 +497,9 @@ export async function packagePortable({
     );
     await cp(path.join(workspace, 'apps/desktop/dist'), path.join(app, 'dist'), {
       recursive: true,
-      filter: (source) => source !== path.join(workspace, 'apps/desktop/dist/avatars'),
+      filter: (source) =>
+        source !== path.join(workspace, 'apps/desktop/dist/avatars') &&
+        source !== path.join(workspace, 'apps/desktop/dist/skills'),
     });
     const avatarAssets = path.join(workspace, 'apps/desktop/dist/avatars');
     if (
@@ -507,6 +509,26 @@ export async function packagePortable({
       })
     )
       await cp(avatarAssets, path.join(output, 'resources/avatars'), { recursive: true });
+    const skillAssets = path.join(workspace, 'apps/desktop/dist/skills');
+    if (
+      await lstat(skillAssets).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      })
+    )
+      await cp(skillAssets, path.join(output, 'resources/skills'), { recursive: true });
+    for (const name of ['process_avatar.py', 'validate_avatar.py']) {
+      const packaged = path.join(output, 'resources/skills/pet-avatar-creator/scripts', name);
+      assert.ok(
+        (await lstat(packaged)).isFile(),
+        `Portable package is missing skills/pet-avatar-creator/scripts/${name}`,
+      );
+      assert.equal(
+        await hashFile(packaged),
+        await hashFile(path.join(workspace, 'tools/avatar-pack', name)),
+        `Portable skill script does not match its source: ${name}`,
+      );
+    }
     const manifest = JSON.parse(
       await readFile(path.join(workspace, 'apps/desktop/package.json'), 'utf8'),
     );

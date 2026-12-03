@@ -21,6 +21,7 @@ import {
   DESKTOP_SPEECH_IPC,
   SPEECH_FEATURE_PLUGIN_ID,
   DESKTOP_COMPANION_IPC,
+  DESKTOP_COMPANION_AGENT_IPC,
   DESKTOP_LOCAL_HOST_IPC,
   QQ_SETUP_IPC,
   QQ_SETTINGS_PLUGIN_ID,
@@ -66,20 +67,15 @@ import {
 import { LocalAgentLifecycle } from './local-agent-lifecycle.js';
 import { startLocalAgent } from './local-agent-process.js';
 import { DeploymentChoiceController } from './deployment-choice.js';
-import { handleDeploymentRequest, type DeploymentAction } from './deployment-request.js';
+import { handleDeploymentRequest } from './deployment-request.js';
 import { DesktopCompanionHostAdapter } from './companion-client-host.js';
-import {
-  handleDesktopCompanionRequest,
-  type DesktopCompanionAction,
-} from './companion-client-request.js';
+import { handleDesktopCompanionRequest } from './companion-client-request.js';
 import {
   LocalPresentationController,
   desktopWindowSnapshot,
   handleDesktopPresentationRequest,
   showPetFromTray,
 } from './local-presentation-controller.js';
-import { SharedApplicationState } from './shared-application-state.js';
-import { admittedApplicationSource } from './application-admission.js';
 import { mvpReadiness } from './mvp-readiness.js';
 import { ConsoleWindow } from './windows/console-window.js';
 import { createPetWindow, type PetWindowController } from './windows/pet-window.js';
@@ -106,6 +102,7 @@ import { SharedSpeechController } from './shared-speech-controller.js';
 import { SharedSpeechHost } from './shared-speech-host.js';
 import { handleDesktopSpeechRequest, type DesktopSpeechAction } from './shared-speech-request.js';
 import { createDemoTray } from './demo-tray.js';
+import { readSplitUserDataDir, resolveDevUserDataDir } from './dev-user-data-dir.js';
 
 import { SharedVoiceController } from './shared-voice-controller.js';
 import { SharedVoiceCaptureHost } from './shared-voice-capture-host.js';
@@ -329,18 +326,14 @@ async function quit(exitCode = 0): Promise<void> {
   app.exit(exitCode);
 }
 if (!app.isPackaged) {
-  const flag = process.argv.find((arg) => arg.startsWith('--demo-acceptance='));
-  if (flag && !/^--demo-acceptance=[A-Za-z0-9-]{1,64}$/.test(flag))
-    throw new Error('Invalid acceptance profile');
-  const profile = path.resolve(
-    here,
-    '../../../../.cache/',
-    flag
-      ? 'pet-demo-acceptance-' + flag.slice('--demo-acceptance='.length)
-      : 'pet-prototype-profile',
-  );
-  mkdirSync(profile, { recursive: true });
-  app.setPath('userData', profile);
+  let profile = resolveDevUserDataDir(process.argv, here);
+  // Chromium only reads the equals form before Electron sets its userData path.
+  if (profile === null && !app.commandLine.getSwitchValue('user-data-dir')) {
+    const splitDir = readSplitUserDataDir(process.argv);
+    if (splitDir) profile = path.resolve(splitDir);
+  }
+  mkdirSync(profile ?? app.getPath('userData'), { recursive: true });
+  if (profile !== null) app.setPath('userData', profile);
 }
 if (!app.requestSingleInstanceLock()) app.exit(0);
 const localRoles = [
@@ -437,6 +430,7 @@ const startup = app
         : path.resolve(here, '../../../../plugins'),
       userDirectory: path.join(app.getPath('userData'), 'plugins'),
       sharedCompanion: true,
+      applicationRoles: localRoles,
       companionLifecycle: {
         sourcePluginId: DESKTOP_COMPANION_PLUGIN_ID,
         stopFor: async (owner) => {
@@ -479,6 +473,7 @@ const startup = app
       ...(cipher ? { cipher } : {}),
     });
     const activeHost = host;
+    const userSkillsDir = path.join(app.getPath('userData'), 'skills');
     companion = new DesktopCompanionController(
       new DesktopCompanionHostAdapter(activeHost),
       {
@@ -496,6 +491,19 @@ const startup = app
         broadcast(DESKTOP_COMPANION_IPC.changed);
       },
       (url) => shell.openExternal(url),
+      {
+        defaultWorkspace: path.join(app.getPath('userData'), 'workspace'),
+        userSkills: userSkillsDir,
+        async pickWorkspace(senderId) {
+          const parent = BrowserWindow.fromWebContents(webContentsFor(senderId));
+          if (!parent || parent.isDestroyed()) throw new KernelFault('permission-denied');
+          const selected = await dialog.showOpenDialog(parent, {
+            properties: ['openDirectory', 'createDirectory'],
+          });
+          return selected.canceled ? null : (selected.filePaths[0] ?? null);
+        },
+        openDirectory: (directory) => shell.openPath(directory),
+      },
     );
     voice = new SharedVoiceController(
       companion,
@@ -545,30 +553,7 @@ const startup = app
         syncPet();
       },
     );
-    const ledger = await SharedApplicationState.create(app.getPath('userData'));
-    for (const id of localRoles) {
-      const disabled = ledger.disabled(id);
-      if (disabled && id !== SPEECH_FEATURE_PLUGIN_ID) continue;
-      const entry = activeHost.manager.get({ pluginId: id, instanceId: 'default' });
-      const source = entry ? activeHost.getPackage(entry.owner) : null;
-      if (!entry || entry.state === 'rejected' || !source || !admittedApplicationSource(source))
-        continue;
-      const review = activeHost.describeTrust(entry.owner);
-      if (!review || !(await activeHost.verifyTrust(entry.owner, review.digest))) continue;
-      if (
-        !review.trusted &&
-        !activeHost.permissionControl.confirmTrust(
-          { pluginId: id, instanceId: 'default' },
-          review.digest,
-          true,
-        )
-      )
-        continue;
-      if (disabled) continue;
-      const config = await activeHost.configs.get({ pluginId: id, instanceId: 'default' });
-      if (config.ok)
-        await activeHost.manager.enable({ pluginId: id, instanceId: 'default' }, config.value.data);
-    }
+    await activeHost.startApplicationRoles();
     await companion.initialize();
     const localPluginProfile = path.join(app.getPath('userData'), 'local-plugin-host');
     const qqSetupChanged = () => {
@@ -618,27 +603,55 @@ const startup = app
       },
     });
     const activeLocalPlugins = localPlugins;
-    const ownedAgent = new LocalAgentLifecycle(companion, (signal) =>
-      startLocalAgent(
-        {
-          executable:
-            app.isPackaged && process.platform === 'linux'
-              ? path.join(path.dirname(process.execPath), 'pet-worker')
-              : process.execPath,
-          entry: path.resolve(here, '../local-agent/main.mjs'),
-          projectRoot: app.isPackaged ? process.resourcesPath : path.resolve(here, '../../../..'),
-          dataDirectory: path.join(app.getPath('userData'), 'companion-agent'),
-          magpieHandoffPath:
-            process.env['PET_MAGPIE_HANDOFF_PATH'] ||
-            path.join(app.getPath('home'), '.config', 'dsh-pet', 'magpie-agent.json'),
-          magpieSettingsPath: path.join(
-            process.env['XDG_CONFIG_HOME'] || path.join(app.getPath('home'), '.config'),
-            'magpie',
-            'settings.json',
-          ),
-        },
-        signal,
-      ),
+    const activeCompanion = companion;
+    const activeLocal = local;
+    const ownedAgent = new LocalAgentLifecycle(
+      activeCompanion,
+      (signal, secretCipher) =>
+        startLocalAgent(
+          {
+            executable:
+              app.isPackaged && process.platform === 'linux'
+                ? path.join(path.dirname(process.execPath), 'pet-worker')
+                : process.execPath,
+            entry: path.resolve(here, '../local-agent/main.mjs'),
+            projectRoot: app.isPackaged ? process.resourcesPath : path.resolve(here, '../../../..'),
+            dataDirectory: path.join(app.getPath('userData'), 'companion-agent'),
+            builtinSkillsDir: app.isPackaged
+              ? path.join(process.resourcesPath, 'skills')
+              : path.join(here, '../skills'),
+            userSkillsDir,
+            ...(secretCipher ? { secretCipher } : {}),
+            onAvatarInstall: ({ packDir, activate }, requestSignal) =>
+              activeCompanion.withOwnedWorkspace(
+                requestSignal,
+                async (workspaceRoot, check, signal) => {
+                  const imported = await avatars.importDirectory(packDir, workspaceRoot, check);
+                  if (!imported.ok) return imported;
+                  const avatarId = imported.value;
+                  if (activate) {
+                    const { revision, error } = await activeLocal.snapshot();
+                    if (error) return { ok: false, error };
+                    await check();
+                    const applied = await activeLocal.save(revision, { figure: avatarId }, signal);
+                    if (!applied.ok) return applied;
+                    broadcast(DESKTOP_AVATAR_IPC.changed);
+                  }
+                  return { ok: true, value: { avatarId, activated: activate } };
+                },
+              ),
+            magpieHandoffPath:
+              process.env['PET_MAGPIE_HANDOFF_PATH'] ||
+              path.join(app.getPath('home'), '.config', 'dsh-pet', 'magpie-agent.json'),
+            magpieSettingsPath: path.join(
+              process.env['XDG_CONFIG_HOME'] || path.join(app.getPath('home'), '.config'),
+              'magpie',
+              'settings.json',
+            ),
+          },
+          signal,
+        ),
+      cipher,
     );
     localAgent = ownedAgent;
     const savedEndpoint = await companion.getState();
@@ -674,8 +687,6 @@ const startup = app
         undefined,
       changed: qqSetupChanged,
     });
-    const activeCompanion = companion;
-    const activeLocal = local;
     const securityChanged = () => {
       broadcast(CONSOLE_IPC.securityChanged);
       broadcast(PLUGIN_SETTINGS_IPC.changed);
@@ -696,12 +707,8 @@ const startup = app
         activeHost.manager.contributions(),
       );
     const security = new ConsoleSecurityRequests(activeHost, consoleView, securityChanged);
-    const plugins = new ConsolePluginRequests(
-      activeHost,
-      consoleView,
-      async (pluginId, enabled) => {
-        if (localRoles.includes(pluginId)) await ledger.record(pluginId, enabled);
-      },
+    const plugins = new ConsolePluginRequests(activeHost, consoleView, (pluginId, enabled) =>
+      activeHost.recordApplicationRole(pluginId, enabled),
     );
     for (const action of ['listSections', 'inspectConfig', 'saveConfig'] as const)
       ipcMain.handle(PLUGIN_SETTINGS_IPC[action], (event, ...args: unknown[]) =>
@@ -732,27 +739,29 @@ const startup = app
             activeLocalPlugins,
           ),
         );
-    for (const [action, channel] of Object.entries(DESKTOP_COMPANION_IPC))
-      if (action !== 'changed' && action !== 'deploymentChoiceChanged')
-        ipcMain.handle(channel, (event, ...args: unknown[]) =>
+    const companionChannels = { ...DESKTOP_COMPANION_IPC, ...DESKTOP_COMPANION_AGENT_IPC };
+    for (const action of Object.keys(companionChannels) as (keyof typeof companionChannels)[]) {
+      if (action === 'changed' || action === 'deploymentChoiceChanged') continue;
+      ipcMain.handle(companionChannels[action], (event, ...args: unknown[]) => {
+        const { source, frame } = requestWithFrame(event);
+        if (
           action === 'getDeploymentChoice' ||
           action === 'setDeploymentChoice' ||
           action === 'completeAgentSetup' ||
+          action === 'completeLocalWorkspaceSetup' ||
           action === 'completeLocalVoiceSetup'
-            ? handleDeploymentRequest(
-                requestSource(event),
-                action as DeploymentAction,
-                args,
-                activeDeployment,
-                activeCompanion,
-              )
-            : handleDesktopCompanionRequest(
-                requestSource(event),
-                action as DesktopCompanionAction,
-                args,
-                activeCompanion,
-              ),
-        );
+        )
+          return handleDeploymentRequest(source, action, args, activeDeployment, activeCompanion);
+        return handleDesktopCompanionRequest(source, action, args, activeCompanion, () => {
+          const current = requestWithFrame(event);
+          return (
+            current.frame === frame &&
+            current.source.role === source.role &&
+            isTrustedPetSource(current.source)
+          );
+        });
+      });
+    }
     for (const action of ['snapshot', 'save'] as const)
       ipcMain.handle(DESKTOP_PRESENTATION_IPC[action], (event, ...args: unknown[]) =>
         handleDesktopPresentationRequest(requestSource(event), action, args, activeLocal),

@@ -116,6 +116,18 @@ describe('极简外壳分组', () => {
     expect(html.match(/rail__list--quiet/g)).toHaveLength(1);
   });
 
+  it('智能体组只剩 Agent 连接、对话、人格三页，工作区权限并入 Agent 连接', () => {
+    const items = consoleNavItems();
+    const main = items.filter((item) => item.group === 'main');
+    expect(main.map((item) => item.id)).toEqual(['start', 'conversation', 'persona']);
+    expect(main.map((item) => item.label)).toEqual(['Agent 连接', '对话', '人格']);
+    // 独立的工作区与权限页已经撤掉，旧深链也不再单独成页。
+    expect(items.some((item) => item.id === 'agent-permissions')).toBe(false);
+    expect(resolveConsoleView('agent-permissions')).toBeNull();
+    // 恢复入口仍只有插件权限那一栏，Agent 审批不混进恢复区。
+    expect(items.some((item) => item.quiet)).toBe(false);
+  });
+
   it('语音拆成输入与输出两页，都在插件组；本地宿主不再有独立入口', () => {
     const items = consoleNavItems();
     const ids = items.map((item) => item.id);

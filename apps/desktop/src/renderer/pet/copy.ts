@@ -1,7 +1,7 @@
 /**
  * 桌宠窗口的中文文案集中处：以后加语言只需替换这一份。
  *
- * 只写宿主真的给得了的内容：没连上宿主就不说有状态，演示回复必须带着「脚本演示」，
+ * 只写宿主真的给得了的内容：没连上宿主就不说有状态，
  * 出错文案都说清是哪一次调用失败。开发阶段的模拟/预览说明不属于产品界面，已移除。
  */
 import type { PetState } from '@pet/contracts';
@@ -12,26 +12,66 @@ export const PET_COPY = {
     return name === null || name === '' ? '桌宠角色（按住可拖动）' : `桌宠 ${name}（按住可拖动）`;
   },
   menuLabel: '桌宠菜单',
-  nameHint: '它现在的名字',
   settings: '设置',
   settingsOpening: '打开中…',
   settingsTitle: '打开设置台',
   settingsUnavailable: '设置入口不可用',
   settingsFailed: '设置窗口打开失败。',
   deploymentQuestion: '初次见面！先选一下 Agent 的运行方式，之后也能在设置里改。',
-  deploymentLocal: '自动部署本地 Agent',
-  deploymentRemote: '连接远端 Agent',
+  deploymentLocal: '本地部署',
+  deploymentLocalHint: '本机自动启停，退出时停止',
+  deploymentRemote: '连接远端',
+  deploymentRemoteHint: '填入服务地址与管理令牌',
+  /** 选择卡右侧的浅蓝微标；同一屏最多一处。 */
+  firstRunRecommended: '推荐',
   firstRunContinue: '继续',
-  firstRunRetryLocal: '重试启动',
-  firstRunReconnect: '重新连接',
-  firstRunSwitchLocal: '改用本地 Agent',
-  firstRunSwitchRemote: '改用远端 Agent',
+  firstRunRetryLocal: '重试',
+  firstRunReconnect: '重连',
+  firstRunSwitchLocal: '改用本地',
+  firstRunSwitchRemote: '改用远端',
   firstRunSaving: '正在保存部署方式…',
   firstRunSwitching: '正在切换…',
   firstRunLocalStarting: '正在启动本地 Agent…',
   firstRunLocalConnecting: '本地 Agent 已启动，正在连接…',
   firstRunLocalLive: '已连接本地 Agent。',
-  firstRunModel: '为本地 Agent 选择一个 Magpie 模型。',
+  firstRunModelIntro: '我需要 Magpie 作为内置模型网关，先为我配置好一个模型，然后进行交流吧。',
+  /** Magpie 路线自己的引导语：图 1 里这里原本完全没有桌宠说话。 */
+  firstRunModelMagpiePrompt: '选择 Magpie 模型，测试通过后继续。',
+  firstRunModelMagpie: 'Magpie 网关',
+  firstRunModelMagpieHint: '读取本机目录，免填密钥',
+  firstRunModelManual: '手动配置',
+  firstRunModelManualHint: '在设置台填自定义接口',
+  firstRunModelWaitTitle:
+    '已打开设置台的「模型网关」页。请在那里配置自定义供应商、保存模型并点击「测试模型」通过后回到这里。',
+  firstRunModelWaitEmpty: '等待配置：尚未保存自定义供应商模型。',
+  firstRunModelReopen: '打开设置',
+  firstRunModelBack: '返回',
+  firstRunModelNext: '下一步',
+  firstRunModelKeepRemote: '保持现状',
+  firstRunModelRemoteTitle: '远端 Agent 的模型由它自己管理。',
+  firstRunModelSettingsFailed: '设置窗口打开失败，请稍后重试，或右键桌宠打开设置。',
+  firstRunWorkspaceIntro:
+    '为我选一个工作区文件夹吧。我只会在你授权的范围内读写这里的文件，之后随时可以更换。',
+  firstRunWorkspacePick: '选择目录',
+  /** 与上方路径槽标题「默认目录」同词，比「使用默认工作区」少两个字、绝不换行。 */
+  firstRunWorkspaceDefault: '默认目录',
+  firstRunWorkspaceDefaultHint(defaultPath: string): string {
+    return `默认目录：${defaultPath}`;
+  },
+  firstRunWorkspaceDefaultLabel: '默认目录',
+  firstRunWorkspaceCancelled: '未选择文件夹，可重新选择或使用默认目录。',
+  firstRunWorkspaceConfirmed:
+    '工作区已设置好，默认采用「工作区协作」权限（写入与执行命令前都会先问你）。',
+  firstRunWorkspaceContinue: '继续',
+  firstRunWorkspaceRepick: '重选',
+  firstRunWorkspaceMissing: '还没有读到工作区状态，稍等片刻再试。',
+  firstRunWorkspaceMoved: '工作区已在别处改为另一个路径，请确认真实路径后再继续。',
+  firstRunWorkspaceRemoteManaged(remoteBasename: string | null): string {
+    return remoteBasename === null
+      ? '远端 Agent 暂未绑定工作区，可在设置 → Agent 连接查看状态。'
+      : `远端 Agent 工作区由服务端管理（当前：${remoteBasename}）。`;
+  },
+  firstRunWorkspaceRemoteFinish: '开始对话',
   firstRunCompletionFailed: '没能完成 Agent 设置。请确认连接后再试。',
   firstRunLocalFailedStart: '本地 Agent 没能启动。',
   firstRunLocalFailedConnect: '本地 Agent 已启动，但没能连上。',
@@ -44,18 +84,20 @@ export const PET_COPY = {
   firstRunConnectFailed: '这次没能连接 Agent。',
   firstRunAddressConflict:
     'Agent 地址已在其他位置更新。请先读取最新地址，再确认要连接的地址并重新输入令牌。',
-  firstRunReadLatestAddress: '读取最新 Agent 地址',
+  firstRunReadLatestAddress: '读取地址',
   firstRunAddress: '远端地址',
   firstRunAddressPlaceholder: 'http://127.0.0.1:4151',
   firstRunToken: '管理令牌',
+  firstRunTokenPlaceholder: '粘贴管理令牌',
   firstRunConnect: '连接',
   firstRunAddressMissing: '请填远端地址。',
   firstRunTokenMissing: '请填管理令牌。',
-  firstRunVoiceAsk: '为 Agent 配置语音输入和输出。',
-  firstRunVoiceAsrEnable: '启用语音输入（ASR）',
-  firstRunVoiceTtsEnable: '启用语音输出（TTS）',
+  /** 保留前半句：既有断言依赖「为 Agent 配置语音输入和输出」。 */
+  firstRunVoiceAsk: '为 Agent 配置语音输入和输出。可按需开启，或直接跳过。',
+  firstRunVoiceAsrEnable: '语音输入 (ASR)',
+  firstRunVoiceTtsEnable: '语音输出 (TTS)',
   firstRunVoiceModel: '模型',
-  firstRunVoiceTestConnection: '测试连接',
+  firstRunVoiceTestConnection: '测试',
   firstRunVoiceTestPassed: '已连接',
   firstRunVoiceTestFailed: '连接失败',
   firstRunVoiceTestStale: '配置已变化，请重新测试。',
@@ -63,12 +105,12 @@ export const PET_COPY = {
   firstRunVoiceSave: '保存',
   firstRunVoiceSkip: '跳过',
   firstRunVoiceSaving: '保存中…',
-  firstRunVoiceConfigFailed: '语音配置没能保存。',
   firstRunVoiceReadFailed: '语音配置读取失败。',
   firstRunVoiceSaveFailed: '保存失败。',
   firstRunVoiceEnableFailed: '语音开关没能保存。',
   firstRunVoiceCatalogFailed: '模型目录读取失败。',
   firstRunVoiceCatalogEmpty: '没有可选的模型，直接填完整模型 ID。',
+  firstRunVoiceNoMatch: '没有匹配的模型。',
   firstRunVoiceRefresh: '刷新目录',
   firstRunVoiceTesting: '测试中…',
   firstRunVoiceTestRequired: '请先测试连接。',
@@ -77,17 +119,12 @@ export const PET_COPY = {
   firstRunVoiceProviderUnavailable: '当前没有可用的语音服务。',
   firstRunVoiceLoading: '正在读取语音配置…',
   firstRunVoiceModelPlaceholder: '完整模型 ID',
-  voiceSetup: '语音设置',
-  voiceSetupClose: '关闭语音设置',
   stop: '停止',
   stopping: '停止中…',
   stopTitle: '请求宿主停止这一次；不会退出桌宠',
   stopFailed: '停止请求没有被宿主接受，可以再点一次。',
   quit: '退出桌宠',
   quitHint: '只有你点这个按钮才会退出，不会因为失焦或拖拽而关闭。',
-  readFailed: '读取宿主状态失败，界面保留最近一次快照。',
-  /** 演示脚本给出的回复必须带着这个标签，不能让人误以为是 AI 说的。 */
-  replyTag: '脚本演示｜',
   /** 回复附件：名字与大小都来自回复本身，这里只说动作和结果。 */
   replyMaterialSaveTitle(name: string): string {
     return `保存 ${name}`;
@@ -99,14 +136,10 @@ export const PET_COPY = {
   replyMaterialSaveFailed(reason: string): string {
     return `没有保存成功：${reason}`;
   },
-  errorPrefix: '出错：',
   /** 日常文字输入走宿主既有 sendText：不新建会话，也不本地回显。 */
   send: '发送',
   sending: '发送中…',
   sendPlaceholder: '输入想说的话…',
-  expandInput: '展开输入框',
-  collapseInput: '收起多行输入',
-  closeInput: '收起输入框',
   sendLabel: '要说的话',
   sendFailed: '这条消息没有发出去：',
   sendBlocked: '现在还不能发送，等它空下来再试。',

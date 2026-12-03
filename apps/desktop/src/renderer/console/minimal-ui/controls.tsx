@@ -1,21 +1,20 @@
 /**
- * 极简设置台的控件层：按钮、卡片、字段、开关、原生下拉与状态。
+ * 极简设置台的控件层：按钮、卡片、字段、开关、下拉与状态。
  *
  * 形状只有一套：白色 20px 圆角卡片、50px 字段、黑底主按钮、白底细边次按钮、
  * 10px 圆角，没有投影、箭头或展开圆。样式住在同目录的 foundation.css；
- * 这里只接浏览器本来就有的语义（原生 label、checkbox、select、role=status/alert）
- * 与等待态，不再加第二层状态。
+ * 字段关联原生 label，等待和错误由实际操作结果决定。
  */
 import {
-  createElement,
   isValidElement,
   useId,
+  type AriaAttributes,
   type ButtonHTMLAttributes,
   type JSX,
   type ReactNode,
   type Ref,
-  type SelectHTMLAttributes,
 } from 'react';
+import { CustomSelect, type CustomSelectOption } from '../../shared/CustomSelect.js';
 
 /* -------------------------------------------------------------------- 按钮 */
 
@@ -231,36 +230,44 @@ function nativeFieldOf(node: ReactNode): 'input' | 'select' | 'textarea' | null 
 
 /* -------------------------------------------------------------------- 下拉 */
 
-export interface SelectOption {
-  value: string;
-  label: string;
-  /** 选项里的品牌或状态图形；装饰性，名称仍由 label 承担。 */
-  icon?: ReactNode;
-}
+export type SelectOption = CustomSelectOption;
 
-export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'children'> {
+export interface SelectProps {
   options: readonly SelectOption[];
+  value: string;
+  disabled?: boolean | undefined;
+  id?: string;
+  className?: string;
+  'data-testid'?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string | undefined;
+  'aria-invalid'?: AriaAttributes['aria-invalid'];
+  onChange?: (event: { target: { value: string }; currentTarget: { value: string } }) => void;
+  onValueChange?: (value: string) => void;
 }
 
-/**
- * 原生可定制下拉：键盘、方向键、Escape、外部点击关闭与 change 事件全部由 select 自己处理，
- * 这一层只补 HTML 里那三个节点（触发器、selectedcontent、箭头）。没有 JS 列表，也没有第二份展开状态。
- */
-export function Select({ options, className, ...rest }: SelectProps): JSX.Element {
+export function Select(props: SelectProps): JSX.Element {
   return (
-    <div className="inputForm">
-      <select {...rest} className={className === undefined ? 'select' : 'select ' + className}>
-        <button type="button" className="select__trigger">
-          {createElement('selectedcontent', { className: 'select__selected' })}
-          <span className="select__arrow" aria-hidden="true" />
-        </button>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.icon === undefined ? null : option.icon}
-            <span className="opt__name">{option.label}</span>
-          </option>
-        ))}
-      </select>
+    <div className="inputForm inputForm--select">
+      <CustomSelect
+        surface="console"
+        id={props.id}
+        labelId={props['aria-labelledby']}
+        ariaLabel={props['aria-label']}
+        ariaDescribedBy={props['aria-describedby']}
+        ariaInvalid={props['aria-invalid']}
+        testId={props['data-testid']}
+        className={props.className}
+        value={props.value}
+        disabled={props.disabled}
+        options={props.options}
+        onChange={(value) => {
+          const target = { value };
+          props.onChange?.({ target, currentTarget: target });
+          props.onValueChange?.(value);
+        }}
+      />
     </div>
   );
 }

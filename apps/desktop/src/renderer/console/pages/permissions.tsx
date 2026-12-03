@@ -211,7 +211,7 @@ function ApprovalQueue({ prompts, names, pending, onAnswer }: ApprovalQueueProps
   const now = useNow(prompts.length > 0);
 
   return (
-    <Card title="待审批请求">
+    <Card title="插件待审批请求">
       {prompts.length === 0 ? (
         <p className="row__desc">没有等待审批的请求</p>
       ) : (
@@ -445,7 +445,7 @@ function AuditSection({ audit, names }: AuditSectionProps): JSX.Element {
 
   return (
     <Card
-      title="审计"
+      title="插件权限审计"
       action={
         <Button
           size="small"

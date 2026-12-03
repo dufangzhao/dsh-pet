@@ -20,7 +20,7 @@ export type PetGesture = 'poke' | 'pat' | 'drag';
  */
 export const PAT_HOLD_MS = 420;
 /** Windows 原地按压时的坐标取整和指针微抖仍算点击。 */
-const DRAG_SLOP_DIP = 3;
+export const DRAG_SLOP_DIP = 3;
 
 export interface GestureEvidence {
   /** 按下时是否真的向主进程发起了拖拽（draggable=false 或发起失败时为 false）。 */

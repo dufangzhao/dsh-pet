@@ -6,6 +6,8 @@ import { ConsoleStatus } from '../console-status.js';
 import { COPY } from '../copy.js';
 import { hostRuntime, ownerKey, pluginState, taskSummary } from '../labels.js';
 import { Button, Status, type StatusTone } from '../minimal-ui/controls.js';
+import type { CompanionView } from '../../shared/use-companion.js';
+import { AgentSkillsCard } from './AgentSkillsCard.js';
 
 export interface PluginsPageProps {
   snapshot: ConsoleSnapshot | null;
@@ -17,6 +19,12 @@ export interface PluginsPageProps {
   onOpenPermissions: () => void;
   pending: ReadonlyMap<string, ConsolePluginAction>;
   onAction: (plugin: ConsolePlugin, action: ConsolePluginAction) => void;
+  /**
+   * Agent 服务连接：有它才挂技能管理卡。旧调用不传时整块不出现，
+   * 插件列表本身照旧完整。
+   */
+  companion?: CompanionView;
+  notify?: (message: string, tone: 'ok' | 'danger') => void;
 }
 
 /**
@@ -39,14 +47,25 @@ const MODULES: readonly PluginModule[] = [
   {
     id: 'agent',
     title: '对话与智能体',
-    note: '把你说的话交给助手，并把回复与任务带回来。',
-    plugins: ['pet.harness-cortico', 'pet.text-client', 'pet.companion-client'],
+    note: '把你说的话交给助手，并把回复、技能与任务带回来。',
+    plugins: [
+      'pet.harness-cortico',
+      'pet.text-client',
+      'pet.companion-client',
+      'pet.agent-tools',
+      'pet.skill-filesystem',
+      'pet.tool-avatar',
+    ],
   },
   {
     id: 'gateway',
     title: '模型网关',
     note: '模型与 QQ 参与都经同一个 Magpie 网关出入。',
-    plugins: ['pet.model-connection-magpie', 'pet.qq-participation-magpie'],
+    plugins: [
+      'pet.model-connection-magpie',
+      'pet.model-connection-manual',
+      'pet.qq-participation-magpie',
+    ],
   },
   {
     id: 'asr',
@@ -160,6 +179,13 @@ export function PluginsPage(props: PluginsPageProps): JSX.Element {
             onRetry={props.onRetry}
             onOpenPermissions={props.onOpenPermissions}
           />
+          {props.companion === undefined ? null : (
+            <AgentSkillsCard
+              key={props.companion.state?.connectionId ?? 'disconnected'}
+              companion={props.companion}
+              notify={props.notify ?? (() => undefined)}
+            />
+          )}
           <div className="plugin-tools">
             <label className="plugin-search">
               <svg

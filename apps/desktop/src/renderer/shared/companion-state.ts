@@ -17,6 +17,31 @@ import {
 
 export type StatusTone = 'ok' | 'warn' | 'danger' | 'muted' | 'off';
 
+export function companionTargetKey(state: DesktopCompanionState | null): string | null {
+  if (state === null || state.connectionId === null || state.snapshot === null) return null;
+  return `${state.connectionId}:${state.snapshot.agent.id}:${state.snapshot.epoch}`;
+}
+
+export interface MessageAttempt {
+  readonly text: string;
+  readonly materialIds: readonly string[];
+  readonly skillHint: string | null;
+  readonly connectionId: string | null;
+}
+
+export type UncertainMessageAttempt = MessageAttempt & { readonly commandId: string };
+
+/** 只在正文、附件顺序、技能与连接一致时复用未知提交的 ID。 */
+export function sameMessageAttempt(left: MessageAttempt, right: MessageAttempt): boolean {
+  return (
+    left.text === right.text &&
+    left.skillHint === right.skillHint &&
+    left.connectionId === right.connectionId &&
+    left.materialIds.length === right.materialIds.length &&
+    left.materialIds.every((id, index) => id === right.materialIds[index])
+  );
+}
+
 const TERMINAL: ReadonlySet<CompanionTaskStatus> = new Set([
   'completed',
   'cancelled',
@@ -187,10 +212,27 @@ export function petStateOf(state: DesktopCompanionState): PetState {
   const snapshot = state.snapshot;
   if (snapshot === null) return state.error === null ? 'idle' : 'error';
   if (state.pending.some((entry) => entry.status !== 'accepted')) return 'thinking';
+  // 挂着待审批或待答复时角色在等用户：先警觉起来，不能显示成忙自己的。
+  // 这两项压过「正在跑工具」，因为挡在路上的决定必须被看见。
+  if ((snapshot.pendingApprovals?.length ?? 0) > 0 || (snapshot.pendingPrompts?.length ?? 0) > 0)
+    return 'listening';
+  if (snapshot.toolActivity?.some((entry) => entry.status === 'running') === true)
+    return 'thinking';
   if (snapshot.agent.status === 'busy') return 'thinking';
   if (lastAssistant(snapshot.messages) !== null && state.phase === 'live') return 'replying';
   if (state.phase === 'offline') return 'error';
   return 'idle';
+}
+
+/** 现在有没有必须由用户处理、或正在进行中的工具动作；漫游据此暂停。 */
+export function agentAttention(state: DesktopCompanionState | null): boolean {
+  const snapshot = state?.snapshot;
+  if (snapshot === null || snapshot === undefined) return false;
+  return (
+    (snapshot.pendingApprovals?.length ?? 0) > 0 ||
+    (snapshot.pendingPrompts?.length ?? 0) > 0 ||
+    snapshot.toolActivity?.some((entry) => entry.status === 'running') === true
+  );
 }
 
 /**
@@ -208,16 +250,6 @@ export function lastAssistant(messages: readonly CompanionMessage[]): CompanionM
     return message;
   }
   return null;
-}
-
-/** 模式与可用性合成一句：脚本演示必须标出来，模型不可用不许说成插件没装。 */
-export function agentModeLabel(agent: {
-  mode: 'scripted' | 'model';
-  status: 'ready' | 'busy' | 'unavailable';
-}): string {
-  if (agent.mode === 'scripted') return '脚本演示，未调用模型';
-  if (agent.status === 'unavailable') return '模型回复 · 当前不可用';
-  return '模型回复';
 }
 
 /** 发送被拒或结果未知时给用户的一句话。 */

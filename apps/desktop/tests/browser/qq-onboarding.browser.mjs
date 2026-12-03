@@ -7,8 +7,8 @@
  *
  * - 全新资料确认本地 Agent 连接、验证模型并处理语音步骤后，可在说话气泡中接受或跳过 QQ 邀请。
  * - 已选部署方式时，邀请入口仍在普通说话气泡中，同代请求不会反复打断聊天。
- * - 从菜单的通用插件列表继续 QQ 设置，选择客户端、显式启动宿主、保存账号和可选地址。
- * - 启动和保存失败时停在当前步骤，确认读回后完成设置并回到聊天草稿。
+ * - 通过气泡邀请选择客户端、显式启动宿主、保存账号和可选地址。
+ * - 启动和保存失败时停在当前步骤，确认读回后完成设置。
  * - 设置 → 插件在 Agent 离线且未选客户端时也可启停本机宿主。
  * - 管理页地址按客户端保存，过期修订不能写入地址或打开其他实例。
  * - 气泡保存官方机器人的 AppID，设置页继续配置，并同步显示腾讯网关的连接状态。
@@ -29,7 +29,13 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createAgent, runMagpieFirstUse } from './magpie-first-use.fixture.mjs';
+import {
+  createAgent,
+  enterMagpie,
+  finishWorkspace,
+  pickOption,
+  runMagpieFirstUse,
+} from './magpie-first-use.fixture.mjs';
 import { qqSettings, qqSettingsNav } from './qq-settings.fixture.mjs';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -94,6 +100,7 @@ const SETTINGS_UI = 'pet.ui-settings';
 const SETTINGS_UI_NAME = '插件设置界面';
 const REPLACEMENT_BUBBLE = 'example.bubble';
 const qqInvitation = { text: '要在 QQ 上继续聊天吗？', actionLabel: '打开 QQ 接入设置' };
+const sampleInvitation = { text: '要编辑示例偏好吗？', actionLabel: '打开示例偏好' };
 const sampleSettings = {
   owner: { pluginId: 'example.preferences', instanceId: 'default', generation: 1 },
   id: qqSettings.id,
@@ -101,6 +108,7 @@ const sampleSettings = {
   title: '示例偏好',
   view: 'schema',
   bubble: true,
+  invitation: sampleInvitation,
 };
 const consoleOnlySettings = {
   ...sampleSettings,
@@ -823,6 +831,15 @@ async function installStubs(
           tasks: [],
           facts: [],
           plugins: [],
+          agentPolicy: {
+            workspaceRoot: '/fixture/workspace',
+            revision: 1,
+            policyEpoch: 1,
+            scope: 'workspace-write',
+            approval: 'ask',
+            networkPolicy: 'ask',
+            preset: 'workspace-ask',
+          },
         };
         window.__setCompanionLive = (reply) => {
           phase = 'live';
@@ -887,6 +904,7 @@ async function installStubs(
               mode,
               timestamp: 2,
               ...(firstUse && mode === 'local' && { pendingLocalModel: true }),
+              ...(firstUse && mode === 'remote' && { pendingRemoteModel: true }),
             };
             for (const listener of deploymentListeners) listener();
             return { ok: true, value: deployment };
@@ -901,10 +919,9 @@ async function installStubs(
               window.__failNextCompletion = false;
               return { ok: false, error: { code: 'not-ready' } };
             }
-            deployment =
-              deployment.mode === 'local'
-                ? { mode: 'local', timestamp: 3, pendingLocalVoice: true }
-                : deployment;
+            deployment = deployment.pendingRemoteModel
+              ? { mode: 'remote', timestamp: 3, pendingRemoteWorkspace: true }
+              : { mode: 'remote', timestamp: 3 };
             for (const listener of deploymentListeners) listener();
             return { ok: true, value: deployment };
           },
@@ -938,6 +955,8 @@ async function installStubs(
           saveModel: call('saveModel'),
           testModel: call('testModel'),
           completeAgentSetup: call('completeAgentSetup'),
+          useDefaultWorkspace: call('useDefaultWorkspace'),
+          completeLocalWorkspaceSetup: call('completeLocalWorkspaceSetup'),
           completeLocalVoiceSetup: call('completeLocalVoiceSetup'),
         };
       }
@@ -1016,16 +1035,9 @@ const composerPluginActions = pet
   .getByTestId('pet-composer')
   .getByRole('button', { name: /QQ|插件/ });
 
-async function openPluginMenu() {
-  await avatar.press('Shift+F10');
-  const menu = pet.getByTestId('pet-menu');
-  await expect(menu.getByRole('button', { name: /QQ/ })).toHaveCount(0);
-  await button(menu, '插件设置').click();
-}
-
 async function openSampleInPet() {
-  await openPluginMenu();
-  await button(pluginPanel, sampleSettings.title).click();
+  await button(petBubble, sampleInvitation.actionLabel).click();
+  await expect(petGreeting).toBeVisible();
 }
 
 async function screenshot(locator, filename) {
@@ -1035,10 +1047,15 @@ async function screenshot(locator, filename) {
   await locator.screenshot({ path: path.join(directory, filename), animations: 'disabled' });
 }
 
-async function resumeFromMenu() {
-  await openPluginMenu();
-  await button(pluginPanel, qqSettings.title).click();
+async function openQqInvitation() {
+  await invite.click();
   await expect(guide(pet)).toBeVisible();
+}
+
+async function reactivateQq() {
+  await disableQQ();
+  await qqToggle.click();
+  await expect(qqToggle).toBeChecked();
 }
 
 async function disableQQ() {
@@ -1086,12 +1103,12 @@ async function withFirstUseInvitation(check) {
         status: 'ready',
         revision: 'fixture-invitation-1',
         models: [{ id: modelId, label: 'Alpha 示例模型' }],
-        source: 'handoff',
+        source: 'local-gateway',
       });
 
-      await expect(button(bubble, '自动部署本地 Agent')).toBeVisible();
+      await expect(button(bubble, '本地部署')).toBeVisible();
       await page.waitForFunction(() => window.__pluginListReplies > 0);
-      await button(bubble, '自动部署本地 Agent').click();
+      await button(bubble, '本地部署').click();
       await expect(bubble.getByText('正在启动本地 Agent…', { exact: true })).toBeVisible();
       assert.deepEqual(
         agent.records('setDeploymentChoice').map(({ input }) => input),
@@ -1108,17 +1125,20 @@ async function withFirstUseInvitation(check) {
       await expect(wizard).toHaveCount(0);
       await proceed.click();
 
-      const picker = bubble.getByRole('region', { name: 'Magpie 模型' });
-      await picker.getByRole('combobox', { name: 'Magpie 模型来源' }).selectOption('handoff');
-      await picker.getByRole('combobox', { name: '文本模型' }).selectOption(modelId);
-      await button(picker, '保存选择').click();
+      const picker = await enterMagpie(bubble, expect);
+      // 只剩本机 Magpie 一条来源：选中即保存，没有来源下拉也没有保存按钮。
+      const model = picker.getByRole('combobox', { name: '文本模型' });
+      await expect(model).toBeEnabled();
+      await pickOption(model, modelId, expect);
+      await expect(picker.getByRole('status')).toContainText('已保存，正在等待 Agent 应用模型');
       await agent.apply();
-      await button(picker, '测试连接').click();
+      await button(picker, '测试').click();
       const { commandId } = agent.records('testModel').at(-1).input.command;
       await expect(invitation).toHaveCount(0);
       await expect(button(picker, '继续')).toBeDisabled();
       await agent.setCheck('verified', commandId, 'network');
       await button(picker, '继续').click();
+      await finishWorkspace(bubble, expect);
       await button(bubble, '跳过').click();
 
       await expect(invitation).toBeVisible();
@@ -1157,8 +1177,8 @@ await step('首用 QQ 邀请用关闭按钮跳过，不打开 QQ 接入向导或
 
 await step('部署保存期间只提交一次，失败可重选，本地两种重试都保存 local', async () => {
   await withFirstUsePet(async (page, bubble) => {
-    const local = button(bubble, '自动部署本地 Agent');
-    const remote = button(bubble, '连接远端 Agent');
+    const local = button(bubble, '本地部署');
+    const remote = button(bubble, '连接远端');
     await expect(local).toBeVisible();
     await page.evaluate(() => {
       const save = window.petCompanion.setDeploymentChoice;
@@ -1195,7 +1215,7 @@ await step('部署保存期间只提交一次，失败可重选，本地两种�
       }),
     );
     await expect(bubble.getByText('本地 Agent 没能启动。', { exact: true })).toBeVisible();
-    await button(bubble, '重试启动').click();
+    await button(bubble, '重试').click();
     await page.evaluate(() =>
       window.__patchCompanion({
         mode: 'local-host',
@@ -1207,7 +1227,7 @@ await step('部署保存期间只提交一次，失败可重选，本地两种�
     await expect(
       bubble.getByText('本地 Agent 已启动，但没能连上。', { exact: true }),
     ).toBeVisible();
-    await button(bubble, '重新连接').click();
+    await button(bubble, '重连').click();
     assert.deepEqual(await page.evaluate(() => window.__deploymentRequests), [
       'remote',
       'local',
@@ -1223,17 +1243,17 @@ await step('切换部署方式和收起远端表单都会清除管理令牌', as
     const token = form.getByLabel('管理令牌');
     const menu = page.getByTestId('pet-menu');
     const fixtureToken = 'fixture-first-use-clear';
-    await button(bubble, '连接远端 Agent').click();
+    await button(bubble, '连接远端').click();
     await token.fill(fixtureToken);
 
-    await button(bubble, '改用本地 Agent').click();
+    await button(bubble, '改用本地').click();
     await expect(form).toHaveCount(0);
     await page.evaluate(() =>
       window.__patchCompanion({
         localAgent: { phase: 'failed', failureStage: 'start', error: null },
       }),
     );
-    await button(bubble, '改用远端 Agent').click();
+    await button(bubble, '改用远端').click();
     await expect(token).toHaveValue('');
 
     await token.fill(fixtureToken);
@@ -1274,7 +1294,7 @@ await step('远端草稿遇到配置变更需重新确认，认证失败可重�
         return reply.promise;
       };
     });
-    await button(bubble, '连接远端 Agent').click();
+    await button(bubble, '连接远端').click();
     await expect(address).toBeFocused();
     await token.fill(fixtureToken);
     await address.fill(draft);
@@ -1296,7 +1316,7 @@ await step('远端草稿遇到配置变更需重新确认，认证失败可重�
     await expect(token).toHaveValue('');
     await expect(submit).toBeDisabled();
     await expect(proceed).toHaveCount(0);
-    await button(form, '读取最新 Agent 地址').click();
+    await button(form, '读取地址').click();
     await expect(address).toHaveValue(updated);
     await expect(address).toBeFocused();
     await expect(token).toHaveValue('');
@@ -1306,7 +1326,7 @@ await step('远端草稿遇到配置变更需重新确认，认证失败可重�
     await token.press('Enter');
     await expect(submit).toBeDisabled();
     await expect(token).toHaveValue('');
-    await expect(button(bubble, '改用本地 Agent')).toHaveCount(0);
+    await expect(button(bubble, '改用本地')).toHaveCount(0);
     await page.evaluate(() =>
       window.__patchCompanion({
         phase: 'offline',
@@ -1358,11 +1378,15 @@ await step('远端草稿遇到配置变更需重新确认，认证失败可重�
       window.__failNextCompletion = true;
     });
     await proceed.click();
+    const keepModel = button(bubble, '保持现状');
+    await keepModel.click();
     await expect(bubble.getByText(/没能完成 Agent 设置/)).toBeVisible();
     await expect(invitation).toHaveCount(0);
-    await proceed.click();
+    await keepModel.click();
+    await button(bubble, '开始对话').click();
     await expect(invitation).toBeVisible();
     assert.deepEqual(await page.evaluate(() => window.__completionRequests), [
+      { connectionId: 'confirmed-connection' },
       { connectionId: 'confirmed-connection' },
       { connectionId: 'confirmed-connection' },
     ]);
@@ -1430,7 +1454,6 @@ try {
     await expect(status).toBeVisible();
     await expect(tooltip).toBeHidden();
     await composer.press('Tab');
-    await pet.keyboard.press('Tab');
     await expect(status).toBeFocused();
     await expect(tooltip).toHaveText(reason);
     await expect(tooltip).toBeVisible();
@@ -1492,6 +1515,25 @@ try {
     await expect(invite).toBeVisible();
   });
 
+  await step('Agent 已连接且插件桥已启用时，右键菜单保留工作区、权限、设置和退出', async () => {
+    await expect(qqSettingsNav(consolePage)).toBeVisible();
+    await avatar.click({ button: 'right' });
+    const menu = pet.getByTestId('pet-menu');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByTestId('pet-menu-connection')).toHaveText('已连接');
+    await expect(menu.getByTestId('pet-menu-workspace')).toBeVisible();
+    await expect(menu.getByTestId('pet-menu-workspace')).toContainText('workspace');
+    await expect(menu.getByTestId('pet-menu-permissions')).toBeVisible();
+    await expect(button(menu, '设置')).toBeVisible();
+    await expect(button(menu, '退出桌宠')).toBeVisible();
+    await expect(menu.getByRole('button', { name: '插件设置', includeHidden: true })).toHaveCount(
+      0,
+    );
+    await expect(menu.locator('button', { hasText: '插件设置' })).toHaveCount(0);
+    await menu.press('Escape');
+    await expect(menu).toHaveCount(0);
+  });
+
   await step('关闭邀请只影响同一代，刷新、聊天后维持关闭', async () => {
     await button(petBubble, '收起气泡').click();
     await expect(invite).toHaveCount(0);
@@ -1502,6 +1544,8 @@ try {
     await avatar.press('Enter');
     await expect(composer).toBeFocused();
     await composer.fill(chatDraft);
+    await pet.evaluate(() => window.__setCompanionLive());
+    await expect(pet.getByTestId('pet-composer-send')).toBeEnabled();
     const replies = await pet.evaluate(() => window.__pluginListReplies);
     await notifyPluginSettings();
     await pet.waitForFunction((count) => window.__pluginListReplies > count, replies);
@@ -1535,8 +1579,9 @@ try {
     await button(petBubble, '收起气泡').click();
   });
 
-  await step('从通用插件列表选择客户端，暂缓和继续均不启动宿主', async () => {
-    await resumeFromMenu();
+  await step('从气泡邀请选择客户端，暂缓接入不启动宿主', async () => {
+    await reactivateQq();
+    await openQqInvitation();
     await expect(petGuide).toContainText('想用哪个客户端接入 QQ？');
     await expect(petStart).toHaveCount(0);
     await expect(account).toHaveCount(0);
@@ -1548,34 +1593,29 @@ try {
     await button(petGuide, '稍后再说').click();
     await expect(petGuide).toHaveCount(0);
     assert.equal(world.progress.deferred, true);
-    await resumeFromMenu();
-    await expect(petGuide).toContainText('上次停在');
-    await button(petGuide, '继续接入').click();
-    await expect(petStart).toBeEnabled();
-    assert.equal(world.progress.deferred, false);
+    await expect(invite).toHaveCount(0);
     assert.equal(world.starts, 0);
     assert.deepEqual(world.prepareRequests, []);
   });
 
-  await step('菜单继续接入时保留普通聊天草稿与原进度', async () => {
+  await step('设置台可继续暂缓的接入，下一次气泡邀请沿用当前选择', async () => {
+    await qqSettingsNav(consolePage).click();
+    await expect(client).toHaveAttribute('data-value', 'existing');
+    await pickOption(client, 'napcat', expect);
+    await pickOption(client, 'existing', expect);
+    assert.equal(world.progress.deferred, false);
+    await reactivateQq();
     const revision = world.progress.progressRevision;
-    await petStart.press('Escape');
-    await expect(petGuide).toHaveCount(0);
-    await expect(avatar).toBeFocused();
-    await avatar.press('Enter');
-    await expect(composer).toBeFocused();
-    await composer.fill(chatDraft);
-    await expect(composerPluginActions).toHaveCount(0);
-    await resumeFromMenu();
+    await openQqInvitation();
     await expect(petStart).toBeEnabled();
-    await expect(composer).toBeHidden();
-    await expect(composer).toHaveValue(chatDraft);
+    await expect(petGuide).toContainText('已有 OneBot 客户端');
     assert.equal(world.progress.progressRevision, revision);
+    assert.equal(world.starts, 0);
   });
 
   await step('气泡仅启动当前选择，过期或失败时停在启动步骤', async () => {
     await qqSettingsNav(consolePage).click();
-    await expect(client).toHaveValue('existing');
+    await expect(client).toHaveAttribute('data-value', 'existing');
     await expect(phase).toHaveText('未运行');
     await expect(guide(consolePage)).toHaveCount(0);
 
@@ -1645,7 +1685,7 @@ try {
     await expect(petGuide).toContainText('QQ 号 56789 已保存');
   });
 
-  await step('跳过管理地址可完成引导，焦点和内容回到原聊天草稿', async () => {
+  await step('跳过管理地址后可查看已保存账号与接入状态', async () => {
     await expect(petAddress).toHaveValue('');
     await button(petGuide, '跳过').click();
     await expect(summary).toBeVisible();
@@ -1653,16 +1693,12 @@ try {
     await expect(petGuide).toContainText('OneBot 未启用');
     await expect(petGuide).toContainText('ws://127.0.0.1:6700/onebot');
     await expect(button(petGuide, '打开客户端管理页')).toHaveCount(0);
-    await finishSetup.click();
-    await expect(petGuide).toHaveCount(0);
-    await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue(chatDraft);
+    await expect(finishSetup).toBeEnabled();
     assert.deepEqual(world.saveRequests, []);
     assert.deepEqual(world.records, []);
   });
 
-  await step('气泡可保存管理地址，失败留在原表单，成功读回地址再完成', async () => {
-    await resumeFromMenu();
+  await step('气泡可保存管理地址，失败留在原表单，成功后读回地址', async () => {
     await expect(summary).toBeVisible();
     await button(petGuide, '填写管理页地址').click();
     const petSaveAddress = button(petGuide, '保存地址');
@@ -1685,29 +1721,21 @@ try {
     await expect(petGuide).toContainText(`管理页 ${existingUrl}`);
     await expect(button(petGuide, '打开客户端管理页')).toBeEnabled();
     assert.equal(world.managementUrls.existing, existingUrl);
-    await finishSetup.click();
-    await expect(petGuide).toHaveCount(0);
-    await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue(chatDraft);
     assert.deepEqual(world.records, []);
     assert.deepEqual(world.openRequests, []);
-    await composer.press('Escape');
-    await expect(composer).toHaveCount(0);
-    await resumeFromMenu();
-    await expect(petGuide).toContainText(`管理页 ${existingUrl}`);
   });
 
   await step('设置可停止气泡启动的宿主，并在未选客户端且 Agent 离线时启动', async () => {
     await qqSettingsNav(consolePage).click();
-    await expect(client).toHaveValue('existing');
+    await expect(client).toHaveAttribute('data-value', 'existing');
     await expect(address).toHaveValue(existingUrl);
     await button(card, '停止本机接入').click();
     await expect(phase).toHaveText('未运行');
     await expect(petStart).toBeEnabled();
     assert.deepEqual(world.targetsStopped, [{ hostId: 'host-1', bootId: 'boot-2' }]);
 
-    await client.selectOption('');
-    await expect(client).toHaveValue('');
+    await pickOption(client, '', expect);
+    await expect(client).toHaveAttribute('data-value', '');
     await button(card, '启动本机接入').click();
     await expect(phase).toHaveText('运行中');
     await expect(card).toContainText('OneBot 未启用');
@@ -1717,12 +1745,12 @@ try {
   });
 
   await step('NapCat 和 SnowLuma 说明部署缺项，未配置实例时无可打开地址', async () => {
-    await client.selectOption('snowluma');
+    await pickOption(client, 'snowluma', expect);
     await expect(card).toContainText('尚缺第三方部署授权');
     await expect(guide(pet)).toContainText('SnowLuma');
     await expect(address).toHaveValue('');
     await expect(openService).toBeDisabled();
-    await client.selectOption('napcat');
+    await pickOption(client, 'napcat', expect);
     await expect(card).toContainText('尚缺经核验的发行包');
     await expect(guide(pet)).toContainText('NapCat');
     await expect(openService).toBeDisabled();
@@ -1759,12 +1787,12 @@ try {
   });
 
   await step('切换实例不借用旧地址，过时的打开请求不能打开新目标', async () => {
-    await client.selectOption('snowluma');
-    await expect(client).toHaveValue('snowluma');
+    await pickOption(client, 'snowluma', expect);
+    await expect(client).toHaveAttribute('data-value', 'snowluma');
     await expect(address).toHaveValue('');
     await expect(openService).toBeDisabled();
-    await client.selectOption('existing');
-    await expect(client).toHaveValue('existing');
+    await pickOption(client, 'existing', expect);
+    await expect(client).toHaveAttribute('data-value', 'existing');
     await expect(address).toHaveValue(existingUrl);
     await expect(openService).toBeEnabled();
     await openService.click();
@@ -1774,7 +1802,7 @@ try {
     const expectedRevision = switchBeforeChangeNotification('napcat');
     await openService.click();
     await expect(card.getByRole('alert')).toContainText('未能打开服务设置');
-    await expect(client).toHaveValue('napcat');
+    await expect(client).toHaveAttribute('data-value', 'napcat');
     await expect(address).toHaveValue(napcatUrl);
     assert.deepEqual(world.openRequests.at(-1), { expectedRevision });
     assert.deepEqual(world.openedUrls, [napcatUrl, existingUrl]);
@@ -1793,11 +1821,11 @@ try {
     const expectedRevision = switchBeforeChangeNotification('existing');
     await saveAddress.click();
     await expect(card.getByRole('alert')).toContainText('未能保存管理页地址');
-    await expect(client).toHaveValue('existing');
+    await expect(client).toHaveAttribute('data-value', 'existing');
     await expect(address).toHaveValue(existingUrl);
     assert.deepEqual(world.saveRequests.at(-1), { expectedRevision, url: draft });
     assert.deepEqual(world.managementUrls, { napcat: napcatUrl, existing: existingUrl });
-    await client.selectOption('napcat');
+    await pickOption(client, 'napcat', expect);
     await expect(address).toHaveValue(draft);
     await expect(address).toHaveJSProperty('readOnly', true);
     await expect(saveAddress).toHaveCount(0);
@@ -1811,7 +1839,7 @@ try {
     await expect(openService).toBeDisabled();
     assert.equal(world.saveRequests.at(-1).url, null);
     assert.deepEqual(world.managementUrls, { existing: existingUrl });
-    await client.selectOption('existing');
+    await pickOption(client, 'existing', expect);
     await expect(address).toHaveValue(existingUrl);
     await screenshot(card, 'settings-qq-client.png');
   });
@@ -1823,7 +1851,7 @@ try {
     const replacementAppId = '102345680';
     await button(petGuide, '更换客户端').click();
     await button(petGuide, label).click();
-    await expect(client).toHaveValue('official');
+    await expect(client).toHaveAttribute('data-value', 'official');
     await expect(address).toHaveCount(0);
     await expect(openService).toHaveCount(0);
     await petGuide.getByLabel('AppID', { exact: true }).fill(initialAppId);
@@ -1832,7 +1860,7 @@ try {
 
     await consolePage.reload();
     await qqSettingsNav(consolePage).click();
-    await expect(client).toHaveValue('official');
+    await expect(client).toHaveAttribute('data-value', 'official');
     await expect(card).toContainText(initialAppId);
     await button(card, '修改 AppID').click();
     const appId = card.getByLabel('AppID', { exact: true });
@@ -1863,10 +1891,12 @@ try {
     await expect(card).toContainText('正在连接平台');
     await expect(card).not.toContainText('平台已连接');
 
-    await pet.reload();
-    await resumeFromMenu();
+    await consolePage.reload();
+    await qqSettingsNav(consolePage).click();
     await expect(petGuide).toContainText(replacementAppId);
     await expect(petGuide).toContainText('正在连接平台');
+    await expect(card).toContainText(replacementAppId);
+    await expect(card).toContainText('正在连接平台');
     assert.doesNotMatch(JSON.stringify(setupState()), /test-only-app-secret/);
 
     world.official.phase = 'failed';
@@ -1883,7 +1913,7 @@ try {
     world.host.revision += 1;
     notify();
     for (const surface of [petGuide, card]) await expect(surface).toContainText('平台已连接');
-    await client.selectOption('existing');
+    await pickOption(client, 'existing', expect);
     await expect(address).toHaveValue(existingUrl);
   });
 
@@ -1929,18 +1959,17 @@ try {
     assert.equal(world.host.settings.accountId, '67890');
   });
 
-  await step('页面重载保留客户端、账号和实例地址，显式停止只发给当前宿主', async () => {
+  await step('气泡完成后在设置台读回配置，显式停止只发给当前宿主', async () => {
+    await finishSetup.click();
+    await expect(guide(pet)).toHaveCount(0);
+    await expect(avatar).toBeFocused();
     await Promise.all([pet.reload(), consolePage.reload()]);
     await pet.waitForFunction(() => window.__testReads > 0);
     await expect(guide(pet)).toHaveCount(0);
     await expect(invite).toHaveCount(0);
-    await resumeFromMenu();
-    await expect(summary).toBeVisible();
-    await expect(petGuide).toContainText('机器人 QQ 号 67890');
-    await expect(petGuide).toContainText(`管理页 ${existingUrl}`);
     await consolePage.setViewportSize({ width: 880, height: 720 });
     await qqSettingsNav(consolePage).click();
-    await expect(client).toHaveValue('existing');
+    await expect(client).toHaveAttribute('data-value', 'existing');
     await expect(address).toHaveValue(existingUrl);
     await button(card, '停止本机接入').click();
     await expect(phase).toHaveText('未运行');
@@ -1950,15 +1979,12 @@ try {
     ]);
     assert.deepEqual(world.openedUrls, [napcatUrl, existingUrl]);
     assert.equal(world.starts, 3);
+    assert.equal(world.host.settings.accountId, '67890');
     assert.deepEqual(world.records, []);
   });
 
   await step('启用插件后自动加入设置侧栏，气泡只显示已贡献给气泡的项', async () => {
     await expect(sampleNav).toHaveCount(0);
-    await petGuide.press('Escape');
-    await avatar.press('Enter');
-    await expect(composer).toBeFocused();
-    await composer.fill(chatDraft);
     await expect(button(pet, '插件设置')).toHaveCount(0);
     world.plugins = [
       ...world.plugins,
@@ -1971,11 +1997,12 @@ try {
     await sampleNav.click();
     await expect(consoleGreeting).toHaveValue('初始问候');
     await expect(composerPluginActions).toHaveCount(0);
-    await openPluginMenu();
+    await openSampleInPet();
+    await button(pluginPanel, '返回插件列表').click();
     await expect(button(pluginPanel, consoleOnlySettings.title)).toHaveCount(0);
     await button(pluginPanel, sampleSettings.title).click();
     await expect(petGreeting).toHaveValue('初始问候');
-    await expect(composer).toBeHidden();
+    await expect(composer).toHaveCount(0);
   });
 
   await step('气泡提交同一配置，晚到的设置窗口读取不能覆盖新版本', async () => {
@@ -2007,18 +2034,16 @@ try {
     await expect(consoleGreeting).toHaveValue('气泡先保存');
   });
 
-  await step('关闭后保留气泡草稿，设置保存的提前通知不会冲掉草稿或保存回执', async () => {
+  await step('返回插件列表后保留气泡草稿，跨窗通知保留草稿和保存回执', async () => {
     await petGreeting.fill('气泡未保存的输入');
-    await petGreeting.press('Escape');
-    await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue(chatDraft);
+    await button(pluginPanel, '返回插件列表').click();
     const reply = Promise.withResolvers();
     world.beforeConfigSaveReply = () => reply.promise;
     try {
       await consoleGreeting.fill('改自设置窗口');
       await consolePage.getByTestId('config-save').click();
       await expect(consolePage.getByTestId('config-save')).toHaveText('保存中…');
-      await openSampleInPet();
+      await button(pluginPanel, sampleSettings.title).click();
       await expect(pluginPanel.getByRole('alert')).toContainText('你的编辑仍保留在这里');
       await expect(petGreeting).toHaveValue('气泡未保存的输入');
       await expect(pluginPanel.getByTestId('config-save')).toBeDisabled();
@@ -2072,8 +2097,6 @@ try {
       await confirm.getByTestId('plugin-action-confirm').click();
       await expect(qqToggle).not.toBeChecked();
       await expect(pluginPanel).toHaveCount(0);
-      await expect(composer).toBeVisible();
-      await expect(composer).toHaveValue(chatDraft);
       await expect(sampleNav).toHaveCount(0);
       await expect(qqSettingsNav(consolePage)).toHaveCount(0);
       await expect(invite).toHaveCount(0);
@@ -2114,9 +2137,8 @@ try {
     await expect(consoleGreeting).toHaveValue('另一处已保存');
     await openSampleInPet();
     await expect(petGreeting).toHaveValue('另一处已保存');
-    await petGreeting.press('Escape');
     await qqSettingsNav(consolePage).click();
-    await expect(client).toHaveValue('existing');
+    await expect(client).toHaveAttribute('data-value', 'existing');
     await expect(address).toHaveValue(existingUrl);
     assert.equal(world.host.settings.accountId, '67890');
   });
@@ -2147,8 +2169,7 @@ try {
     await button(card, '启动本机接入').click();
     await expect(phase).toHaveText('运行中');
     const { bootId } = world.host;
-    await resumeFromMenu();
-    await expect(petGuide).toBeVisible();
+    await expect(pluginPanel).toBeVisible();
     const openPlugins = consolePage.getByTestId('nav-plugins');
     await openPlugins.click();
     const settingsToggle = consolePage.getByRole('switch', { name: `启用 ${SETTINGS_UI_NAME}` });
@@ -2160,9 +2181,9 @@ try {
     await expect(settingsToggle).not.toBeChecked();
     await expect(qqToggle).toBeChecked();
     await expect(petGuide).toHaveCount(0);
+    await expect(pluginPanel).toHaveCount(0);
     await expect(invite).toHaveCount(0);
     await expect(composerPluginActions).toHaveCount(0);
-    await expect(composer).toHaveValue(chatDraft);
     await expect(qqSettingsNav(consolePage)).toHaveCount(0);
     await expect(sampleNav).toHaveCount(0);
     await consolePage.evaluate(() => window.__navigateSettings({ view: 'qq' }));
@@ -2170,7 +2191,7 @@ try {
     await expect(card).toHaveCount(0);
 
     await openQQ.click();
-    await expect(client).toHaveValue('existing');
+    await expect(client).toHaveAttribute('data-value', 'existing');
     await expect(manualAccount).toHaveValue('67890');
     await expect(address).toHaveValue(existingUrl);
     await address.fill(managerUrl);
@@ -2268,9 +2289,7 @@ try {
     await expect(qqSettingsNav(consolePage)).toHaveCount(0);
   });
 
-  await step('兼容气泡出现后按当前贡献邀请，通用菜单可接续已选客户端', async () => {
-    await composer.press('Escape');
-    await expect(composer).toHaveCount(0);
+  await step('兼容气泡出现后，通过当前邀请接续已选客户端', async () => {
     world.plugins.push(consolePlugin({ ...qqSettings.owner, generation: 10 }, QQ_PLUGIN_NAME));
     world.host.settings = { ...world.host.settings, accountId: '' };
     await notifyPluginSettings();
@@ -2285,10 +2304,7 @@ try {
       ),
     );
     await notifyPluginSettings();
-    await expect(invite).toBeVisible();
-    await button(petBubble, '收起气泡').click();
-    await expect(invite).toHaveCount(0);
-    await resumeFromMenu();
+    await openQqInvitation();
     await expect(petGuide).toContainText('已有 OneBot 客户端');
     await expect(account).toHaveValue('');
     await expect(qqSettingsNav(consolePage)).toHaveCount(0);

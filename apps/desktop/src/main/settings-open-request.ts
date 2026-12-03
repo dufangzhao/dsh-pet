@@ -1,5 +1,6 @@
 import {
   isSettingsOpenRequest,
+  isSettingsSectionOpenRequest,
   makeError,
   type Result,
   type SettingsOpenRequest,
@@ -19,9 +20,9 @@ export async function handleSettingsOpenRequest(
   let request: SettingsOpenRequest | undefined;
   if (args.length !== 0) {
     const checked = args.length === 1 ? jsonPreflight(args[0]) : null;
-    if (!checked?.ok || !isSettingsOpenRequest(checked.value))
-      return { ok: false, error: makeError('invalid-input', false) };
-    request = checked.value;
+    if (checked?.ok && isSettingsSectionOpenRequest(checked.value)) request = { view: 'model' };
+    else if (checked?.ok && isSettingsOpenRequest(checked.value)) request = checked.value;
+    else return { ok: false, error: makeError('invalid-input', false) };
   }
   const sectionKey = request?.view.startsWith('plugin:') ? request.view : null;
   try {

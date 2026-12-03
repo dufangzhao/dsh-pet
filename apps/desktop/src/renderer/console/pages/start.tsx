@@ -1,11 +1,5 @@
 /** Agent 连接与手动更换目标。令牌仅在当前连接尝试中留在输入框。 */
-import { createReadOnlyModelTransport, ModelDialog } from '@pet/text-client/model-ui';
-import type {
-  CompanionModelSaveCommand,
-  CompanionModelTestCommand,
-  DesktopLocalHostBridge,
-  DesktopLocalAgentState,
-} from '@pet/contracts';
+import type { DesktopLocalHostBridge, DesktopLocalAgentState } from '@pet/contracts';
 import { errorMessage } from '@pet/contracts';
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 
@@ -15,10 +9,10 @@ import type { CompanionView } from '../../shared/use-companion.js';
 import type { LocalPresentationView } from '../../shared/use-local-presentation.js';
 import { useDeploymentChoice, type DeploymentMode } from '../../shared/use-deployment-choice.js';
 import {
-  agentModeLabel,
   canConnect,
   canReconnect,
   clockTime,
+  companionTargetKey,
   connectionView,
   endpointBaseline,
   endpointMoved,
@@ -36,7 +30,7 @@ import {
 import { Icon } from '../minimal-ui/icons.js';
 import type { VoiceController } from '@pet/text-client/voice-input-ui';
 
-import '@pet/text-client/model.css';
+import { AgentPermissionsSection } from './AgentPermissionsSection.js';
 
 export interface StartPageProps {
   companion: CompanionView;
@@ -194,298 +188,300 @@ export function StartPage({ companion, notify, active = true }: StartPageProps):
   const showIdentity = (localConnection || remoteConnection) && state?.phase === 'live';
 
   return (
-    <Card
-      title="连接状态"
-      id="connection-card"
-      action={
-        headline === null ? null : (
-          <span data-testid="start-status">
-            <Status tone={headline.tone}>{headline.label}</Status>
-            {!showIdentity || state?.confirmedAt == null ? null : (
-              <span className="row__value"> · 最后确认 {clockTime(state.confirmedAt)}</span>
-            )}
-          </span>
-        )
-      }
-    >
-      {companion.available ? null : (
-        <p role="alert" data-testid="start-no-bridge">
-          <Status tone="warn">当前无法从设置连接 Agent。</Status>
-        </p>
-      )}
+    <>
+      <Card
+        title="连接状态"
+        id="connection-card"
+        action={
+          headline === null ? null : (
+            <span data-testid="start-status">
+              <Status tone={headline.tone}>{headline.label}</Status>
+              {!showIdentity || state?.confirmedAt == null ? null : (
+                <span className="row__value"> · 最后确认 {clockTime(state.confirmedAt)}</span>
+              )}
+            </span>
+          )
+        }
+      >
+        {companion.available ? null : (
+          <p role="alert" data-testid="start-no-bridge">
+            <Status tone="warn">当前无法从设置连接 Agent。</Status>
+          </p>
+        )}
 
-      {detail === null ? null : (
-        <p className="row__value" role="status">
-          {detail}
-        </p>
-      )}
-      {effectiveMode === 'remote' && state !== null && state.error !== null ? (
-        <p className="field__error" role="alert" data-testid="start-error">
-          {authFailed ? 'Agent 拒绝了管理令牌，请核对后重试。' : '这次未能连接 Agent。'}
-        </p>
-      ) : null}
-      {companion.readError === null ? null : (
-        <p className="field__error" role="alert">
-          {companion.readError}
-        </p>
-      )}
+        {detail === null ? null : (
+          <p className="row__value" role="status">
+            {detail}
+          </p>
+        )}
+        {effectiveMode === 'remote' && state !== null && state.error !== null ? (
+          <p className="field__error" role="alert" data-testid="start-error">
+            {authFailed ? 'Agent 拒绝了管理令牌，请核对后重试。' : '这次未能连接 Agent。'}
+          </p>
+        ) : null}
+        {companion.readError === null ? null : (
+          <p className="field__error" role="alert">
+            {companion.readError}
+          </p>
+        )}
 
-      {deployment.error === null ? null : (
-        <p className="field__error" role="alert" data-testid="start-deployment-error">
-          {deployment.error}
-        </p>
-      )}
+        {deployment.error === null ? null : (
+          <p className="field__error" role="alert" data-testid="start-deployment-error">
+            {deployment.error}
+          </p>
+        )}
 
-      {choosing ? (
-        <div data-testid="start-deployment-choice">
-          <p className="row__value">先选 Agent 的部署方式，之后随时可以在这里更改。</p>
-          <div className="card__foot">
-            <Button
-              variant="primary"
-              data-testid="start-choose-local"
-              disabled={deployment.saving !== null}
-              onClick={() => void deployment.choose('local')}
-            >
-              自动部署本地 Agent
-            </Button>
-            <Button
-              variant="secondary"
-              data-testid="start-choose-remote"
-              disabled={deployment.saving !== null}
-              onClick={() => void chooseRemote()}
-            >
-              连接远端 Agent
-            </Button>
+        {choosing ? (
+          <div data-testid="start-deployment-choice">
+            <p className="row__value">先选 Agent 的部署方式，之后随时可以在这里更改。</p>
+            <div className="card__foot">
+              <Button
+                variant="primary"
+                data-testid="start-choose-local"
+                disabled={deployment.saving !== null}
+                onClick={() => void deployment.choose('local')}
+              >
+                自动部署本地 Agent
+              </Button>
+              <Button
+                variant="secondary"
+                data-testid="start-choose-remote"
+                disabled={deployment.saving !== null}
+                onClick={() => void chooseRemote()}
+              >
+                连接远端 Agent
+              </Button>
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {eligible && effectiveMode === 'local' && localAgent !== null ? (
-        <div className="rows" data-testid="start-local-mode">
-          {localAgent.error !== null ? (
-            <p className="field__error" role="alert" data-testid="start-local-error">
-              {errorMessage(localAgent.error)}
-            </p>
-          ) : null}
+        {eligible && effectiveMode === 'local' && localAgent !== null ? (
+          <div className="rows" data-testid="start-local-mode">
+            {localAgent.error !== null ? (
+              <p className="field__error" role="alert" data-testid="start-local-error">
+                {errorMessage(localAgent.error)}
+              </p>
+            ) : null}
+            <div className="card__foot">
+              {localAgent.phase === 'failed' || reconnect ? (
+                <Button
+                  variant="primary"
+                  icon={<Icon name="refresh" />}
+                  data-testid="start-local-retry"
+                  disabled={deployment.saving !== null || busy}
+                  onClick={() =>
+                    void (reconnect ? companion.reconnect() : deployment.choose('local'))
+                  }
+                >
+                  {reconnect ? '重新连接' : '重新启动'}
+                </Button>
+              ) : null}
+              <Button
+                variant="secondary"
+                data-testid="start-switch-to-remote"
+                disabled={deployment.saving !== null}
+                onClick={() => void chooseRemote()}
+              >
+                切换到远端 Agent
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {showIdentity && state?.snapshot && remoteConnection ? (
+          <div className="rows" data-testid="start-identity">
+            <Row label="Agent 地址" value={state.baseUrl} />
+          </div>
+        ) : null}
+
+        {companion.available && state === null && companion.loading ? (
+          <p className="row__value" role="status">
+            正在读取连接状态…
+          </p>
+        ) : null}
+        {eligible && effectiveMode === 'remote' && state.phase === 'idle' ? (
+          <p className="card__note">
+            {state.baseUrl === ''
+              ? '可手动连接一个已启动的 Agent。'
+              : `已保存 Agent 地址 ${state.baseUrl}。`}
+          </p>
+        ) : null}
+        {eligible && movedUnderneath ? (
+          <p className="field__error" role="status" data-testid="start-address-moved">
+            Agent 地址已在其他位置更新。你的原始草稿仍可在手动连接中核对。
+          </p>
+        ) : null}
+        {companion.available && effectiveMode === 'remote' ? (
           <div className="card__foot">
-            {localAgent.phase === 'failed' || reconnect ? (
+            {reconnect ? (
               <Button
                 variant="primary"
                 icon={<Icon name="refresh" />}
-                data-testid="start-local-retry"
-                disabled={deployment.saving !== null || busy}
-                onClick={() =>
-                  void (reconnect ? companion.reconnect() : deployment.choose('local'))
-                }
+                data-testid="start-reconnect"
+                disabled={busy}
+                onClick={() => void companion.reconnect()}
               >
-                {reconnect ? '重新连接' : '重新启动'}
+                重新连接
+              </Button>
+            ) : null}
+            {remoteConnection && state?.connectionId != null && eligible ? (
+              <Button
+                icon={<Icon name="unplug" />}
+                data-testid="start-disconnect"
+                disabled={busy}
+                onClick={() => void companion.disconnect()}
+              >
+                断开连接
               </Button>
             ) : null}
             <Button
-              variant="secondary"
-              data-testid="start-switch-to-remote"
-              disabled={deployment.saving !== null}
-              onClick={() => void chooseRemote()}
-            >
-              切换到远端 Agent
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      {showIdentity && state?.snapshot ? (
-        <div className="rows" data-testid="start-identity">
-          <Row label="Agent" value={state.snapshot.agent.name} />
-          <Row label="回复方式" value={agentModeLabel(state.snapshot.agent)} />
-          <Row label="人格修订" value={String(state.snapshot.agent.profileRevision)} />
-          {remoteConnection ? <Row label="Agent 地址" value={state.baseUrl} /> : null}
-        </div>
-      ) : null}
-
-      {companion.available && state === null && companion.loading ? (
-        <p className="row__value" role="status">
-          正在读取连接状态…
-        </p>
-      ) : null}
-      {eligible && effectiveMode === 'remote' && state.phase === 'idle' ? (
-        <p className="card__note">
-          {state.baseUrl === ''
-            ? '可手动连接一个已启动的 Agent。'
-            : `已保存 Agent 地址 ${state.baseUrl}。`}
-        </p>
-      ) : null}
-      {eligible && movedUnderneath ? (
-        <p className="field__error" role="status" data-testid="start-address-moved">
-          Agent 地址已在其他位置更新。你的原始草稿仍可在手动连接中核对。
-        </p>
-      ) : null}
-      {companion.available && effectiveMode === 'remote' ? (
-        <div className="card__foot">
-          {reconnect ? (
-            <Button
-              variant="primary"
-              icon={<Icon name="refresh" />}
-              data-testid="start-reconnect"
-              disabled={busy}
-              onClick={() => void companion.reconnect()}
-            >
-              重新连接
-            </Button>
-          ) : null}
-          {remoteConnection && state?.connectionId != null && eligible ? (
-            <Button
-              icon={<Icon name="unplug" />}
-              data-testid="start-disconnect"
-              disabled={busy}
-              onClick={() => void companion.disconnect()}
-            >
-              断开连接
-            </Button>
-          ) : null}
-          <Button
-            ref={manualButton}
-            disabled={!eligible || !canSubmit}
-            variant={updates || reconnect ? 'secondary' : 'primary'}
-            data-testid="start-ask-token"
-            aria-expanded={showForm}
-            aria-controls={showForm ? formId : undefined}
-            onClick={() => {
-              if (state === null || !canSubmit) return;
-              if (showForm) {
-                setToken('');
-                setAsking(false);
-                return;
-              }
-              setDraft(
-                (current) => current ?? { baseUrl: state.baseUrl, revision: state.configRevision },
-              );
-              setMissingAddress(false);
-              setMissingToken(false);
-              setAsking(true);
-            }}
-          >
-            {submitting ? '正在连接…' : manualLabel}
-          </Button>
-          {/* 只在有baseUrl或用户手动切到远端时显示返回按钮 */}
-          {canUseLocal ? (
-            <Button variant="ghost" data-testid="start-back-to-local" onClick={switchToLocal}>
-              返回本地模式
-            </Button>
-          ) : null}
-          <IconButton
-            label="重新读取连接状态"
-            data-testid="start-refresh"
-            busy={companion.loading}
-            onClick={companion.refresh}
-          >
-            <Icon name="refresh" />
-          </IconButton>
-        </div>
-      ) : null}
-      {showForm && draft !== null ? (
-        <form
-          id={formId}
-          className="connection-form"
-          data-testid="start-connect-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          {movedUnderneath ? (
-            <Button
-              size="small"
-              disabled={busy}
-              data-testid="start-address-rebase"
+              ref={manualButton}
+              disabled={!eligible || !canSubmit}
+              variant={updates || reconnect ? 'secondary' : 'primary'}
+              data-testid="start-ask-token"
+              aria-expanded={showForm}
+              aria-controls={showForm ? formId : undefined}
               onClick={() => {
-                setDraft({ baseUrl: state.baseUrl, revision: state.configRevision });
-                setToken('');
+                if (state === null || !canSubmit) return;
+                if (showForm) {
+                  setToken('');
+                  setAsking(false);
+                  return;
+                }
+                setDraft(
+                  (current) =>
+                    current ?? { baseUrl: state.baseUrl, revision: state.configRevision },
+                );
                 setMissingAddress(false);
                 setMissingToken(false);
+                setAsking(true);
               }}
             >
-              读取最新 Agent 地址
+              {submitting ? '正在连接…' : manualLabel}
             </Button>
-          ) : null}
-          <Field
-            label="Agent 地址"
-            hint="填 Agent 启动时提供的地址，远程地址向部署者索取。本机独立启动默认是 http://127.0.0.1:4120。"
-            {...(missingAddress ? { error: '请填写 Agent 地址。' } : {})}
+            {/* 只在有baseUrl或用户手动切到远端时显示返回按钮 */}
+            {canUseLocal ? (
+              <Button variant="ghost" data-testid="start-back-to-local" onClick={switchToLocal}>
+                返回本地模式
+              </Button>
+            ) : null}
+            <IconButton
+              label="重新读取连接状态"
+              data-testid="start-refresh"
+              busy={companion.loading}
+              onClick={companion.refresh}
+            >
+              <Icon name="refresh" />
+            </IconButton>
+          </div>
+        ) : null}
+        {showForm && draft !== null ? (
+          <form
+            id={formId}
+            className="connection-form"
+            data-testid="start-connect-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
           >
-            {({ inputId, describedBy, invalid }) => (
-              <input
-                ref={addressInput}
-                id={inputId}
-                className="input"
-                type="url"
-                inputMode="url"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="http://127.0.0.1:4120"
-                value={draft.baseUrl}
+            {movedUnderneath ? (
+              <Button
+                size="small"
                 disabled={busy}
-                aria-describedby={describedBy}
-                aria-invalid={invalid}
-                data-testid="start-address"
-                onChange={(event) => {
-                  setDraft({ ...draft, baseUrl: event.target.value });
+                data-testid="start-address-rebase"
+                onClick={() => {
+                  setDraft({ baseUrl: state.baseUrl, revision: state.configRevision });
                   setToken('');
                   setMissingAddress(false);
                   setMissingToken(false);
                 }}
-              />
-            )}
-          </Field>
-          <Field
-            label="Agent 管理令牌"
-            hint="远程令牌向部署者索取。Windows 独立启动器使用 Agent 数据目录中的 operator-token 文件，直接启动则使用为服务设置的 COMPANION_TOKEN。"
-            {...(missingToken ? { error: '请填写 Agent 管理令牌。' } : {})}
-          >
-            {({ inputId, describedBy, invalid }) => (
-              <input
-                ref={tokenInput}
-                id={inputId}
-                className="input"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={token}
-                disabled={busy}
-                aria-describedby={describedBy}
-                aria-invalid={invalid}
-                data-testid="start-token"
-                onChange={(event) => {
-                  setToken(event.target.value);
-                  setMissingToken(false);
+              >
+                读取最新 Agent 地址
+              </Button>
+            ) : null}
+            <Field
+              label="Agent 地址"
+              hint="填 Agent 启动时提供的地址，远程地址向部署者索取。本机独立启动默认是 http://127.0.0.1:4120。"
+              {...(missingAddress ? { error: '请填写 Agent 地址。' } : {})}
+            >
+              {({ inputId, describedBy, invalid }) => (
+                <input
+                  ref={addressInput}
+                  id={inputId}
+                  className="input"
+                  type="url"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="http://127.0.0.1:4120"
+                  value={draft.baseUrl}
+                  disabled={busy}
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid}
+                  data-testid="start-address"
+                  onChange={(event) => {
+                    setDraft({ ...draft, baseUrl: event.target.value });
+                    setToken('');
+                    setMissingAddress(false);
+                    setMissingToken(false);
+                  }}
+                />
+              )}
+            </Field>
+            <Field
+              label="Agent 管理令牌"
+              hint="远程令牌向部署者索取。Windows 独立启动器使用 Agent 数据目录中的 operator-token 文件，直接启动则使用为服务设置的 COMPANION_TOKEN。"
+              {...(missingToken ? { error: '请填写 Agent 管理令牌。' } : {})}
+            >
+              {({ inputId, describedBy, invalid }) => (
+                <input
+                  ref={tokenInput}
+                  id={inputId}
+                  className="input"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={token}
+                  disabled={busy}
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid}
+                  data-testid="start-token"
+                  onChange={(event) => {
+                    setToken(event.target.value);
+                    setMissingToken(false);
+                  }}
+                />
+              )}
+            </Field>
+            <p className="card__note">管理令牌只用于本次连接。退出桌宠后需重新输入。</p>
+            <div className="card__foot">
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={!canSubmit}
+                data-testid="start-connect"
+              >
+                {action}
+              </Button>
+              <Button
+                variant="ghost"
+                data-testid="start-cancel-token"
+                onClick={() => {
+                  setToken('');
+                  setAsking(false);
+                  manualButton.current?.focus();
                 }}
-              />
-            )}
-          </Field>
-          <p className="card__note">管理令牌只用于本次连接。退出桌宠后需重新输入。</p>
-          <div className="card__foot">
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={!canSubmit}
-              data-testid="start-connect"
-            >
-              {action}
-            </Button>
-            <Button
-              variant="ghost"
-              data-testid="start-cancel-token"
-              onClick={() => {
-                setToken('');
-                setAsking(false);
-                manualButton.current?.focus();
-              }}
-            >
-              取消
-            </Button>
-          </div>
-        </form>
-      ) : null}
-    </Card>
+              >
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Card>
+
+      <AgentPermissionsSection companion={companion} notify={notify} />
+    </>
   );
 }
 
@@ -511,85 +507,70 @@ function Row({
 
 /* ---------------------------------------------------------------- 服务模型 */
 
-export function ModelCard({ companion }: { companion: CompanionView }): JSX.Element {
+/**
+ * Magpie 网关这一段只描述 Magpie 自己：它的地址、模型与鉴权。
+ *
+ * 卡片标题说 Magpie，里面就不能摆别的连接器的事实——生效的是谁，由页顶那张
+ * 「当前生效模型」说清。它也不再自己是一张卡，避免卡片套卡片。
+ *
+ * 本机 Agent 在线时，模型选择器本身就是唯一的写入入口：下拉框里已经显示当前生效的
+ * 模型，再摆一遍「网关 / 模型 / 鉴权」只是同一件事的第二次复述。只在断开或远端时
+ * 保留只读明细——那时选择器不可用，这些事实才没有别的出处。
+ */
+export function TextModelSection({ companion }: { companion: CompanionView }): JSX.Element {
   const state = companion.state;
-  const [open, setOpen] = useState(false);
-  const connectionId = state?.connectionId ?? null;
   const view = state?.snapshot?.model ?? null;
-
-  /**
-   * 表单只做保存与测试；写密钥在桌面端恒被拒绝，所以没有密钥输入。
-   * 每个动作都带发起时的 connectionId，换代之后的回执由 transport 侧丢弃。
-   */
-  const transport = createReadOnlyModelTransport({
-    saveModel: (command: CompanionModelSaveCommand) => companion.saveModel(command),
-    testModel: (command: CompanionModelTestCommand) => companion.testModel(command),
-  });
 
   if (state === null || view === null) {
     return (
-      <Card title="文字模型" id="model-connection-card" testId="model-connection-card">
+      <section data-testid="model-connection-card">
         <p className="row__value" data-testid="model-summary" role="status">
           {state?.phase === 'live'
             ? 'Agent 尚未提供模型网关配置。'
             : '连接 Agent 后可读取模型网关配置。'}
         </p>
-      </Card>
+      </section>
     );
   }
 
+  const magpie = magpieConnector(view);
   const applied = view.applied;
-  const connector = view.connectors.find((item) => item.id === view.desired.connectorId);
-  const appliedConnector = view.connectors.find((item) => item.id === applied?.connectorId);
+  const activeMagpie =
+    applied !== null && applied.connectorId === magpie?.id && view.enabled ? applied : null;
+  const liveLocal = isLiveLocalAgent(state);
   const summary =
     state.phase !== 'live'
       ? 'Agent 当前未连接。以下是上次读取的配置。'
-      : applied === null
-        ? view.desired.mode === 'scripted'
-          ? '脚本回复'
-          : '模型模式已选，连接未就绪'
-        : !view.enabled
-          ? '连接就绪，未启用'
-          : state.snapshot?.agent.status === 'unavailable'
-            ? '模型不可用'
-            : `模型回复 · ${appliedConnector?.label ?? applied.connectorId}`;
+      : magpie === undefined
+        ? '尚未接入 Magpie 网关。'
+        : activeMagpie === null
+          ? 'Magpie 已配置，当前没有生效。'
+          : 'Magpie 网关已生效';
 
   return (
-    <Card
-      title="文字模型"
-      id="model-connection-card"
-      testId="model-connection-card"
-      action={
-        <Button
-          size="small"
-          icon={<Icon name="sliders" />}
-          data-testid="model-open"
-          onClick={() => setOpen(true)}
-        >
-          配置网关
-        </Button>
-      }
-    >
+    <section data-testid="model-connection-card">
       <p className="row__value" data-testid="model-summary">
         {summary}
       </p>
-      {connector === undefined ? null : (
+      {magpie === undefined ? (
+        <p className="row__desc">
+          在「模型网关」里选一个 Magpie 地址与模型；也可以直接用手动自定义供应商。
+        </p>
+      ) : liveLocal ? null : (
         <div className="rows rows--tight">
-          <Row label="网关" value={connector.label} />
-          {connector.settings === null ? null : (
-            <Row label="接口地址" value={connector.settings.baseUrl || '未填写'} />
+          <Row label="网关" value={magpie.label} />
+          {magpie.settings === null ? null : (
+            <Row label="接口地址" value={magpie.settings.baseUrl || '未填写'} />
           )}
-          <Row label="模型" value={connector.settings?.model || connector.model || '未指定'} />
-          {connector.settings === null ? null : (
+          <Row label="模型" value={magpie.settings?.model || magpie.model || '未指定'} />
+          {magpie.settings === null ? null : (
             <Row
               label="鉴权方式"
               value={
-                connector.settings.authMode === 'local-client-id'
-                  ? '本机标识（免 Key）'
-                  : '网关密钥'
+                magpie.settings.authMode === 'local-client-id' ? '本机标识（免 Key）' : '网关密钥'
               }
               detail={
-                connector.settings.authMode === 'local-client-id'
+                magpie.settings.authMode === 'local-client-id'
                   ? '适用于与 Agent 同机运行且支持本机标识的 Magpie 网关。'
                   : '在 Agent 运行端设置网关发放的 Key。'
               }
@@ -597,20 +578,12 @@ export function ModelCard({ companion }: { companion: CompanionView }): JSX.Elem
           )}
         </div>
       )}
-      {isLiveLocalAgent(state) && magpieConnector(view) && (
-        <MagpieModelPicker key={connectionId} companion={companion} />
-      )}
-      {open ? (
-        <ModelDialog
-          key={connectionId ?? 'no-connection'}
-          open={open}
-          view={view}
-          live={state.phase === 'live'}
-          agentStatus={state.snapshot?.agent.status ?? null}
-          transport={transport}
-          onClose={() => setOpen(false)}
+      {liveLocal && magpie !== undefined && (
+        <MagpieModelPicker
+          key={companionTargetKey(state) ?? state.connectionId ?? 'none'}
+          companion={companion}
         />
-      ) : null}
-    </Card>
+      )}
+    </section>
   );
 }

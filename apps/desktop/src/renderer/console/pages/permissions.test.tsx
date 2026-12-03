@@ -90,6 +90,14 @@ function buttonText(html: string, testId: string): string {
 }
 
 describe('待审批请求', () => {
+  it('只负责宿主插件：Agent 的工作区、审批与审计不在这里重复挂载', () => {
+    const html = render();
+    expect(html).not.toContain('data-testid="agent-policy-card"');
+    expect(html).not.toContain('data-testid="agent-approval-queue"');
+    expect(html).not.toContain('data-testid="agent-audit-card"');
+    expect(html).toContain('插件待审批请求');
+  });
+
   it('列出权限内容，并把答复限定在这次请求上', () => {
     const html = render({ pending: [prompt()] });
     expect(html).toContain('示例插件');

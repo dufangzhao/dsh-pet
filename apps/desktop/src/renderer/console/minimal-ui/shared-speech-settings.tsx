@@ -106,6 +106,7 @@ export function SharedSpeechSettings({
     !form.saving &&
     !form.conflict &&
     form.available;
+  const remoteBusy = form.saving || form.testing || form.readingCatalog;
   const localSource = state?.source ?? null;
   const liveError = state?.reason
     ? reasonText[state.reason]
@@ -205,6 +206,7 @@ export function SharedSpeechSettings({
               />
             )}
           </Field>
+          <ModelCandidates form={form} editable={editable} />
           <Field label="鉴权方式">
             {({ inputId }) => (
               <Select
@@ -216,9 +218,7 @@ export function SharedSpeechSettings({
                   { value: 'local-client-id', label: '本机 client id' },
                   { value: 'gateway-key', label: '网关密钥' },
                 ]}
-                onChange={(event) =>
-                  form.edit({ authMode: event.target.value as 'local-client-id' | 'gateway-key' })
-                }
+                onValueChange={(value) => form.edit({ authMode: value as typeof draft.authMode })}
               />
             )}
           </Field>
@@ -230,7 +230,7 @@ export function SharedSpeechSettings({
                 disabled={!editable}
                 data-testid="shared-speech-voice"
                 options={form.voices.map((voice) => ({ value: voice, label: voice }))}
-                onChange={(event) => form.edit({ voice: event.target.value as typeof draft.voice })}
+                onValueChange={(value) => form.edit({ voice: value as typeof draft.voice })}
               />
             )}
           </Field>
@@ -265,7 +265,7 @@ export function SharedSpeechSettings({
               type="submit"
               variant="primary"
               busy={form.saving}
-              disabled={!editable || !form.dirty}
+              disabled={!editable || !form.dirty || remoteBusy}
               data-testid="shared-speech-save"
             >
               {form.saving ? '正在保存…' : '保存语音提供者'}
@@ -285,12 +285,34 @@ export function SharedSpeechSettings({
               disabled={
                 !form.available ||
                 !ownedByTarget ||
+                remoteBusy ||
                 provider === null ||
                 provider.bindingId === null
               }
               data-testid="shared-speech-catalog"
             >
-              读取目录
+              {form.readingCatalog ? '读取中…' : '重新获取模型'}
+            </Button>
+            <Button
+              onClick={() => {
+                void form.testConnection();
+              }}
+              busy={form.testing}
+              /*
+               * 测试打的是**已保存**的绑定：草稿有改动时先保存再测，
+               * 否则用户会以为刚改的地址通了。
+               */
+              disabled={
+                !form.available ||
+                !editable ||
+                remoteBusy ||
+                form.dirty ||
+                provider?.readiness !== 'configured' ||
+                provider.bindingId === null
+              }
+              data-testid="shared-speech-test"
+            >
+              {form.testing ? '正在测试…' : '测试连接'}
             </Button>
             <Button
               onClick={() => {
@@ -308,6 +330,16 @@ export function SharedSpeechSettings({
             </Button>
           </div>
           <Status>{form.dirty ? '有未保存的修改' : '新回复使用已保存的设置'}</Status>
+          {form.testResult === null ? null : (
+            <p
+              className={form.testResult.ok ? 'status' : 'field__error'}
+              role={form.testResult.ok ? 'status' : 'alert'}
+              data-tone={form.testResult.ok ? 'ok' : 'danger'}
+              data-testid="shared-speech-test-result"
+            >
+              {form.testResult.text}
+            </p>
+          )}
         </form>
       )}
 
@@ -323,6 +355,37 @@ export function SharedSpeechSettings({
         </p>
       )}
     </Card>
+  );
+}
+
+/**
+ * 点击可用的目录候选可填入完整模型 ID。
+ */
+function ModelCandidates({
+  form,
+  editable,
+}: {
+  form: SharedSpeechForm;
+  editable: boolean;
+}): JSX.Element | null {
+  const candidates = (form.catalog?.candidates ?? []).filter((candidate) => candidate.selectable);
+  if (candidates.length === 0) return null;
+  return (
+    <div className="speech-candidates" data-testid="shared-speech-candidates">
+      {candidates.map((candidate) => (
+        <button
+          key={candidate.modelRef}
+          type="button"
+          className="speech-candidate"
+          disabled={!editable}
+          title={candidate.label}
+          data-testid={`shared-speech-candidate-${candidate.modelRef}`}
+          onClick={() => form.edit({ modelRef: candidate.modelRef })}
+        >
+          {candidate.modelRef}
+        </button>
+      ))}
+    </div>
   );
 }
 

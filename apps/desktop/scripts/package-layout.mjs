@@ -46,6 +46,8 @@ export async function cloneWorkspace(repository, destination, names) {
         'pnpm-lock.yaml',
         'pnpm-workspace.yaml',
         'apps/companion-service/src/voice-connection-sample.pcm',
+        'tools/avatar-pack/process_avatar.py',
+        'tools/avatar-pack/validate_avatar.py',
       ].includes(name)
     )
       continue;

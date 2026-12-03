@@ -2,7 +2,7 @@ import type { CompanionMessage, CompanionTask, DesktopCompanionState } from '@pe
 import { describe, expect, it } from 'vitest';
 
 import {
-  agentModeLabel,
+  agentAttention,
   canConnect,
   updatesConnection,
   canSend,
@@ -142,11 +142,6 @@ describe('角色状态与发送理由', () => {
     });
     expect(sendBlockedReason(state)).toContain('模型当前不可用');
   });
-
-  it('脚本与模型两种模式各有各的说法，脚本必须标出来', () => {
-    expect(agentModeLabel({ mode: 'scripted', status: 'ready' })).toContain('脚本演示');
-    expect(agentModeLabel({ mode: 'model', status: 'ready' })).toBe('模型回复');
-  });
 });
 
 describe('桌宠只读主人私聊', () => {
@@ -181,5 +176,85 @@ describe('桌宠只读主人私聊', () => {
 
   it('只有别人的回复时返回 null，不冒充有回复', () => {
     expect(lastAssistant([message('m2', 'assistant', { kind: 'qq-group' })])).toBeNull();
+  });
+});
+
+describe('Agent 待处理项改变角色状态与漫游', () => {
+  const approval = {
+    approvalId: 'ap-1',
+    taskId: 't-1',
+    inputId: 'i-1',
+    toolName: 'fs_write',
+    riskTier: 'write-workspace' as const,
+    summary: '写入文件',
+    target: 'D:\\work\\a.md',
+    detail: '',
+    actionDigest: 'a'.repeat(64),
+    policyEpoch: 1,
+    createdAt: 1,
+    expiresAt: 2,
+  };
+  const prompt = {
+    promptId: 'p-1',
+    kind: 'ask-user' as const,
+    taskId: 't-1',
+    inputId: 'i-1',
+    question: '选哪个？',
+    createdAt: 1,
+    expiresAt: 2,
+  };
+  const tool = {
+    callId: 'c-1',
+    taskId: 't-1',
+    toolName: 'shell_exec',
+    label: '',
+    status: 'running' as const,
+    startedAt: 1,
+    updatedAt: 1,
+  };
+
+  it('有审批或问答时角色警觉等待，压过「模型在忙」', () => {
+    const base = live();
+    expect(
+      petStateOf({ ...base, snapshot: { ...base.snapshot!, pendingApprovals: [approval] } }),
+    ).toBe('listening');
+    expect(petStateOf({ ...base, snapshot: { ...base.snapshot!, pendingPrompts: [prompt] } })).toBe(
+      'listening',
+    );
+    const busy = { ...base.snapshot!, agent: { ...base.snapshot!.agent, status: 'busy' as const } };
+    expect(petStateOf({ ...base, snapshot: { ...busy, pendingApprovals: [approval] } })).toBe(
+      'listening',
+    );
+  });
+
+  it('有运行中的工具时是 thinking；完成的工具不留在状态里', () => {
+    const base = live();
+    expect(petStateOf({ ...base, snapshot: { ...base.snapshot!, toolActivity: [tool] } })).toBe(
+      'thinking',
+    );
+    expect(
+      petStateOf({
+        ...base,
+        snapshot: {
+          ...base.snapshot!,
+          toolActivity: [{ ...tool, status: 'completed' as const }],
+        },
+      }),
+    ).toBe('idle');
+  });
+
+  it('漫游必须在这三类情况下暂停', () => {
+    const base = live();
+    expect(agentAttention(base)).toBe(false);
+    expect(agentAttention(null)).toBe(false);
+    expect(
+      agentAttention({ ...base, snapshot: { ...base.snapshot!, pendingApprovals: [approval] } }),
+    ).toBe(true);
+    expect(
+      agentAttention({ ...base, snapshot: { ...base.snapshot!, pendingPrompts: [prompt] } }),
+    ).toBe(true);
+    expect(agentAttention({ ...base, snapshot: { ...base.snapshot!, toolActivity: [tool] } })).toBe(
+      true,
+    );
   });
 });

@@ -410,21 +410,43 @@ body[data-motion='off'] .plugin-toggle .switch i::after {
   color: var(--ink-quiet);
 }
 
+/* ------------------------------------------------------------------ 页面堆叠 */
+/* Start 页把「连接状态」和「工作区与权限」上下叠放，间距与其它设置页保持一致。 */
+.page__stack {
+  display: grid;
+  gap: 16px;
+}
+.page__stack[hidden] {
+  display: none;
+}
+
 /* ------------------------------------------------------------------ 对话页 */
-/* 聊天页自己管滚动：内容区不再整体滚，时间线与输入各自独立。 */
-.content:has(> .page--chat:not([hidden])) {
+/* 聊天页自己管滚动：内容区不再整体滚，时间线与输入各自独立。
+   注意 MinimalShell 在外面又包了一层 `<section class="page">`，所以这里不能写
+   `> .page--chat`：那个子选择器永远匹配不到，输入框才会悬在半屏。 */
+.content:has(.page--chat:not([hidden])) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding-bottom: 20px;
+  padding-bottom: 16px;
 }
-.page--chat {
+.content:has(.page--chat:not([hidden])) > .page {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  gap: 12px;
+  height: 100%;
+}
+.page--chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 10px;
 }
 .chat-head {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -434,6 +456,17 @@ body[data-motion='off'] .plugin-toggle .switch i::after {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+/* 头部只占一行：标题按卡片标题的密度排，别用浏览器默认的 h2 外边距吃掉聊天视口。 */
+.chat-head__title h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .page--chat .page__title {
   margin: 0;
@@ -469,6 +502,7 @@ body[data-motion='off'] .plugin-toggle .switch i::after {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
   border: 0;
 }
 .chat-console {
@@ -576,20 +610,26 @@ body[data-motion='off'] .plugin-toggle .switch i::after {
   font-size: 11px;
   opacity: 0.6;
 }
+/* 系统与桌宠互动：居中一枚细胶囊，和左右两侧的对话气泡一眼分开。
+   亮暗两套主题都只吃表面/描边/静音文字令牌，不写死颜色。 */
 .chat-entry--interaction {
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding: 2px 0;
   text-align: center;
 }
-/* 互动事件是纯灰字：JS 给它 chat-bubble 时也不画气泡。 */
-.chat-entry--interaction .chat-bubble,
 .chat-interaction {
+  max-width: min(100%, 480px);
   margin: 0;
-  padding: 0;
-  font-size: 12px;
+  padding: 3px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-quiet);
   color: var(--ink-quiet);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .chat-entry--interaction .chat-time {
   margin: 0;
@@ -625,40 +665,44 @@ body[data-motion='off'] .plugin-toggle .switch i::after {
     opacity: 1;
   }
 }
+/* 四格一行：[+ 附件] [输入框] [麦克风] [回车发送]，与桌宠气泡同一套紧凑图标控件。 */
 .chat-composer {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   flex: 0 0 auto;
-  gap: 10px;
-  padding: 8px 10px 8px 14px;
+  gap: 6px;
+  padding: 8px;
   background: var(--surface);
   border: 1.5px solid var(--field);
-  border-radius: var(--radius-card);
+  border-radius: 16px;
   transition: border-color 0.2s ease-in-out;
 }
 .chat-composer:focus-within {
   border-color: var(--blue);
 }
+.chat-composer[data-drop='true'] {
+  border-color: var(--blue);
+}
 .chat-composer__field {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 160px;
   flex-direction: column;
-  gap: 4px;
   min-width: 0;
 }
 .chat-input {
   flex: 1;
   width: 100%;
   min-width: 0;
-  min-height: 26px;
+  min-height: 20px;
   max-height: 132px;
-  padding: 2px 0;
+  padding: 8px 0;
   border: 0;
   background: none;
   color: var(--ink);
   font: inherit;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 20px;
   resize: none;
   field-sizing: content;
 }
@@ -668,25 +712,165 @@ body[data-motion='off'] .plugin-toggle .switch i::after {
 .chat-input::placeholder {
   color: #a2a8ad;
 }
-.chat-send-state {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ink-quiet);
-}
-.chat-send-state[hidden] {
-  display: none;
-}
+.btn.chat-attach,
+.btn.chat-voice-toggle,
 .btn.chat-send {
   display: grid;
   place-items: center;
-  flex: 0 0 40px;
-  width: 40px;
-  min-height: 40px;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
+  border-radius: 10px;
 }
+.btn.chat-attach,
+.btn.chat-voice-toggle {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-quiet);
+}
+.btn.chat-attach:hover:not(:disabled),
+.btn.chat-voice-toggle:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface-quiet);
+  color: var(--ink);
+}
+.btn.chat-attach svg,
+.btn.chat-voice-toggle svg,
 .btn.chat-send svg {
   width: 18px;
   height: 18px;
+}
+.btn.chat-voice-toggle[data-recording='true'] {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--danger);
+}
+.btn.chat-voice-toggle[data-recording='true']:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  background: color-mix(in srgb, var(--danger) 18%, var(--surface));
+  color: var(--danger);
+}
+.chat-voice-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface-quiet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+}
+.chat-voice-bar__row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+.chat-voice-bar__state {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-voice-bar__error {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.chat-voice-bar__note {
+  margin: 0;
+  color: var(--ink-quiet);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.chat-voice-bar__level {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--field);
+}
+.chat-voice-bar__level > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue);
+  transition: width 80ms linear;
+}
+.chat-voice-bar__preview {
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 8px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.chat-voice-bar__preview:focus {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.btn.chat-voice-bar__action {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-quiet);
+}
+.btn.chat-voice-bar__action:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface);
+  color: var(--ink);
+}
+.btn.chat-voice-bar__action.btn--primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-primary);
+}
+.btn.chat-voice-bar__action.btn--primary:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 90%, var(--surface));
+  color: var(--on-primary);
+}
+
+/* 页面里其余工具动作：32px 方形图标按钮，名称交给 aria-label/title。 */
+.btn.chat-icon-button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-quiet);
+}
+.btn.chat-icon-button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface-quiet);
+  color: var(--ink);
+}
+.btn.chat-icon-button svg {
+  width: 16px;
+  height: 16px;
 }
 @media (max-width: 720px) {
   .plugin-row__line {
@@ -714,4 +898,499 @@ body[data-motion='off'] .plugin-toggle .switch i::after {
   .chat-console__label {
     flex-basis: 100%;
   }
+}
+
+/* ------------------------------------------------------------ Agent 权限与审计 */
+/* 审批与工作区路径都要能断行：Windows 长路径不能撑破卡片。 */
+.agent-approval__target,
+.agent-workspace__path {
+  display: block;
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.agent-approval__target {
+  color: var(--ink-quiet);
+}
+.agent-approval__reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.agent-approval__reason .input {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 40px;
+}
+.agent-approval,
+.agent-workspace {
+  align-items: flex-start;
+}
+.agent-approval .row__text,
+.agent-workspace .row__text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.agent-approval .row__value,
+.agent-workspace .row__value {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.agent-approval .row__value .btn {
+  white-space: nowrap;
+}
+
+/* 两维旋钮 + 网络策略：同一张卡里三条，靠细分隔线与上面隔开。 */
+.agent-dials {
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.agent-dials .segmented {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+/* 三档标签各自成行内块，不挤成两行：中文标签短，挤窄了反而难读。 */
+.agent-dials .segment span {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* 表格里的等宽值（工具名、摘要）用小一号字。 */
+.card td code {
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------ 模型网关概览 */
+.model-summary__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 20px;
+}
+.model-summary__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.model-summary__label {
+  color: var(--ink-quiet);
+  font-size: 12px;
+}
+.model-summary__value {
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.model-summary__value--mono {
+  font-family: var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  font-size: 13px;
+}
+
+/* 图像模型区块：与上面的文字模型之间只隔一条线，不再套第二张卡。 */
+.model-image {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.model-image__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ------------------------------------------------------------ 手动供应商 */
+/* 供应商块是 1.5px --field 的内嵌条目，不是卡片；展开区在同一块里。 */
+.manual-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1.5px solid var(--field);
+  border-radius: var(--radius-field);
+}
+.manual-provider + .manual-provider {
+  margin-top: 10px;
+}
+.manual-provider[data-editing='true'] {
+  border-color: var(--ink);
+}
+.manual-provider__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.manual-provider__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.manual-provider__name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.manual-provider__url {
+  min-width: 0;
+  color: var(--ink-quiet);
+  font-family: var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.manual-provider__key {
+  color: var(--ink-quiet);
+  font-size: 12px;
+}
+.manual-provider__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+.manual-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* 逐模型一行：左边选为激活，右边是三项元数据与移除。 */
+.manual-models {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+.manual-models__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.manual-models__add {
+  flex: 1 1 260px;
+}
+.manual-model-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.manual-model-row__pick {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+.manual-model-row__id {
+  min-width: 0;
+  font-family: var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.manual-model-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.manual-model-row__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-quiet);
+}
+.manual-model-row__field .input {
+  width: 120px;
+  height: 36px;
+  font-size: 13px;
+}
+.manual-model-row__switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-quiet);
+}
+
+/* ------------------------------------------------------------ 技能列表 */
+/* 技能行沿用插件行的分隔线：名称、层级、覆盖提示、状态、开关排在同一行。 */
+.plugin-row__name code {
+  font-family: var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------ 对话页 Agent 镜像 */
+/* 内联审批/问答卡：与气泡里的卡片同信息量，但按设置台的密度排。 */
+.chat-agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1.5px solid var(--field);
+  border-radius: var(--radius-field);
+}
+.chat-agent-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.chat-agent-card__label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.chat-agent-card__count {
+  color: var(--ink-quiet);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-agent-card__summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.chat-agent-card__target {
+  font-family: var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  font-size: 12px;
+  color: var(--ink-quiet);
+  overflow-wrap: anywhere;
+}
+.chat-agent-card__form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chat-agent-card__form .input {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 40px;
+}
+.chat-agent-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 单行工具活动条：与气泡里那一条同语义，一个点、一句话、一颗停止。 */
+.chat-activity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--surface-quiet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  font-size: 13px;
+}
+.chat-activity__dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-quiet);
+}
+.chat-activity__dot[data-running='true'] {
+  background: var(--blue);
+}
+.chat-activity__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 附件芯片：最多 4 个，图片给缩略图，其它给回形针。 */
+.chat-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  font-size: 12px;
+}
+.chat-attachment[data-status='failed'] {
+  border-color: var(--danger);
+}
+.chat-attachment__preview {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.chat-attachment__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-attachment__size {
+  flex: 0 0 auto;
+  color: var(--ink-quiet);
+}
+.chat-attachment__remove,
+.chat-skill-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-quiet);
+  cursor: pointer;
+}
+.chat-attachment__remove:focus-visible,
+.chat-skill-chip__remove:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+.chat-warning {
+  margin: 0;
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 已选技能芯片与 `/` 浮层。 */
+.chat-skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 8px;
+  background: var(--surface-quiet);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+}
+.chat-skill-picker {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1.5px solid var(--field);
+  border-radius: var(--radius-field);
+}
+.chat-skill-picker__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-skill-picker__item:last-child {
+  border-bottom: 0;
+}
+.chat-skill-picker__item[data-active='true'],
+.chat-skill-picker__item:hover {
+  background: var(--surface-quiet);
+}
+.chat-skill-picker__item code {
+  font-family: var(--font-mono, 'Cascadia Mono', Consolas, monospace);
+  font-size: 13px;
+}
+.chat-skill-picker__item span {
+  color: var(--ink-quiet);
+  font-size: 12px;
+}
+
+/* 消息里的材料芯片：用户上传的只读，助手产物多一个保存。 */
+.chat-materials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* 芯片自带底色，所以也要自带文字色：用户气泡是深底，继承过来就成了白底白字。 */
+.chat-material {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 4px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.chat-material__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-material__size {
+  color: var(--ink-quiet);
+}
+.chat-material__save {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  cursor: pointer;
+}
+.chat-material__save:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+/* 输入框上方的附件/技能/语音层占满整行：composer 本身仍是那一行四格。 */
+.chat-composer__extras {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }

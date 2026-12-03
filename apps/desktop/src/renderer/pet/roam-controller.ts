@@ -75,6 +75,8 @@ export interface RoamContext {
   readonly composing: boolean;
   readonly firstRun: boolean;
   readonly reducedMotion: boolean;
+  /** 有待审批/待答复或正在跑的工具：按钮必须停住，不能被角色带着漂走。 */
+  readonly attention?: boolean;
   /** 主进程正在走动：不要再叠一次 walkTo。 */
   readonly walking: boolean;
   readonly falling?: boolean;
@@ -95,6 +97,7 @@ export function roamShouldStop(context: RoamContext): boolean {
     context.menuOpen ||
     context.composing ||
     context.firstRun ||
+    context.attention === true ||
     context.reducedMotion
   );
 }

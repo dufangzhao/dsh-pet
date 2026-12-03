@@ -23,6 +23,7 @@ import {
   landSquash,
   nextAvatarFrame,
   proceduralPose,
+  resetDizzyGesture,
   stepDizzy,
   stepSwing,
   updateLanding,
@@ -355,6 +356,29 @@ describe('快速晃动触发眩晕', () => {
     // 只记下了第一次摆动，没有累计到翻转。
     expect(state.direction).toBe(1);
     expect(state.flips).toBe(1);
+  });
+
+  it('两次短拖拽各自计数，拖拽边界不清除已触发的冷却', () => {
+    let state = REST_DIZZY;
+    for (let time = 0; time <= 200; time += 200) {
+      state = resetDizzyGesture(state);
+      state = stepDizzy(state, 600, time).state;
+      const second = stepDizzy(state, -600, time + 100);
+      expect(second.dizzy).toBe(false);
+      expect(second.state.flips).toBe(2);
+      state = second.state;
+    }
+    state = stepDizzy(state, 600, 400).state;
+    const triggered = stepDizzy(state, -600, 500);
+    expect(triggered.dizzy).toBe(true);
+
+    state = resetDizzyGesture(triggered.state);
+    expect(state).toEqual({ ...REST_DIZZY, cooldownUntilMs: 500 + DIZZY_COOLDOWN_MS });
+    for (const [index, velocity] of SHAKE.entries()) {
+      const step = stepDizzy(state, velocity, 600 + index * 100);
+      expect(step.dizzy).toBe(false);
+      state = step.state;
+    }
   });
 
   it('速度低于阈值不算一次有意的晃动', () => {

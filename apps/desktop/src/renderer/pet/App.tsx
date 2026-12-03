@@ -31,9 +31,13 @@
  * 隐藏窗口不回报，旧的计时也不能替新的一次记事件。
  */
 import {
+  agentPresetToDials,
   extractAvatarPromptVocab,
   stripAvatarScriptTags,
   PET_PREFERENCE_DEFAULTS,
+  type AgentPermissionPreset,
+  type AgentPermissionPolicyUpdateCommand,
+  type AgentPermissionPolicyView,
   type PetBounds,
   type PetGazeVector,
   type PetSnapshot,
@@ -41,9 +45,14 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AvatarStage, isPuppetRenderable, type AvatarElement } from './AvatarStage.js';
+import { PetActivityStrip, activeBackgroundTask, activeToolActivity } from './PetActivityStrip.js';
+import { PetApprovalCard } from './PetApprovalCard.js';
+import { FirstRunModelStep } from './FirstRunModelStep.js';
+import { FirstRunWorkspaceStep } from './FirstRunWorkspaceStep.js';
+import { PetPromptCard } from './PetPromptCard.js';
 import { PetBubble } from './PetBubble.js';
 import { PetComposer } from './PetComposer.js';
-import { PetMenu } from './PetMenu.js';
+import { PetMenu, type PetMenuProps, type PetMenuWorkspace } from './PetMenu.js';
 import { PetTools } from './PetTools.js';
 import { ReplyMaterials } from './ReplyMaterials.js';
 import { SharedSpeechPlaybackMount } from '../speech-output/shared-playback-owner.js';
@@ -54,6 +63,9 @@ import { invitationAllowed } from './bubble-invitation.js';
 import { useBubblePresence, useReducedMotion } from './use-bubble-motion.js';
 import { petPresentationStyle, usePetSettings } from './use-pet-settings.js';
 import { PET_COPY } from './copy.js';
+import { basenameOf } from './first-run.js';
+import { openPetSettings } from './open-settings.js';
+import { useNow } from './use-now.js';
 import {
   PetDragController,
   type DragEndReason,
@@ -70,9 +82,16 @@ import {
 } from './hit-regions.js';
 import { EXPRESSION_VISIBLE_MS, ExpressionTimeline, type PetExpression } from './expression.js';
 import { classifyGesture, type PetGesture } from './pet-gesture.js';
+import { PetInteractionReporter } from './pet-interaction.js';
 import { readBridge, usePetBridge, type PetBridgeView } from './use-pet-bridge.js';
 import { useAvatars } from '../shared/use-avatars.js';
-import { actionActive, stepDizzy, REST_DIZZY, type ActiveAction } from './avatar-physics.js';
+import {
+  actionActive,
+  resetDizzyGesture,
+  stepDizzy,
+  REST_DIZZY,
+  type ActiveAction,
+} from './avatar-physics.js';
 import {
   consumeAction,
   parsePlayback,
@@ -90,22 +109,32 @@ import {
   type RoamMode,
 } from './roam-controller.js';
 import { newCommandId } from '../shared/commands.js';
+import {
+  activeModelLabel,
+  activeModelSupportsImages,
+  agentPolicyIsRisky,
+} from '../shared/agent-labels.js';
+import { useAttachments } from '../shared/use-attachments.js';
 import { useCompanion } from '../shared/use-companion.js';
 import { useDeploymentChoice } from '../shared/use-deployment-choice.js';
 import { useQQSetup } from '../shared/use-qq-setup.js';
 import { pluginSectionKey, usePluginSettings } from '../shared/use-plugin-settings.js';
 import { PetPluginSettings, type PetPluginPanel } from './PetPluginSettings.js';
 import { usePluginInvitation } from './use-plugin-invitation.js';
-import { MagpieModelPicker } from '../shared/MagpieModelPicker.js';
 import { FirstRunForm } from './FirstRunForm.js';
-import { VoiceSetupPanel, VoiceSetupStep } from './VoiceSetupStep.js';
+import { VoiceSetupStep } from './VoiceSetupStep.js';
 import { useFirstRun } from './use-first-run.js';
 import { useLocalPresentation } from '../shared/use-local-presentation.js';
 import {
+  agentAttention,
   clipBubbleText,
   connectionView,
+  errorText,
+  companionTargetKey,
   lastAssistant,
   petStateOf,
+  sameMessageAttempt,
+  type UncertainMessageAttempt,
   sendBlockedReason,
 } from '../shared/companion-state.js';
 
@@ -506,6 +535,8 @@ export interface DragSnapshotContext {
   writePress(next: PressRecord | null): void;
   readSession(): PetInteractionSession | null;
   recordGesture(gesture: PetGesture, zone: 'head' | 'body' | null): void;
+  /** 拖动完成：松手坐标，以及松手时是否还在空中下落。 */
+  recordDrag?(input: { readonly x: number; readonly y: number; readonly falling: boolean }): void;
   now?: () => number;
 }
 
@@ -541,12 +572,91 @@ export function processDragSnapshot(
   if (outcome.gesture === null) return;
   // 被 Esc / 失焦 / 超时打断的拖拽不是“完成的一次拖动”，不记。
   if (session?.endReason() !== 'pointerup') return;
+  if (outcome.gesture === 'drag') {
+    // 松手坐标就是这次拖动结束的位置；还在空中下落时由调用方等落地再报。
+    const finalBounds = press.releaseBounds ?? snapshot.bounds;
+    ctx.recordDrag?.({
+      x: finalBounds.x,
+      y: finalBounds.y,
+      falling: snapshot.locomotion === 'falling',
+    });
+    return;
+  }
   ctx.recordGesture(outcome.gesture, outcome.zone);
 }
 
 export interface PetAppProps {
   /** 测试注入；正常运行时从 window.pet 读取。 */
   bridge?: unknown;
+}
+
+export interface WorkspaceMenuFacts {
+  readonly remote: boolean;
+  /** 连接可用：只有这时远端工作区设置才打得到。 */
+  readonly live: boolean;
+  readonly hasPolicy: boolean;
+  readonly workspaceRoot: string | null;
+  readonly changing: boolean;
+}
+
+/**
+ * 菜单里的工作区行。
+ *
+ * 远端目录由服务端管理，换不了本机目录，但「查看远端工作区设置」仍要能点；
+ * 只有断线或还没读到策略才在这里禁用；切换中由菜单按 changing 禁用。
+ */
+export function workspaceMenu(facts: WorkspaceMenuFacts): PetMenuWorkspace {
+  const { remote, live, hasPolicy, workspaceRoot, changing } = facts;
+  const base = {
+    name: workspaceRoot === null ? (remote ? '远端工作区' : null) : basenameOf(workspaceRoot),
+    path: workspaceRoot,
+    changing,
+  };
+  if (!remote) return live ? base : { ...base, disabledReason: '连接断开时不能更换工作区' };
+  if (!live) return { ...base, disabledReason: '连接断开时不能查看远端工作区设置。' };
+  if (!hasPolicy) return { ...base, disabledReason: '还没读到远端工作区状态。' };
+  return { ...base, actionLabel: '查看远端工作区设置' };
+}
+
+/**
+ * 菜单里选一档权限时提交的命令。
+ *
+ * 网络策略不属于三档预设：换执行范围与审批强度时保持用户原来的选择；
+ * `expectedRevision` 用读到策略那一刻的版本，不在提交前再猜一个。
+ */
+export function presetPolicyCommand(
+  policy: Pick<AgentPermissionPolicyView, 'revision' | 'networkPolicy'>,
+  preset: AgentPermissionPreset,
+  confirmFullAccess = false,
+): Omit<AgentPermissionPolicyUpdateCommand, 'workspaceRoot'> {
+  return {
+    ...agentPresetToDials(preset),
+    networkPolicy: policy.networkPolicy,
+    expectedRevision: policy.revision,
+    ...(confirmFullAccess ? { confirmFullAccess: true } : {}),
+  };
+}
+
+/**
+ * 输入框该不该收起。
+ *
+ * 点输入框外面或窗口失焦都收起；但聊天入口按钮那一下自己会切换输入框，
+ * 系统文件选择框造成的短暂失焦也不是「用户点了别处」。
+ */
+export function composerDismisses(input: {
+  readonly source: 'press' | 'blur';
+  readonly insideComposer?: boolean;
+  readonly chatEntry?: boolean;
+  readonly filePickerOpen?: boolean;
+}): boolean {
+  if (input.source === 'blur') return input.filePickerOpen !== true;
+  return input.insideComposer !== true && input.chatEntry !== true;
+}
+
+/** 聊天入口按钮：先关再开只会闪一下，这一下不算「点别处」。 */
+function isChatEntry(target: Element | null): boolean {
+  if (target === null || typeof target.closest !== 'function') return false;
+  return target.closest('[data-testid="pet-chat"], [data-testid="pet-tool-chat"]') !== null;
 }
 
 /** 提示的存在会改变矩形集合，尺寸/形态也一样。 */
@@ -616,8 +726,6 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const avatars = useAvatars();
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  // 语音补配：首用跳过后仍能从气泡回到同一份语音配置。
-  const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
   const { bridge: pluginBridge, sections: pluginSections } = usePluginSettings();
   const qqSection = pluginSections?.find(
     (section) => section.bubble && section.view === 'qq-setup',
@@ -645,19 +753,24 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     pluginPanel === 'list'
       ? bubbleSections.length > 0
       : bubbleSections.some((section) => pluginSectionKey(section) === pluginPanel);
-  const visiblePluginPanel = !menuOpen && panelAvailable ? pluginPanel : null;
-  const showFirstRun = visiblePluginPanel === null && !menuOpen;
+  // 待审批/待答复属于 P2/P3：插件面板（P4）必须让位，不能和卡片抢同一个槽。
+  const agentSlotBusy =
+    (companion.state?.snapshot?.pendingApprovals?.length ?? 0) > 0 ||
+    (companion.state?.snapshot?.pendingPrompts?.length ?? 0) > 0;
   const [inviteAfterFirstRun, setInviteAfterFirstRun] = useState(false);
   const deployment = useDeploymentChoice();
   const firstRun = useFirstRun({
     companion,
     deployment,
-    visible: showFirstRun,
+    visible: !menuOpen,
     onContinue: () => continueFirstRun(voice, () => setInviteAfterFirstRun(true)),
   });
-  const shownPrompt = showFirstRun ? firstRun : null;
-  // shownPrompt 每帧都是新对象；只有"有没有"这件事该进依赖数组。
-  const firstRunActive = shownPrompt !== null;
+  // P1 首次引导优先于 P4 插件面板：插件面板只能在没有未完成引导时占槽。
+  const firstRunPrompt = firstRun.prompt;
+  const firstRunActive = firstRunPrompt !== null;
+  const visiblePluginPanel =
+    !menuOpen && !firstRunActive && panelAvailable && !agentSlotBusy ? pluginPanel : null;
+  const shownPrompt = !menuOpen && visiblePluginPanel === null ? firstRunPrompt : null;
   const pluginRef = useRef<HTMLElement>(null);
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
@@ -674,8 +787,10 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const sendBusy = useRef(false);
   const stopBusy = useRef(false);
   /** 结果未知的那一次：内容不变的重试复用同一个 commandId，避免重复提交。 */
-  const uncertainSend = useRef<{ text: string; commandId: string } | null>(null);
+  const uncertainSend = useRef<UncertainMessageAttempt | null>(null);
   const menuCommandBusy = useRef(false);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const policyInFlight = useRef(false);
   const settings = usePetSettings();
   const speech = usePetSpeechStatus();
   const [stoppingSpeech, setStoppingSpeech] = useState(false);
@@ -694,12 +809,97 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const chatPresence = useBubblePresence(chatOpen, reducedMotion);
   const draggable = profile?.draggable ?? true;
   const serviceState = companion.state;
+  // --- Agent 原语与输入框增强的投影：全部只读快照/桥，不在界面里造状态 ---
+  const snapshot = serviceState?.snapshot ?? null;
+  const pendingApprovals = snapshot?.pendingApprovals ?? [];
+  const pendingPrompts = snapshot?.pendingPrompts ?? [];
+  const activeActivity = activeToolActivity(snapshot?.toolActivity);
+  const backgroundTask = activeBackgroundTask(snapshot?.tasks);
+  const agentPolicy = snapshot?.agentPolicy ?? null;
+  const modelView = snapshot?.model;
+  const remoteAgent = serviceState?.mode === 'remote';
+  const agentLive = serviceState?.phase === 'live';
+  const connectionId = serviceState?.connectionId ?? null;
+  const targetKey = companionTargetKey(serviceState);
+  const policyTarget = useRef({ connectionId, targetKey, agentLive, agentPolicy });
+  useLayoutEffect(() => {
+    policyTarget.current = { connectionId, targetKey, agentLive, agentPolicy };
+  }, [connectionId, targetKey, agentLive, agentPolicy]);
+  const attention = agentAttention(serviceState);
+  /**
+   * 物理互动上报：只连上 Agent 时才发。
+   *
+   * 每次手势都是独立 commandId；同类 600ms 内只报一条，避免连续摸头刷屏。
+   * 上报走旁路，失败不改变本机表情与动作。
+   */
+  const interactionSend = useRef(companion.recordPetInteraction);
+  const interactionReport = useRef<PetInteractionReporter | null>(null);
+  if (interactionReport.current === null) {
+    interactionReport.current = new PetInteractionReporter({
+      sink: {
+        send: (command) => interactionSend.current(command),
+      },
+    });
+  }
+  useLayoutEffect(() => {
+    interactionSend.current = companion.recordPetInteraction;
+    interactionReport.current?.syncConnection(connectionId, agentLive);
+  }, [companion.recordPetInteraction, connectionId, agentLive]);
+  const latestSnapshot = useRef<PetSnapshot | null>(null);
+  /** 系统文件选择框是否开着：那段时间窗口会失焦，输入框不能被误关。 */
+  const filePickerOpen = useRef(false);
+  const onFilePickerStateChange = useCallback((open: boolean): void => {
+    filePickerOpen.current = open;
+  }, []);
+  const [skillHint, setSkillHint] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState(false);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [agentNote, setAgentNote] = useState<string | null>(null);
+  const [stoppingActivity, setStoppingActivity] = useState(false);
+  const [changingWorkspace, setChangingWorkspace] = useState(false);
+  const now = useNow(
+    pendingApprovals.length > 0 ||
+      pendingPrompts.length > 0 ||
+      activeActivity !== null ||
+      backgroundTask !== null,
+  );
+  const attachments = useAttachments(companion, {
+    connectionId,
+    supportsImages: activeModelSupportsImages(modelView),
+    modelLabel: activeModelLabel(modelView),
+  });
+  const agentHeadId = pendingApprovals[0]?.approvalId ?? pendingPrompts[0]?.promptId ?? null;
+  useEffect(() => {
+    // 换了一条连接：上一条连接选中的技能不再成立。
+    setSkillHint(null);
+    setAgentError(null);
+    setAgentNote(null);
+  }, [connectionId]);
+  useEffect(() => {
+    // 队首换了：上一条的失败/取消提示不能落到下一条上。
+    setAgentError(null);
+    setAgentNote(null);
+  }, [agentHeadId]);
   const agentName = serviceState?.snapshot?.agent.name ?? null;
   const petName = agentName;
   const toolsVisible = hovered || focused || chatOpen || menuOpen;
   const connection = serviceState === null ? null : connectionView(serviceState);
   const state = serviceState === null ? view.state : petStateOf(serviceState);
-  const reply = lastAssistant(serviceState?.snapshot?.messages ?? []);
+  const lastReply = lastAssistant(snapshot?.messages ?? []);
+  const [previousBaseline, setReplyBaseline] = useState<{
+    connectionId: string;
+    targetKey: string;
+    replyId: string | null;
+  } | null>(null);
+  let baseline = previousBaseline;
+  if (baseline !== null && baseline.connectionId !== connectionId) baseline = null;
+  // 首份快照是历史记录。渲染时就立下基线，避免气泡先闪一帧再收起。
+  if (connectionId !== null && targetKey !== null && baseline?.targetKey !== targetKey) {
+    baseline = { connectionId, targetKey, replyId: lastReply?.id ?? null };
+  }
+  if (baseline !== previousBaseline) setReplyBaseline(baseline);
+  const reply = baseline === null || baseline.replyId === lastReply?.id ? null : lastReply;
+  const replyKey = reply === null ? null : `${targetKey}:${reply.id}`;
   const notice =
     menuNotice ??
     companion.readError ??
@@ -723,16 +923,19 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const replyText = replyPlain === null ? null : replyPlain.trim() || null;
   const message = notice ?? (saidBubble && replyText !== null ? clipBubbleText(replyText) : null);
   const messageKey =
-    message === null ? null : notice !== null ? `error:${notice}` : `reply:${reply?.id}:${message}`;
+    message === null ? null : notice !== null ? `error:${notice}` : `reply:${replyKey}:${message}`;
   const showMessage = messageKey !== null && messageKey !== closedBubble;
   const visibleInvitation = invitationAllowed({
-    firstRun: showFirstRun && shownPrompt === null,
+    firstRun: !firstRunActive && !menuOpen,
     // 部署方式还没答（或没读到）时，插件邀请不能顶替首次引导的问题。
     deploymentReady:
       !deployment.loading &&
       deployment.saving === null &&
       !deployment.pendingLocalModel &&
+      !deployment.pendingLocalWorkspace &&
       !deployment.pendingLocalVoice &&
+      !deployment.pendingRemoteModel &&
+      !deployment.pendingRemoteWorkspace &&
       (deployment.mode === 'local' || deployment.mode === 'remote'),
     afterFirstRun: inviteAfterFirstRun,
     saidBubble,
@@ -765,7 +968,6 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   revealLimitRef.current = revealLimit;
   // 附件只挂在**这一条回复**的气泡上：出错提示、插件邀请都不带附件，也不从正文猜文件名。
   // key 用回复 id + 连接代次：换一条回复或换一个连接就整块重挂，上一份的「已保存/失败」不会落到新回复上。
-  const replyKey = `${reply?.id ?? ''}:${serviceState?.connectionId ?? ''}`;
   // showMessage 一起参与判断：气泡收起后 text 变 null，附件若还挂着就会把气泡顶回来。
   const replyDocument =
     showMessage && notice === null && reply?.content?.kind === 'text-document'
@@ -780,6 +982,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   const avatarRef = useRef<AvatarElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const activityRef = useRef<HTMLDivElement | null>(null);
   const nextInvitationKey = inviteAfterFirstRun ? visibleInvitation?.key : undefined;
   useLayoutEffect(() => {
     if (nextInvitationKey !== undefined && document.hasFocus()) {
@@ -819,6 +1022,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     composing: false,
     firstRun: false,
     reducedMotion: false,
+    attention: false,
     walking: false,
   });
 
@@ -895,6 +1099,8 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     });
     const bubble = popoverHitShape(bubbleRef.current);
     if (bubble) shapes.push(bubble);
+    const activity = popoverHitShape(activityRef.current);
+    if (activity) shapes.push(activity);
     const pluginPanel = popoverHitShape(pluginRef.current);
     if (pluginPanel) shapes.push(pluginPanel);
     return shapes;
@@ -1010,18 +1216,19 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   }, [view.snapshot, setInteraction]);
 
   /**
-   * 触碰只有本地表情：共享组合里没有本地互动记录，也不往服务里发一条假消息。
-   * 判定依据仍是真实证据（位移与按住时长），只是结论不再写成一条记录。
+   * 触碰：本地表情/动作 + 一条物理互动记录。
    *
-   * 头部命中区按摸头处理（pat 动作 + pat 表情），身体命中区按戳一戳处理
-   * （blush 表情 + 原来的宿主 interact 回执）。没有分区信息时沿用旧判定：
-   * 短按是戳、长按是摸。
+   * 判定依据仍是真实证据（位移与按住时长）。头部命中区按摸头处理（pat 动作 + pat 表情），
+   * 身体命中区按戳一戳处理（blush 表情）；没有分区信息时沿用旧判定：
+   * 短按是戳、长按是摸。记录本身走 recordPetInteraction 旁路，失败不影响手势。
    */
   const recordGesture = useCallback(
     (gesture: PetGesture | null, zone: 'head' | 'body' | null = null): void => {
       if (gesture === null) return;
       if (gesture === 'drag') return;
-      if (zone === 'head' || (zone === null && gesture === 'pat')) {
+      const patting = zone === 'head' || (zone === null && gesture === 'pat');
+      interactionReport.current?.reportGesture(patting ? 'pat' : 'poke');
+      if (patting) {
         expressionTimeline.current?.show('pat');
         playAction('pat');
         return;
@@ -1054,9 +1261,11 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
    */
   const handleShake = useCallback(
     (velocity: number) => {
+      if (latestSnapshot.current?.dragging !== true) return;
       const stepped = stepDizzy(dizzy.current, velocity, Date.now());
       dizzy.current = stepped.state;
       if (!stepped.dizzy) return;
+      if (pressRef.current?.startedDrag) interactionReport.current?.reportGesture('dizzy');
       expressionTimeline.current?.show('dizzy', 2000);
       playAction('dizzy');
     },
@@ -1107,6 +1316,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       composing: chatPresence.present || visiblePluginPanel !== null,
       firstRun: firstRunActive,
       reducedMotion,
+      attention,
       walking,
       falling: locomotion === 'falling',
       walkSpeedPxPerSec: activePack?.manifest.physics.walkSpeedPxPerSec ?? 60,
@@ -1136,6 +1346,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
     visiblePluginPanel,
     firstRunActive,
     reducedMotion,
+    attention,
   ]);
 
   /**
@@ -1151,9 +1362,8 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
    */
   useEffect(() => {
     const text = reply?.text ?? null;
-    const key = reply?.id ?? null;
-    if (text === null || !shouldPlay(key, playedReply.current)) return;
-    playedReply.current = key;
+    if (text === null || !shouldPlay(replyKey, playedReply.current)) return;
+    playedReply.current = replyKey;
     playback.current?.cancel();
     const parsed = parsePlayback(text, activePack?.manifest.vocab);
     setScriptPlaying(parsed.steps.some((step) => step.kind === 'action'));
@@ -1171,7 +1381,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       // 回复没了（断开/清空）也要放开闲逛：不能因为上一轮没等到 onEnd 就永久停住。
       setScriptPlaying(false);
     };
-  }, [reply?.id, reply?.text, activePack, playAction, reducedMotion]);
+  }, [replyKey, reply?.text, activePack, playAction, reducedMotion]);
 
   /** 气泡收起：剩下的表情锚点一次放行，不因为没人再报进度就把它们吞掉。 */
   useEffect(() => {
@@ -1191,6 +1401,10 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
   useEffect(
     () =>
       onSnapshot((snapshot) => {
+        if ((latestSnapshot.current?.dragging ?? false) !== snapshot.dragging) {
+          dizzy.current = resetDizzyGesture(dizzy.current);
+        }
+        latestSnapshot.current = snapshot;
         processDragSnapshot(snapshot, {
           readPress: () => pressRef.current,
           writePress: (next) => {
@@ -1198,7 +1412,11 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
           },
           readSession: () => sessionRef.current,
           recordGesture: (gesture, zone) => recordGestureRef.current(gesture, zone),
+          recordDrag: (input) => {
+            interactionReport.current?.dragEnded(input.x, input.y, input.falling);
+          },
         });
+        interactionReport.current?.onSnapshot(snapshot, pressRef.current?.startedDrag === true);
       }),
     [onSnapshot],
   );
@@ -1207,11 +1425,46 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
    * 命中几何变了就重述一次意图：提示出现/消失、换形态或换尺寸时，
    * 指针可能一动不动，但它的命中结果已经不一样了。
    */
+  // 活动条排在主卡片下方、输入框上方：避开首用引导、插件面板以及 P2/P3 审批/问答卡，
+  // 避免待确认卡片出现时下面再叠一条重复的「等待你确认」活动条。
+  const showActivity =
+    (activeActivity !== null || backgroundTask !== null) &&
+    shownPrompt === null &&
+    visiblePluginPanel === null &&
+    !agentSlotBusy;
+  const workspaceRoot = agentPolicy?.workspaceRoot ?? null;
+  const menuPreset =
+    agentPolicy === null || snapshot === null || targetKey === null
+      ? null
+      : {
+          preset: agentPolicy.preset,
+          risky: agentPolicyIsRisky(agentPolicy),
+          connectionId,
+          agentId: snapshot.agent.id,
+          epoch: snapshot.epoch,
+          targetKey,
+          revision: agentPolicy.revision,
+          networkPolicy: agentPolicy.networkPolicy,
+          disabledReason: agentLive ? null : '连接断开时不能修改权限',
+          busy: policyBusy,
+        };
+  const menuWorkspace = workspaceMenu({
+    remote: remoteAgent,
+    live: agentLive,
+    hasPolicy: agentPolicy !== null,
+    workspaceRoot,
+    changing: changingWorkspace,
+  });
+
   const geometry =
     geometryKey(figure, size) +
     `:${quickActions.join(',')}:${profile !== null}:${settings.theme !== null}` +
     `:${composing}:${chatPresence.present}:${toolsVisible}:${menuOpen}:${visiblePluginPanel ?? ''}:${bubbleText ?? ''}:${visibleInvitation?.key ?? ''}` +
-    `:${shownPrompt?.key ?? ''}:${shownPrompt?.form != null}:${shownPrompt?.model?.connectionId ?? ''}` +
+    `:${shownPrompt?.key ?? ''}:${shownPrompt?.form != null}:${shownPrompt?.model?.mode ?? ''}:${shownPrompt?.workspace?.mode ?? ''}` +
+    // Agent 原语与输入框增强都会改变面板高度：它们变了必须重算命中区。
+    `:${pendingApprovals.length}:${pendingPrompts.length}:${activeActivity?.callId ?? ''}:${activeActivity?.status ?? ''}:${backgroundTask?.id ?? ''}` +
+    `:${attachments.items.map((item) => item.id + ':' + item.status).join(',')}:${skillHint ?? ''}:${agentError ?? ''}:${agentNote ?? ''}` +
+    `:${menuPreset?.preset ?? ''}:${workspaceRoot ?? ''}` +
     // 连接状态与待确认条目也会改变面板高度：它们变了必须重算命中区。
     `:${serviceState?.phase ?? 'none'}:${serviceState?.pending.length ?? 0}:` +
     (serviceState?.snapshot?.tasks.map((task) => task.id + ':' + task.status).join(',') ?? '');
@@ -1330,6 +1583,9 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       handleLeave();
       setFocused(false);
       setMenuOpen(false);
+      // 点桌面其他窗口时输入框一起收起；系统文件框造成的短暂失焦不算。
+      if (composerDismisses({ source: 'blur', filePickerOpen: filePickerOpen.current }))
+        setChatOpen(false);
       // 窗口失焦必须同时结束渲染器侧拖拽状态，否则松手后仍在拖拽态。
       sessionRef.current?.cancel('blur');
       finishPress(false);
@@ -1423,6 +1679,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       session.tracker.track(point);
       session.tracker.resync(shapes);
       setInteraction(session.tracker.interactive);
+      interactionReport.current?.beginPress();
       pressRef.current = {
         at: Date.now(),
         before: view.snapshot?.bounds ?? null,
@@ -1517,22 +1774,33 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
 
   /** 发送一句话：只有服务受理才清草稿；未知/被拒都留原文，重试复用同一 commandId。 */
   const send = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (
+      text: string,
+      context?: { materialIds?: readonly string[]; skillHint?: string },
+    ): Promise<boolean> => {
       if (sendBusy.current || text.trim() === '') return false;
       sendBusy.current = true;
       setSending(true);
       try {
+        const attempt = {
+          text: text.trim(),
+          materialIds: context?.materialIds ?? [],
+          skillHint: context?.skillHint ?? null,
+          connectionId,
+        };
         const previous = uncertainSend.current;
         const commandId =
-          previous !== null && previous.text === text ? previous.commandId : newCommandId();
+          previous !== null && sameMessageAttempt(previous, attempt)
+            ? previous.commandId
+            : newCommandId();
         // 词表只描述当前这只形象能演什么：换了形象，下一次发送就带新的那一份。
         const avatarVocab =
           activePack === null ? undefined : extractAvatarPromptVocab(activePack.manifest.vocab);
-        const result = await companion.send(commandId, text.trim(), avatarVocab);
+        const result = await companion.send(commandId, attempt.text, avatarVocab, context);
         if (result.outcome === 'accepted') {
           uncertainSend.current = null;
         } else if (result.outcome === 'uncertain') {
-          uncertainSend.current = { text, commandId };
+          uncertainSend.current = { ...attempt, commandId };
         } else if (result.outcome === 'failed' && result.error !== null) {
           setMenuNotice(PET_COPY.sendFailed + result.error);
         }
@@ -1542,7 +1810,7 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
         setSending(false);
       }
     },
-    [companion, activePack],
+    [companion, activePack, connectionId],
   );
 
   /** 停止这次回应：只打断当前前台生成，不发任务停止，也不取消后台工作。 */
@@ -1559,6 +1827,187 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       setStoppingForeground(false);
     }
   }, [companion]);
+
+  /** 审批决定：只有真正受理才由快照推进队列；stale/conflict 如实说已被处理。 */
+  const decideApproval = useCallback(
+    (input: { approved: boolean; reason?: string }): void => {
+      const approval = pendingApprovals[0];
+      if (approval === undefined || deciding) return;
+      setDeciding(true);
+      setAgentError(null);
+      void companion
+        .decideAgentApproval({
+          approvalId: approval.approvalId,
+          approved: input.approved,
+          ...(input.reason === undefined || input.reason === '' ? {} : { reason: input.reason }),
+          actionDigest: approval.actionDigest,
+          policyEpoch: approval.policyEpoch,
+        })
+        .then((result) => {
+          if (result.ok) return;
+          setAgentError(
+            result.error.code === 'stale-owner' || result.error.code === 'conflict'
+              ? '该审批已失效或已在其他位置处理。'
+              : (errorText(result.error) ?? '这次决定没有送达。'),
+          );
+          companion.refresh();
+        })
+        .finally(() => setDeciding(false));
+    },
+    [companion, deciding, pendingApprovals],
+  );
+
+  const answerPrompt = useCallback(
+    (input: { answer?: string; selectedOption?: string; cancelled?: boolean }): void => {
+      const prompt = pendingPrompts[0];
+      if (prompt === undefined || deciding) return;
+      setDeciding(true);
+      setAgentError(null);
+      setAgentNote(null);
+      void companion
+        .answerAgentPrompt({
+          promptId: prompt.promptId,
+          ...(input.answer === undefined ? {} : { answer: input.answer }),
+          ...(input.selectedOption === undefined ? {} : { selectedOption: input.selectedOption }),
+          ...(input.cancelled === true ? { cancelled: true } : {}),
+        })
+        .then((result) => {
+          if (result.ok) return;
+          setAgentError(
+            result.error.code === 'stale-owner' || result.error.code === 'conflict'
+              ? '这条询问已失效或已在其他位置处理。'
+              : (errorText(result.error) ?? '这次答复没有送达。'),
+          );
+          companion.refresh();
+        })
+        .finally(() => setDeciding(false));
+    },
+    [companion, deciding, pendingPrompts],
+  );
+
+  /** 换工作区卡片的 [选择文件夹]：Main 原子保存后同时回传 promptId 的确认路径。 */
+  const pickPromptWorkspace = useCallback((): void => {
+    const prompt = pendingPrompts[0];
+    if (prompt === undefined || deciding) return;
+    if (agentPolicy === null) {
+      setAgentError('还没读到工作区状态，稍后再试。');
+      return;
+    }
+    setDeciding(true);
+    setAgentError(null);
+    setAgentNote(null);
+    void companion
+      .pickWorkspaceDirectory({
+        expectedRevision: agentPolicy.revision,
+        promptId: prompt.promptId,
+      })
+      .then((result) => {
+        if (!result.ok) {
+          setAgentError(errorText(result.error) ?? '更换工作区失败。');
+          return;
+        }
+        if (result.value === null) {
+          setAgentNote('未选择文件夹，可重试或点击取消。');
+          return;
+        }
+        setAgentNote(`已切换工作区至 ${basenameOf(result.value.workspaceRoot ?? '') || '新目录'}`);
+      })
+      .finally(() => setDeciding(false));
+  }, [agentPolicy, companion, deciding, pendingPrompts]);
+
+  /** 活动条的 [停止]：前台工具停当前调用，后台任务按 taskId 停那一条。 */
+  const stopActivity = useCallback((): void => {
+    if (stoppingActivity) return;
+    setStoppingActivity(true);
+    const request =
+      activeActivity !== null
+        ? companion.stopForeground()
+        : backgroundTask !== null
+          ? companion.stopTask(newCommandId(), backgroundTask.id)
+          : null;
+    if (request === null) {
+      setStoppingActivity(false);
+      return;
+    }
+    void request
+      .then((result) => {
+        if (result.outcome === 'failed' && result.error !== null)
+          setMenuNotice(PET_COPY.stopFailed + result.error);
+      })
+      .finally(() => setStoppingActivity(false));
+  }, [activeActivity, backgroundTask, companion, stoppingActivity]);
+
+  /** 远端工作区由服务端管理，打开设置查看状态。 */
+  const changeWorkspace = useCallback((): void => {
+    if (!agentLive) return;
+    if (remoteAgent) {
+      void openPetSettings({ view: 'start' });
+      return;
+    }
+    if (agentPolicy === null) {
+      setMenuNotice('还没读到工作区状态，稍后再试。');
+      return;
+    }
+    if (changingWorkspace) return;
+    setChangingWorkspace(true);
+    setMenuNotice(null);
+    void companion
+      .pickWorkspaceDirectory({ expectedRevision: agentPolicy.revision })
+      .then((result) => {
+        if (!result.ok) setMenuNotice(errorText(result.error) ?? '更换工作区失败。');
+      })
+      .finally(() => setChangingWorkspace(false));
+  }, [agentLive, agentPolicy, changingWorkspace, companion, remoteAgent]);
+
+  /**
+   * 右键菜单里换权限：网络策略与版本都取当前快照的那一份。
+   *
+   * 完整权限只能由菜单的二次确认带 `confirmFullAccess` 进来；这里不替用户默许。
+   */
+  const selectPreset = useCallback<NonNullable<PetMenuProps['onSelectPreset']>>(
+    async (
+      preset,
+      {
+        expectedConnectionId,
+        expectedAgentId,
+        expectedEpoch,
+        expectedRevision,
+        targetKey,
+        policy,
+        confirmFullAccess,
+      },
+    ) => {
+      const target = policyTarget.current;
+      if (!target.agentLive || target.connectionId === null) {
+        return { ok: false, error: '连接断开时不能修改权限' };
+      }
+      if (
+        target.connectionId !== expectedConnectionId ||
+        target.targetKey !== targetKey ||
+        target.agentPolicy?.revision !== expectedRevision
+      ) {
+        return { ok: false, error: '连接或权限设置已变化，请重新操作。' };
+      }
+      if (policyInFlight.current) return { ok: false, error: '正在保存权限设置。' };
+      policyInFlight.current = true;
+      setPolicyBusy(true);
+      try {
+        const result = await companion.updateAgentPolicy(
+          presetPolicyCommand(policy, preset, confirmFullAccess),
+          { expectedAgentId, expectedEpoch },
+        );
+        return result.ok
+          ? { ok: true }
+          : { ok: false, error: errorText(result.error) ?? '权限保存失败，请重试。' };
+      } catch {
+        return { ok: false, error: '权限保存失败，请重试。' };
+      } finally {
+        policyInFlight.current = false;
+        setPolicyBusy(false);
+      }
+    },
+    [companion],
+  );
 
   const blockedReason =
     serviceState === null ? '正在读取连接状态…' : sendBlockedReason(serviceState);
@@ -1634,7 +2083,17 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
       )}
       data-appearance={settings.theme?.appearance ?? 'light'}
       onPointerDownCapture={(event) => {
-        if (menuOpen && !panelRef.current?.contains(event.target as Node)) setMenuOpen(false);
+        const target = event.target as Element | null;
+        if (menuOpen && !panelRef.current?.contains(target as Node)) setMenuOpen(false);
+        if (
+          chatOpen &&
+          composerDismisses({
+            source: 'press',
+            insideComposer: composerRef.current?.contains(target as Node) === true,
+            chatEntry: isChatEntry(target),
+          })
+        )
+          setChatOpen(false);
       }}
       onFocusCapture={() => {
         setFocused(true);
@@ -1740,8 +2199,22 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
           <PetBubble
             key={shownPrompt.key}
             state={shownPrompt.tone === 'error' ? 'error' : 'idle'}
+            label={<span data-testid="first-run-step-label">{shownPrompt.label}</span>}
             text={shownPrompt.text}
             lifetimeMs={null}
+            onboarding
+            stepIndex={shownPrompt.stepIndex}
+            stepTotal={4}
+            stageKey={`${shownPrompt.stage}:${shownPrompt.key}`}
+            waiting={
+              shownPrompt.choices.length === 0 &&
+              shownPrompt.form === null &&
+              shownPrompt.model === null &&
+              shownPrompt.workspace === null &&
+              shownPrompt.voice === null
+            }
+            reveal={!reducedMotion}
+            speed={profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed}
             reducedMotion={reducedMotion}
             choices={shownPrompt.choices}
             choicesError={shownPrompt.error}
@@ -1749,19 +2222,38 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             composer={
               shownPrompt.form !== null ? (
                 <FirstRunForm form={shownPrompt.form} onGeometryChange={resyncHitShapes} />
+              ) : shownPrompt.model !== null ? (
+                <FirstRunModelStep
+                  key={`first-run-model-${connectionId ?? 'none'}`}
+                  companion={companion}
+                  mode={shownPrompt.model.mode}
+                  complete={shownPrompt.model.complete}
+                  switchRemote={shownPrompt.model.switchRemote}
+                  reveal={!reducedMotion}
+                  speed={profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed}
+                  reducedMotion={reducedMotion}
+                  onGeometryChange={resyncHitShapes}
+                />
+              ) : shownPrompt.workspace !== null ? (
+                <FirstRunWorkspaceStep
+                  key={`first-run-workspace-${connectionId ?? 'none'}`}
+                  companion={companion}
+                  mode={shownPrompt.workspace.mode}
+                  policy={agentPolicy}
+                  defaultWorkspacePath={serviceState?.defaultWorkspacePath ?? null}
+                  complete={shownPrompt.workspace.complete}
+                  reveal={!reducedMotion}
+                  speed={profile?.bubbleSpeed ?? PET_PREFERENCE_DEFAULTS.bubbleSpeed}
+                  reducedMotion={reducedMotion}
+                  onGeometryChange={resyncHitShapes}
+                />
               ) : shownPrompt.voice !== null ? (
                 <VoiceSetupStep
                   key={`voice-setup-${shownPrompt.key}`}
                   companion={companion}
                   onContinue={shownPrompt.voice.onContinue}
                   onSkip={shownPrompt.voice.onSkip}
-                />
-              ) : shownPrompt.model !== null ? (
-                <MagpieModelPicker
-                  key={shownPrompt.model.connectionId}
-                  companion={companion}
-                  onContinue={shownPrompt.model.complete}
-                  onSwitchRemote={shownPrompt.model.switchRemote}
+                  onGeometryChange={resyncHitShapes}
                 />
               ) : null
             }
@@ -1770,6 +2262,39 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
               shownPrompt.dismiss();
               restorePluginFocus();
             }}
+            register={(element) => {
+              bubbleRef.current = element;
+            }}
+          />
+        ) : pendingApprovals.length > 0 ? (
+          <PetApprovalCard
+            key={pendingApprovals[0]?.approvalId ?? 'approval'}
+            approval={pendingApprovals[0]!}
+            queueLength={pendingApprovals.length}
+            now={now}
+            live={agentLive}
+            submitting={deciding}
+            error={agentError}
+            onDecide={decideApproval}
+            onGeometryChange={resyncHitShapes}
+            register={(element) => {
+              bubbleRef.current = element;
+            }}
+          />
+        ) : pendingPrompts.length > 0 ? (
+          <PetPromptCard
+            key={pendingPrompts[0]?.promptId ?? 'prompt'}
+            prompt={pendingPrompts[0]!}
+            now={now}
+            live={agentLive}
+            submitting={deciding}
+            error={agentError}
+            note={agentNote}
+            remote={remoteAgent}
+            currentWorkspace={agentPolicy?.workspaceRoot ?? null}
+            onAnswer={answerPrompt}
+            onPickWorkspace={pickPromptWorkspace}
+            onGeometryChange={resyncHitShapes}
             register={(element) => {
               bubbleRef.current = element;
             }}
@@ -1830,43 +2355,51 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             }}
           />
         ) : null}
-        {chatPresence.present ? (
+        {showActivity ? (
+          <PetActivityStrip
+            activity={activeActivity}
+            task={activeActivity === null ? backgroundTask : null}
+            now={now}
+            live={agentLive}
+            stopping={stoppingActivity}
+            reducedMotion={reducedMotion}
+            onStop={stopActivity}
+            onOpenConversation={() => {
+              void openPetSettings({ view: 'conversation' });
+            }}
+            onGeometryChange={resyncHitShapes}
+            register={(element) => {
+              activityRef.current = element;
+            }}
+          />
+        ) : null}
+        {chatPresence.present && shownPrompt === null ? (
           <div
             className="pet-root__compose"
             ref={composerRef}
-            hidden={visiblePluginPanel !== null}
+            hidden={visiblePluginPanel !== null || agentSlotBusy}
             data-closing={chatPresence.closing}
-            inert={chatPresence.closing}
-            aria-hidden={chatPresence.closing}
+            inert={chatPresence.closing || visiblePluginPanel !== null || agentSlotBusy}
+            aria-hidden={chatPresence.closing || visiblePluginPanel !== null || agentSlotBusy}
             data-pet-surface
           >
-            <div hidden={voiceSetupOpen}>
-              <PetComposer
-                canSend={canCompose}
-                sending={sending}
-                blockedReason={blockedReason}
-                disconnected={disconnected}
-                onSend={send}
-                onClose={closeChat}
-                voice={
-                  voice.available && voice.controller.view?.feature.source === 'ready'
-                    ? voice.controller
-                    : null
-                }
-                {...(voice.available && voice.connectionId !== null
-                  ? { onSetupVoice: () => setVoiceSetupOpen(true) }
-                  : {})}
-              />
-            </div>
-            {voiceSetupOpen ? (
-              <VoiceSetupPanel
-                companion={companion}
-                onDone={() => {
-                  setVoiceSetupOpen(false);
-                  voice.controller.reload();
-                }}
-              />
-            ) : null}
+            <PetComposer
+              canSend={canCompose}
+              sending={sending}
+              blockedReason={blockedReason}
+              disconnected={disconnected}
+              onSend={send}
+              onFilePickerStateChange={onFilePickerStateChange}
+              skills={snapshot?.skills}
+              attachments={attachments}
+              skillHint={skillHint}
+              onSkillChange={setSkillHint}
+              voice={
+                voice.available && voice.controller.view?.feature.source === 'ready'
+                  ? voice.controller
+                  : null
+              }
+            />
           </div>
         ) : null}
       </div>
@@ -1879,8 +2412,17 @@ export function PetApp({ bridge }: PetAppProps = {}): React.JSX.Element {
             name={petName}
             connectionLabel={connection?.label ?? null}
             chatDisabled={!companion.available}
-            {...(bubbleSections.length > 0
-              ? { onPluginSettings: () => openPluginPanel('list') }
+            workspace={menuWorkspace}
+            onChangeWorkspace={changeWorkspace}
+            preset={menuPreset}
+            onSelectPreset={selectPreset}
+            {...(firstRun.resumable
+              ? {
+                  onResumeFirstRun: () => {
+                    setMenuOpen(false);
+                    firstRun.reopen();
+                  },
+                }
               : {})}
             onChat={openChat}
             canStop={canStopForeground}

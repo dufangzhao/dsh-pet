@@ -1,7 +1,9 @@
+import { makeError } from '@pet/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { FileConfigStore } from '@pet/host-kernel';
 import { DeploymentChoiceController } from './deployment-choice.js';
 import { handleDeploymentRequest } from './deployment-request.js';
 import { pointsToLocalAgent } from './local-endpoint.js';
@@ -105,17 +107,52 @@ describe('DeploymentChoiceController', () => {
     expect(options.changed).not.toHaveBeenCalled();
   });
 
-  it('retains pending local voice through remote completion and an out-of-date CAS', async () => {
+  it('maps pending local workspace to remote model setup across restart', async () => {
+    const dir = await profile();
+    const reopen = () => DeploymentChoiceController.create(dir, '', hooks());
+    const choice = await reopen();
+    await choice.set('local');
+    expect(
+      await choice.complete({ connectionId: 'local-session' }, async () => ({
+        ok: true,
+        value: null,
+      })),
+    ).toMatchObject({ value: { pendingLocalWorkspace: true } });
+    const remote = await choice.set('remote');
+    expect(remote).toEqual({
+      ok: true,
+      value: { mode: 'remote', timestamp: expect.any(Number), pendingRemoteModel: true },
+    });
+    expect((await reopen()).get()).toEqual(remote);
+  });
+
+  it('maps pending local voice to remote model setup and rejects an out-of-date CAS', async () => {
     const dir = await profile();
     const options = hooks();
     const choice = await DeploymentChoiceController.create(dir, '', options);
     const completeAgent = () =>
       choice.complete({ connectionId: 'active' }, async () => ({ ok: true, value: null }));
+    const current = async (): Promise<{ ok: true; value: AbortSignal }> => ({
+      ok: true,
+      value: new AbortController().signal,
+    });
     await choice.set('local');
-    expect(await completeAgent()).toMatchObject({ value: { pendingLocalVoice: true } });
+    expect(await completeAgent()).toMatchObject({ value: { pendingLocalWorkspace: true } });
+    expect(await choice.completeLocalVoiceSetup(current)).toMatchObject({
+      ok: false,
+      error: { code: 'not-ready' },
+    });
+    expect(await choice.completeLocalWorkspaceSetup(current)).toMatchObject({
+      value: { pendingLocalVoice: true },
+    });
     const stale = await DeploymentChoiceController.create(dir, '', hooks());
 
-    await choice.set('remote');
+    const remote = await choice.set('remote');
+    expect(remote).toEqual({
+      ok: true,
+      value: { mode: 'remote', timestamp: expect.any(Number), pendingRemoteModel: true },
+    });
+    expect((await DeploymentChoiceController.create(dir, '', hooks())).get()).toEqual(remote);
     expect(
       await choice.completeLocalVoiceSetup(async () => ({
         ok: true,
@@ -124,7 +161,7 @@ describe('DeploymentChoiceController', () => {
     ).toMatchObject({ ok: false, error: { code: 'stale-owner' } });
     expect(await completeAgent()).toEqual({
       ok: true,
-      value: { mode: 'remote', timestamp: expect.any(Number) },
+      value: { mode: 'remote', timestamp: expect.any(Number), pendingRemoteWorkspace: true },
     });
     expect(
       await stale.completeLocalVoiceSetup(async () => ({
@@ -136,7 +173,79 @@ describe('DeploymentChoiceController', () => {
     expect(reopened.get()).toEqual(choice.get());
     expect(await reopened.set('local')).toEqual({
       ok: true,
-      value: { mode: 'local', timestamp: expect.any(Number), pendingLocalVoice: true },
+      value: { mode: 'local', timestamp: expect.any(Number), pendingLocalModel: true },
+    });
+  });
+
+  it('resumes remote onboarding before connection and after model completion', async () => {
+    const dir = await profile();
+    const reopen = () => DeploymentChoiceController.create(dir, '', hooks());
+    const target = { connectionId: 'remote-session' };
+    const verify = vi.fn(async () => ({ ok: true, value: null }) as const);
+    let choice = await reopen();
+    const selected = await choice.set('remote');
+    expect(selected).toMatchObject({ value: { mode: 'remote', pendingRemoteModel: true } });
+    choice = await reopen();
+    expect(choice.get()).toEqual(selected);
+    expect(
+      await choice.complete(target, async () => ({
+        ok: false,
+        error: makeError('not-ready', false),
+      })),
+    ).toMatchObject({ ok: false, error: { code: 'not-ready' } });
+    expect((await reopen()).get()).toEqual(selected);
+    const workspace = await choice.complete(target, verify);
+    expect(workspace).toMatchObject({ value: { pendingRemoteWorkspace: true } });
+    choice = await reopen();
+    expect(choice.get()).toEqual(workspace);
+    const reselected = await choice.set('remote');
+    expect(reselected).toMatchObject({ value: { pendingRemoteWorkspace: true } });
+    const complete = await choice.complete(target, verify);
+    expect(complete).toEqual({
+      ok: true,
+      value: { mode: 'remote', timestamp: expect.any(Number) },
+    });
+    choice = await reopen();
+    expect(await choice.complete(target, verify)).toEqual(complete);
+    expect(await choice.set('local')).toEqual({
+      ok: true,
+      value: { mode: 'local', timestamp: expect.any(Number) },
+    });
+    expect(verify).toHaveBeenCalledTimes(2);
+  });
+
+  it('projects legacy remote model progress and restores local model setup when switching back', async () => {
+    const dir = await profile();
+    const reopen = () => DeploymentChoiceController.create(dir, '', hooks());
+    await reopen();
+    const store = new FileConfigStore(path.join(dir, 'host-settings'));
+    const owner = { pluginId: 'host.deployment-choice', instanceId: 'default' };
+    expect(
+      await store.compareAndSet(owner, 1, {
+        ...owner,
+        format: 1,
+        schemaVersion: 1,
+        revision: 2,
+        data: { mode: 'remote', timestamp: 42, pendingLocalModel: true },
+      }),
+    ).toBe(true);
+    const choice = await reopen();
+    expect(choice.get()).toEqual({
+      ok: true,
+      value: { mode: 'remote', timestamp: 42, pendingRemoteModel: true },
+    });
+    expect(await choice.set('local')).toMatchObject({
+      value: { mode: 'local', pendingLocalModel: true },
+    });
+    expect(await choice.set('remote')).toMatchObject({
+      value: { mode: 'remote', pendingRemoteModel: true },
+    });
+    await choice.complete({ connectionId: 'remote-session' }, async () => ({
+      ok: true,
+      value: null,
+    }));
+    expect(await (await reopen()).set('local')).toMatchObject({
+      value: { mode: 'local', pendingLocalModel: true },
     });
   });
 
@@ -179,7 +288,11 @@ describe('handleDeploymentRequest', () => {
   it('accepts only the original trusted frame and exact target for voice completion', async () => {
     const choice = await DeploymentChoiceController.create(await profile(), '', hooks());
     await choice.set('local');
-    const companion = { verifyAgentSetup: vi.fn(), verifyLocalVoiceSetup: vi.fn() };
+    const companion = {
+      verifyAgentSetup: vi.fn(),
+      verifyLocalWorkspaceSetup: vi.fn(),
+      verifyLocalVoiceSetup: vi.fn(),
+    };
     const target = { connectionId: 'active' };
     const submit = (source: typeof trusted, args: unknown[]) =>
       handleDeploymentRequest(source, 'completeLocalVoiceSetup', args, choice, companion);

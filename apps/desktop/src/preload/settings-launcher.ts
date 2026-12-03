@@ -1,9 +1,11 @@
 import {
   CONSOLE_IPC,
   isSettingsOpenRequest,
+  isSettingsSectionOpenRequest,
   makeError,
   type Result,
   type SettingsLauncher,
+  type SettingsLauncherOpenRequest,
   type SettingsOpenRequest,
 } from '@pet/contracts';
 
@@ -13,12 +15,13 @@ export function createSettingsLauncher(
 ): SettingsLauncher {
   return Object.freeze({
     async open(...args: unknown[]): Promise<Result<null>> {
-      let request: SettingsOpenRequest | undefined;
+      let request: SettingsLauncherOpenRequest | undefined;
       if (args.length !== 0) {
         const [input] = args;
-        if (args.length !== 1 || !isSettingsOpenRequest(input))
-          return { ok: false, error: makeError('invalid-input', false) };
-        request = { view: input.view };
+        if (args.length === 1 && isSettingsSectionOpenRequest(input))
+          request = { section: input.section };
+        else if (args.length === 1 && isSettingsOpenRequest(input)) request = { view: input.view };
+        else return { ok: false, error: makeError('invalid-input', false) };
       }
       try {
         return (

@@ -1,5 +1,5 @@
 import { makeError, type DeploymentMode, type DesktopLocalAgentState } from '@pet/contracts';
-import { KernelFault } from '@pet/host-kernel';
+import { KernelFault, type SecretCipher } from '@pet/host-kernel';
 import type { DesktopCompanionController } from './companion-client-controller.js';
 import type { LocalAgentProcess } from './local-agent-process.js';
 
@@ -17,7 +17,11 @@ export class LocalAgentLifecycle {
 
   constructor(
     private readonly companion: DesktopCompanionController,
-    private readonly start: (signal: AbortSignal) => Promise<LocalAgentProcess>,
+    private readonly start: (
+      signal: AbortSignal,
+      secretCipher?: SecretCipher,
+    ) => Promise<LocalAgentProcess>,
+    private readonly secretCipher?: SecretCipher,
   ) {}
 
   select(mode: DeploymentMode, retry = false): void {
@@ -56,7 +60,7 @@ export class LocalAgentLifecycle {
       }
       let failureStage: DesktopLocalAgentState['failureStage'] = 'start';
       try {
-        const service = await this.start(signal);
+        const service = await this.start(signal, this.secretCipher);
         this.#service = service;
         const endpoint = await service.ready;
         signal.throwIfAborted();

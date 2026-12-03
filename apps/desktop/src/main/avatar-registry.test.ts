@@ -16,6 +16,7 @@ import path from 'node:path';
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AvatarPackManifest } from '@pet/contracts';
+import { KernelFault } from '@pet/host-kernel';
 import { AvatarRegistry } from './avatar-registry.js';
 import { AVATAR_RIG_FILE_LIMIT, InvalidAvatarPack, avatarZipFiles } from './avatar-zip.js';
 
@@ -97,6 +98,37 @@ async function fixture(directory: string, id: string): Promise<void> {
   await writeFile(path.join(directory, 'avatar.json'), JSON.stringify(manifest(id)));
   await writeFile(path.join(directory, 'assets', '预览.png'), image);
 }
+
+it('installs only a strict workspace descendant and checks authority before publishing', async () => {
+  const workspace = path.join(root, 'workspace');
+  const pack = path.join(workspace, 'pack');
+  const outside = path.join(root, 'workspace-other', 'pack');
+  await fixture(pack, 'workspace-pack');
+  await fixture(outside, 'outside-pack');
+  const current = async () => {};
+  const denied = { ok: false, error: { code: 'permission-denied' } };
+  expect(await registry.importDirectory(workspace, workspace, current)).toMatchObject(denied);
+  expect(await registry.importDirectory(outside, workspace, current)).toMatchObject(denied);
+  const link = path.join(workspace, 'linked-pack');
+  await symlink(outside, link, 'junction');
+  expect(await registry.importDirectory(link, workspace, current)).toMatchObject(denied);
+  const check = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new KernelFault('stale-owner'));
+  expect(await registry.importDirectory(pack, workspace, check)).toMatchObject({
+    ok: false,
+    error: { code: 'stale-owner' },
+  });
+  expect(registry.list().packs.map(({ manifest }) => manifest.id)).not.toContain('workspace-pack');
+  expect(await registry.importDirectory(pack, workspace, current)).toEqual({
+    ok: true,
+    value: 'workspace-pack',
+  });
+  expect(
+    registry.list().packs.find(({ manifest }) => manifest.id === 'workspace-pack')?.origin,
+  ).toBe('user');
+});
 
 function puppetManifest(id: string, src: string): AvatarPackManifest {
   return { ...manifest(id), renderer: 'puppet', states: {}, rig: { src, stateMachine: 'pet' } };
@@ -587,6 +619,47 @@ describe('desktop avatar registry', () => {
     await writeFile(path.join(selection, 'avatar.json'), JSON.stringify(data));
     expect(await registry.importFolder(selection)).toMatchObject({ ok: true });
     expect(decodeWebp.mock.calls.length > 0).toBe(src.endsWith('.webp'));
+  });
+
+  it.each([
+    [
+      'external href',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 3"><image href="//example.com/a.png"/></svg>',
+    ],
+    [
+      'split style CDATA @import',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 3"><style>@imp<![CDATA[ort "//example.com/a.css";]]></style></svg>',
+    ],
+    [
+      'uppercase XMLNS script URL',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 3"><rect XMLNS="javascript:alert(1)"/></svg>',
+    ],
+    [
+      'escaped CSS presentation attribute URL',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 3"><rect fill="\\75 rl(sibling.svg#gradient)"/></svg>',
+    ],
+    [
+      'CSS-commented presentation attribute URL',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 3"><rect filter="/*x*/url(sibling.svg#f)"/></svg>',
+    ],
+    ['missing dimensions', '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0,0h2v3z"/></svg>'],
+  ])('rejects unsafe or sizeless SVG pack on import (%s)', async (_label, markup) => {
+    registry = new AvatarRegistry(user, [], changed);
+    const selection = path.join(root, 'unsafe-svg');
+    await mkdir(selection);
+    const data: AvatarPackManifest = {
+      ...manifest('custom'),
+      preview: 'sprite.svg',
+      states: {
+        idle: { src: 'sprite.svg', frameWidth: 2, frameHeight: 3, frames: 1, fps: 1, loop: true },
+      },
+    };
+    await writeFile(path.join(selection, 'sprite.svg'), Buffer.from(markup, 'utf8'));
+    await writeFile(path.join(selection, 'avatar.json'), JSON.stringify(data));
+    expect(await registry.importFolder(selection)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-input' },
+    });
   });
 
   it('refuses to follow a nested junction while cleaning a renamed pack', async () => {

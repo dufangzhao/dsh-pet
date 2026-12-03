@@ -1,25 +1,37 @@
+import { readFileSync } from 'node:fs';
+import type * as ReactModule from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   PET_STATES,
+  makeError,
+  type CompanionMessage,
+  type CompanionPetInteractionCommand,
+  type CompanionSnapshot,
+  type DesktopCompanionBridge,
+  type DesktopCompanionState,
   type PetCursorPoint,
   type PetPrototypeBridge,
   type PetSnapshot,
 } from '@pet/contracts';
 
 import type { ConsoleVoice } from '../console/use-console-voice.js';
+import { byTestId, flush, maybeTestId, mount, textOf } from '../shared/renderer-test-harness.js';
 import {
   HoverTracker,
   NATIVE_POINTER_GRACE_MS,
   PetApp,
   avatarKeyAction,
+  composerDismisses,
   continueFirstRun,
   createPetInteractionSession,
   gestureAfterDrag,
+  presetPolicyCommand,
   processDragSnapshot,
   reconcileHover,
   subscribeCursorHover,
+  workspaceMenu,
   type PressRecord,
 } from './App.js';
 import { PetAvatar } from './PetAvatar.js';
@@ -27,8 +39,11 @@ import { PetBubble } from './PetBubble.js';
 import { PetComposer } from './PetComposer.js';
 import { PetMenu } from './PetMenu.js';
 import { PetTools } from './PetTools.js';
+import * as avatarScriptPlayer from './avatar-script-player.js';
 import { PET_COPY, stateBubble } from './copy.js';
-import { VoiceModelField, VoiceSetupPanel } from './VoiceSetupStep.js';
+import { PET_INTERACTION_MIN_GAP_MS, PetInteractionReporter } from './pet-interaction.js';
+import { DRAG_SLOP_DIP } from './pet-gesture.js';
+import { VoiceModelField } from './VoiceSetupStep.js';
 import { PetDragController, RENDERER_DRAG_TIMEOUT_MS } from './drag-controller.js';
 import {
   avatarHitShapes,
@@ -44,6 +59,11 @@ import {
   isPetPrototypeBridge,
   readBridge,
 } from './use-pet-bridge.js';
+
+vi.mock('react', async (importOriginal) => {
+  const { mockRendererReact } = await import('../shared/renderer-test-harness.js');
+  return mockRendererReact(await importOriginal<typeof ReactModule>());
+});
 
 function markup(element: React.ReactElement): string {
   return renderToStaticMarkup(element);
@@ -162,11 +182,9 @@ describe('文案与状态标识', () => {
   });
 
   it('产品文案里没有开发期的模拟或预览说明', () => {
-    // 桌宠窗口只讲真实发生的事：脚本演示仍要标注，M0 模拟与面板预览已从产品移除。
     const copy = JSON.stringify(PET_COPY);
     expect(copy).not.toContain('M0');
     expect(copy).not.toMatch(/模拟/);
-    expect(PET_COPY.replyTag).toBe('脚本演示｜');
   });
 });
 
@@ -762,8 +780,16 @@ describe('气泡、提示与菜单', () => {
     for (const id of ['pet-settings', 'pet-stop', 'pet-quit', 'pet-menu-chat']) {
       expect(html).toContain(`data-testid="${id}"`);
     }
-    // 共享组合里没有的旧入口一个都不留：暂停、引导、语音、装扮。
-    for (const id of ['pet-menu-pause', 'pet-guide', 'pet-menu-voice', 'pet-menu-appearance']) {
+    // 共享组合里没有的旧入口一个都不留：暂停、引导、语音、装扮、模型与插件设置。
+    for (const id of [
+      'pet-menu-pause',
+      'pet-guide',
+      'pet-menu-voice',
+      'pet-menu-appearance',
+      'pet-menu-model-row',
+      'pet-menu-model-toggle',
+      'pet-menu-plugin-settings',
+    ]) {
       expect(html).not.toContain(`data-testid="${id}"`);
     }
     expect(html).not.toContain('data-testid="state-idle"');
@@ -809,8 +835,10 @@ describe('气泡、提示与菜单', () => {
     expect(blocked).toContain(`role="tooltip">${reason}</div>`);
   });
 
-  it('有可用语音控制器时才画语音区，没有就不占位', () => {
+  it('有可用语音控制器时才画麦克风；录音中换成停止格并显示活动条', () => {
     const quiet = markup(<PetComposer canSend sending={false} onSend={async () => true} />);
+    expect(quiet).not.toContain('data-testid="pet-composer-voice"');
+    expect(quiet).not.toContain('data-testid="pet-composer-voice-bar"');
     expect(quiet).not.toContain('data-testid="voice-input"');
 
     const controller = {
@@ -826,7 +854,7 @@ describe('气泡、提示与菜单', () => {
       view: null,
       mode: 'review',
       hint: '说一句话，结束后先预览',
-      rules: { ok: false, reason: '当前未连接服务。' },
+      rules: { ok: true, reason: null },
       level: 0,
       reload() {},
       recover() {},
@@ -840,50 +868,458 @@ describe('气泡、提示与菜单', () => {
     const voiced = markup(
       <PetComposer canSend sending={false} onSend={async () => true} voice={controller} />,
     );
-    expect(voiced).toContain('data-testid="voice-input"');
-    expect(voiced).toContain('data-testid="voice-start"');
-    expect(voiced).toContain('pet-composer__voice');
+    // 纯图标没有可见文字：模式与后果必须在点击前由名称说清。
+    expect(tag(voiced, 'pet-composer-voice')).toContain(
+      'aria-label="语音输入（录完先预览，说一句话，结束后先预览）"',
+    );
+    expect(tag(voiced, 'pet-composer-voice')).toContain(
+      'title="语音输入（录完先预览，说一句话，结束后先预览）"',
+    );
+    expect(tag(voiced, 'pet-composer-voice')).not.toContain('disabled');
+    // 空闲时条不渲染，也不再有旧 VoiceInput 的独立区域。
+    expect(voiced).not.toContain('data-testid="pet-composer-voice-bar"');
+    expect(voiced).not.toContain('data-testid="voice-input"');
+    expect(voiced).not.toContain('pet-composer__voice"');
     // 语音与打字并行：录音入口出现时，文本输入和发送仍在。
     expect(voiced).toContain('data-testid="pet-composer-input"');
     expect(voiced).toContain('data-testid="pet-composer-send"');
+
+    const recording = markup(
+      <PetComposer
+        canSend
+        sending={false}
+        onSend={async () => true}
+        voice={{ ...controller, state: { ...controller.state, phase: 'recording' } }}
+      />,
+    );
+    expect(tag(recording, 'pet-composer-voice')).toContain('data-recording="true"');
+    expect(tag(recording, 'pet-composer-voice')).toContain('aria-label="结束并预览"');
+    expect(tag(recording, 'pet-composer-voice')).toContain('title="结束并预览"');
+    expect(recording).toContain('data-testid="pet-composer-voice-bar"');
+    expect(recording).toContain('data-testid="pet-voice-finish"');
+    expect(tag(recording, 'pet-voice-finish')).toContain('aria-label="结束并预览"');
+    expect(/data-testid="pet-voice-state"[^>]*>([^<]*)</.exec(recording)?.[1]).toBe('正在录音');
+  });
+
+  it('直接发送模式在录音开始前就说清「录完直接发送」与 20 秒上限', () => {
+    const controller = {
+      state: {
+        phase: 'idle',
+        intent: null,
+        preview: null,
+        submitting: null,
+        error: null,
+        notice: null,
+        release: 'settled',
+      },
+      view: null,
+      mode: 'send',
+      hint: '最多录 20 秒，到时自动结束并发送。',
+      rules: { ok: true, reason: null },
+      level: 0,
+      reload() {},
+      recover() {},
+      start() {},
+      finish() {},
+      cancel() {},
+      send() {},
+      edit() {},
+    } as unknown as NonNullable<Parameters<typeof PetComposer>[0]['voice']>;
+    const voiced = markup(
+      <PetComposer canSend sending={false} onSend={async () => true} voice={controller} />,
+    );
+    expect(tag(voiced, 'pet-composer-voice')).toContain(
+      'aria-label="语音输入（录完直接发送，最多录 20 秒，到时自动结束并发送。）"',
+    );
+    const recording = markup(
+      <PetComposer
+        canSend
+        sending={false}
+        onSend={async () => true}
+        voice={{ ...controller, state: { ...controller.state, phase: 'recording' } }}
+      />,
+    );
+    expect(tag(recording, 'pet-composer-voice')).toContain('aria-label="结束并发送"');
+    expect(tag(recording, 'pet-voice-finish')).toContain('aria-label="结束并发送"');
+  });
+
+  it('语音条先显示 owner 的说明；释放失败时保留提示且不提供关闭', () => {
+    const controller = {
+      state: {
+        phase: 'transcribing',
+        intent: null,
+        preview: null,
+        submitting: null,
+        error: null,
+        notice: '结果还没回来。',
+        release: 'settled',
+      },
+      view: null,
+      mode: 'send',
+      hint: '',
+      rules: { ok: true, reason: null },
+      level: 0,
+      reload() {},
+      recover() {},
+      start() {},
+      finish() {},
+      cancel() {},
+      send() {},
+      edit() {},
+    } as unknown as NonNullable<Parameters<typeof PetComposer>[0]['voice']>;
+    const busy = markup(
+      <PetComposer canSend sending={false} onSend={async () => true} voice={controller} />,
+    );
+    expect(busy).toContain('结果还没回来。');
+    expect(/data-testid="pet-voice-state"[^>]*>([^<]*)</.exec(busy)?.[1]).toBe('结果还没回来。');
+
+    const failed = markup(
+      <PetComposer
+        canSend
+        sending={false}
+        onSend={async () => true}
+        voice={{
+          ...controller,
+          state: {
+            ...controller.state,
+            phase: 'error',
+            notice: '麦克风没有确认放开。',
+            release: 'failed',
+          },
+          rules: { ok: false, reason: '上一次采集的设备没有确认放开，请重试或重启。' },
+        }}
+      />,
+    );
+    expect(failed).toContain('麦克风没有确认放开。');
+    expect(failed).not.toContain('data-testid="pet-voice-cancel"');
+    expect(tag(failed, 'pet-composer-voice')).toContain('disabled');
   });
 });
 
 /**
- * 回归 R5：首用把两项都关掉、先用文字的用户，日后要能从日常气泡补配语音。
- * 入口在输入框的语音区；补配面板沿用同一份语音配置，保存后回到输入框。
+ * 远端工作区换不了本机目录，但「查看设置」仍要可达；
+ * 只有断线、还没读到策略或正在切换时才禁用，且必须给出原因。
  */
-describe('日常气泡的语音补配入口', () => {
-  const companion = {
-    state: { connectionId: 'conn-1' },
-  } as unknown as Parameters<typeof VoiceSetupPanel>[0]['companion'];
+describe('菜单里的工作区行', () => {
+  const local = { remote: false, live: true, hasPolicy: true, changing: false };
 
-  it('没有入口回调时输入框不画补配按钮', () => {
-    const quiet = markup(<PetComposer canSend sending={false} onSend={async () => true} />);
-    expect(quiet).not.toContain('data-testid="pet-composer-voice-setup"');
-    expect(quiet).not.toContain('pet-composer__voice');
+  it('本机工作区保持换目录动作', () => {
+    expect(workspaceMenu({ ...local, workspaceRoot: 'D:\\Projects\\dsh-pet' })).toEqual({
+      name: 'dsh-pet',
+      path: 'D:\\Projects\\dsh-pet',
+      changing: false,
+    });
   });
 
-  it('语音未配置时仍留一行「语音设置」，点开就是同一份配置', () => {
-    const entry = markup(
-      <PetComposer canSend sending={false} onSend={async () => true} onSetupVoice={() => {}} />,
+  it('远端连接可用时换成可点的「查看远端工作区设置」，不再给禁用理由', () => {
+    const view = workspaceMenu({
+      ...local,
+      remote: true,
+      workspaceRoot: '\\\\server\\share\\proj',
+    });
+    expect(view.actionLabel).toBe('查看远端工作区设置');
+    expect(view.disabledReason).toBeUndefined();
+    expect(view.name).toBe('proj');
+  });
+
+  it('远端断线或还没读到策略时禁用，并说清是哪一种', () => {
+    expect(
+      workspaceMenu({ ...local, remote: true, live: false, workspaceRoot: null }).disabledReason,
+    ).toBe('连接断开时不能查看远端工作区设置。');
+    expect(
+      workspaceMenu({ ...local, remote: true, hasPolicy: false, workspaceRoot: null })
+        .disabledReason,
+    ).toBe('还没读到远端工作区状态。');
+  });
+});
+
+describe('菜单权限切换命令', () => {
+  const policy = { revision: 7, networkPolicy: 'ask' as const };
+
+  it('三档预设映射到执行范围与审批强度，网络策略保持原样', () => {
+    expect(presetPolicyCommand(policy, 'workspace-ask')).toEqual({
+      scope: 'workspace-write',
+      approval: 'ask',
+      networkPolicy: 'ask',
+      expectedRevision: 7,
+    });
+    expect(presetPolicyCommand(policy, 'workspace-auto')).toMatchObject({
+      scope: 'workspace-write',
+      approval: 'auto-workspace',
+    });
+    // 完整权限默认仍保留逐次审批，且二次确认必须显式带上。
+    expect(presetPolicyCommand(policy, 'full-access', true)).toEqual({
+      scope: 'full-access',
+      approval: 'ask',
+      networkPolicy: 'ask',
+      expectedRevision: 7,
+      confirmFullAccess: true,
+    });
+  });
+
+  it('没有二次确认时不出现 confirmFullAccess 字段，绝不静默跳过', () => {
+    expect(presetPolicyCommand(policy, 'full-access')).not.toHaveProperty('confirmFullAccess');
+  });
+});
+
+describe('输入框的自动收起', () => {
+  it('点输入框外收起；点输入框内或聊天入口不收起', () => {
+    expect(composerDismisses({ source: 'press' })).toBe(true);
+    expect(composerDismisses({ source: 'press', insideComposer: true })).toBe(false);
+    expect(composerDismisses({ source: 'press', chatEntry: true })).toBe(false);
+  });
+
+  it('窗口失焦收起，但系统文件框开着时不收起', () => {
+    expect(composerDismisses({ source: 'blur' })).toBe(true);
+    expect(composerDismisses({ source: 'blur', filePickerOpen: true })).toBe(false);
+  });
+});
+
+describe('桌宠物理互动上报', () => {
+  const bounds = { x: 100, y: 300, width: 200, height: 260 };
+  const held = { dragging: true, locomotion: 'still', bounds } as const;
+  const released = { ...held, dragging: false };
+
+  function make(live = true, connectionId = 'B') {
+    const sent: CompanionPetInteractionCommand[] = [];
+    let now = 1_000;
+    let seq = 0;
+    const reporter = new PetInteractionReporter({
+      sink: {
+        send: (command) => {
+          sent.push(command);
+        },
+      },
+      now: () => now,
+      newId: () => `cmd-${(seq += 1)}`,
+    });
+    reporter.syncConnection(connectionId, live);
+    return {
+      reporter,
+      sent,
+      frame: (snapshot: Parameters<PetInteractionReporter['onSnapshot']>[0]) =>
+        reporter.onSnapshot(snapshot, true),
+      touch: (kind: 'poke' | 'pat') => {
+        reporter.beginPress();
+        reporter.reportGesture(kind);
+      },
+      advance: (ms: number) => {
+        now += ms;
+      },
+    };
+  }
+
+  it('没连上 Agent 时一条都不发', () => {
+    const { reporter, sent, frame, touch } = make(false);
+    touch('poke');
+    reporter.beginPress();
+    frame(held);
+    expect(sent).toEqual([]);
+  });
+
+  it('静止短按只报 poke', () => {
+    const { reporter, sent, frame } = make();
+    reporter.beginPress();
+    frame(held);
+    frame(released);
+    reporter.reportGesture('poke');
+    expect(sent).toEqual([{ commandId: 'cmd-1', kind: 'poke' }]);
+  });
+
+  it('拖拽超过位移阈值后只报一次 grab，松手再报 move', () => {
+    const { reporter, sent, advance, frame } = make();
+    reporter.beginPress();
+    frame(held);
+    frame({ ...held, bounds: { ...bounds, x: bounds.x + DRAG_SLOP_DIP } });
+    expect(sent).toEqual([]);
+    frame({ ...held, bounds: { ...bounds, x: 110 } });
+    advance(PET_INTERACTION_MIN_GAP_MS);
+    frame({ ...held, bounds: { ...bounds, x: 120 } });
+    reporter.dragEnded(120, 300, false);
+    frame({ ...released, bounds: { ...bounds, x: 120 } });
+    expect(sent).toEqual([
+      { commandId: 'cmd-1', kind: 'grab' },
+      { commandId: 'cmd-2', kind: 'move', x: 120, y: 300 },
+    ]);
+  });
+
+  it('同类 600ms 内只报一次，不同类互不影响', () => {
+    const { sent, advance, touch } = make();
+    touch('pat');
+    advance(PET_INTERACTION_MIN_GAP_MS - 1);
+    touch('pat');
+    expect(sent).toHaveLength(1);
+    touch('poke');
+    expect(sent).toHaveLength(2);
+    advance(1);
+    touch('pat');
+    expect(sent).toHaveLength(3);
+  });
+
+  it('拖动落点报整数屏幕坐标；空中松手等落地后按落地坐标报 throw', () => {
+    const { reporter, sent, frame, advance } = make();
+    reporter.beginPress();
+    frame(held);
+    frame({ ...held, bounds: { ...bounds, x: 120 } });
+    reporter.dragEnded(120.4, 300.6, false);
+    frame(released);
+    expect(sent).toEqual([
+      { commandId: 'cmd-1', kind: 'grab' },
+      { commandId: 'cmd-2', kind: 'move', x: 120, y: 301 },
+    ]);
+
+    advance(PET_INTERACTION_MIN_GAP_MS);
+    reporter.beginPress();
+    frame(held);
+    frame({ ...held, bounds: { ...bounds, x: 150 } });
+    reporter.dragEnded(150.2, 130.8, true);
+    expect(sent).toHaveLength(3);
+    frame({
+      dragging: false,
+      locomotion: 'falling',
+      bounds: { ...bounds, x: 160, y: 150 },
+    });
+    expect(sent).toHaveLength(3);
+    frame({
+      dragging: false,
+      locomotion: 'still',
+      bounds: { ...bounds, x: 168, y: 400 },
+    });
+    expect(sent).toEqual([
+      { commandId: 'cmd-1', kind: 'grab' },
+      { commandId: 'cmd-2', kind: 'move', x: 120, y: 301 },
+      { commandId: 'cmd-3', kind: 'grab' },
+      { commandId: 'cmd-4', kind: 'throw', x: 168, y: 400 },
+    ]);
+  });
+
+  it('还没落地又开始新拖拽：挂起的 throw 作废，绝不误报', () => {
+    const { reporter, sent, frame } = make();
+    reporter.beginPress();
+    frame(held);
+    reporter.dragEnded(150, 130, true);
+    frame({ ...released, locomotion: 'falling' });
+    reporter.beginPress();
+    frame(held);
+    frame(released);
+    expect(sent.map((command) => command.kind)).toEqual(['grab']);
+  });
+
+  it.each([
+    {
+      cause: '换到 C',
+      change: (reporter: PetInteractionReporter) => reporter.syncConnection('C', true),
+    },
+    {
+      cause: 'B 断线后重连',
+      change: (reporter: PetInteractionReporter) => {
+        reporter.syncConnection('B', false);
+        reporter.syncConnection('B', true);
+      },
+    },
+  ])('在 B 松手后$cause，落地丢弃旧 throw 并重置节流', ({ change }) => {
+    const { reporter, sent, frame, touch } = make();
+    touch('poke');
+    reporter.beginPress();
+    frame(held);
+    frame({ ...held, bounds: { ...bounds, x: 150 } });
+    reporter.dragEnded(150, 130, true);
+    frame({ ...released, locomotion: 'falling' });
+    change(reporter);
+    frame(released);
+    touch('poke');
+    expect(sent.map((command) => command.kind)).toEqual(['poke', 'grab', 'poke']);
+  });
+
+  it('拖拽中换连接，后续位移和松手都不属于新连接', () => {
+    const { reporter, sent, frame } = make();
+    reporter.beginPress();
+    frame(held);
+    reporter.syncConnection('C', true);
+    frame({ ...held, bounds: { ...bounds, x: 150 } });
+    reporter.dragEnded(200, 300, false);
+    frame(released);
+    expect(sent).toEqual([]);
+    reporter.beginPress();
+    frame(held);
+    frame({ ...held, bounds: { ...bounds, x: 200 } });
+    expect(sent.map((command) => command.kind)).toEqual(['grab']);
+  });
+
+  it.each([false, true])('在 A 按下而首帧到达前换到 B，松手下落=%s 时 B 收不到互动', (falling) => {
+    const { reporter, sent, frame } = make(true, 'A');
+    reporter.beginPress();
+    reporter.syncConnection('B', true);
+    frame(held);
+    const moved = { ...bounds, x: bounds.x + 10 };
+    frame({ ...held, bounds: moved });
+    reporter.dragEnded(moved.x, moved.y, falling);
+    frame({ ...released, bounds: moved, locomotion: falling ? 'falling' : 'still' });
+    frame(released);
+    expect(sent).toEqual([]);
+  });
+
+  it.each(['poke', 'pat'] as const)('离线按下后连上 Agent，松手丢弃 %s', (kind) => {
+    const { reporter, sent } = make(false);
+    reporter.beginPress();
+    reporter.syncConnection('B', true);
+    reporter.reportGesture(kind);
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    { x: 110, locomotion: 'still', kinds: ['grab', 'move'] },
+    { x: 110, locomotion: 'falling', kinds: ['grab', 'throw'] },
+    { x: 100, locomotion: 'still', kinds: ['poke'] },
+  ] as const)('松手帧 x=$x locomotion=$locomotion 上报 $kinds', ({ x, locomotion, kinds }) => {
+    const { reporter, sent, frame } = make();
+    let press: PressRecord | null = {
+      at: 0,
+      before: bounds,
+      startedDrag: true,
+      dragBounds: null,
+      zone: 'body',
+    };
+    const session = createPetInteractionSession({
+      collectHitShapes: () => [],
+      setInteraction: vi.fn(),
+      beginDrag: vi.fn(),
+      endDrag: vi.fn(),
+      onDraggingChange: vi.fn(),
+      isUnmounting: () => false,
+    });
+    const ctx = {
+      readPress: () => press,
+      writePress: (next: PressRecord | null) => {
+        press = next;
+      },
+      readSession: () => session,
+      recordGesture: (gesture: string) => {
+        if (gesture === 'poke') reporter.reportGesture(gesture);
+      },
+      recordDrag: (input: { x: number; y: number; falling: boolean }) =>
+        reporter.dragEnded(input.x, input.y, input.falling),
+      now: () => 200,
+    };
+    const deliver = (snapshot: Parameters<typeof processDragSnapshot>[0]): void => {
+      processDragSnapshot(snapshot, ctx);
+      frame(snapshot);
+    };
+    reporter.beginPress();
+    session.begin({ button: 0, pointerId: 1 }, null);
+    deliver(held);
+    expect(sent).toEqual([]);
+    session.end('pointerup');
+    deliver({ ...released, locomotion, bounds: { ...bounds, x } });
+    if (locomotion === 'falling') {
+      expect(sent.map((command) => command.kind)).toEqual(['grab']);
+      deliver(released);
+    }
+    expect(sent.map((command) => command.kind)).toEqual(kinds);
+    expect(sent.map((command) => command.commandId)).toEqual(
+      kinds.map((_, index) => `cmd-${index + 1}`),
     );
-    expect(tag(entry, 'pet-composer-voice-setup')).toContain('type="button"');
-    expect(entry).toContain('>' + PET_COPY.voiceSetup + '</button>');
-    // 只有入口、没有控制器时不该画语音采集区。
-    expect(entry).not.toContain('data-testid="voice-input"');
-  });
-
-  it('补配面板复用语音配置，只有保存和关闭，没有首用的「跳过」', () => {
-    const panel = markup(<VoiceSetupPanel companion={companion} onDone={() => {}} />);
-    expect(tag(panel, 'pet-voice-panel')).toContain(`aria-label="${PET_COPY.voiceSetup}"`);
-    expect(tag(panel, 'pet-voice-close')).toContain(`aria-label="${PET_COPY.voiceSetupClose}"`);
-    expect(panel).toContain(PET_COPY.firstRunVoiceAsrEnable);
-    expect(panel).toContain(PET_COPY.firstRunVoiceTtsEnable);
-    // 还没读到配置、也没测试过，保存必须按不动。
-    expect(panel).toContain('disabled=""');
-    expect(panel).toContain('>' + PET_COPY.firstRunVoiceSave + '</button>');
-    expect(panel).not.toContain('>' + PET_COPY.firstRunVoiceSkip + '</button>');
+    session.dispose();
   });
 });
 
@@ -930,6 +1366,7 @@ describe('首用语音的模型字段', () => {
     // 与契约上限一致：超过 128 字符的模型 ID 本来就存不进去。
     expect(field).toMatch(/maxlength="128"/i);
     expect(field).not.toContain('disabled');
+    expect(field).toContain(`aria-label="${PET_COPY.firstRunVoiceModel}"`);
     expect(html).toContain(PET_COPY.firstRunVoiceModelPlaceholder);
     expect(html).not.toContain('<option');
   });
@@ -946,8 +1383,12 @@ describe('首用语音的模型字段', () => {
         typeof VoiceModelField
       >[0]['candidates'],
     });
-    const options = [...html.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
-    expect(options).toEqual(['saved/model', 'catalog/model']);
+    // 建议不再走 Windows 原生 datalist：自定义组合框把候选留在气泡内联抽屉里。
+    expect(html).not.toContain('<datalist');
+    expect(html).not.toContain('<option');
+    expect(html).toContain('aria-label="展开候选模型"');
+    expect(html).toContain('title="展开候选模型"');
+    expect(html).toContain('aria-controls="pet-voice-models-asr"');
   });
 
   it('测试进行中整个字段按不动', () => {
@@ -1468,6 +1909,7 @@ describe('Must-Fix #5：按松手快照的最终坐标分类', () => {
       zone: 'body',
     };
     const recorded: Array<[string, string | null]> = [];
+    const dragged: Array<{ x: number; y: number; falling: boolean }> = [];
     const ctx = {
       readPress: () => press,
       writePress: (next: PressRecord | null) => {
@@ -1476,6 +1918,9 @@ describe('Must-Fix #5：按松手快照的最终坐标分类', () => {
       readSession: () => session,
       recordGesture: (gesture: string, zone: 'head' | 'body' | null) => {
         recorded.push([gesture, zone]);
+      },
+      recordDrag: (input: { x: number; y: number; falling: boolean }) => {
+        dragged.push(input);
       },
       now: () => 200,
     };
@@ -1494,8 +1939,52 @@ describe('Must-Fix #5：按松手快照的最终坐标分类', () => {
     );
     processDragSnapshot({ dragging: false, locomotion: 'still', bounds: before }, ctx);
 
-    expect(recorded).toEqual([['drag', 'body']]);
+    // 拖动只走落点通道：松手坐标是 x=110，贴地帧不会把它覆写成 x=100。
+    expect(dragged).toEqual([{ x: 110, y: 300, falling: false }]);
+    expect(recorded).toEqual([]);
     expect(press).toBeNull();
+    session.dispose();
+  });
+
+  it('松手时还在空中：先挂起，落地帧按真实坐标报 throw', () => {
+    const target = { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() };
+    const session = createPetInteractionSession({
+      collectHitShapes: () => [],
+      setInteraction: vi.fn(),
+      beginDrag: vi.fn(),
+      endDrag: vi.fn(),
+      onDraggingChange: vi.fn(),
+      isUnmounting: () => false,
+    });
+    let press: PressRecord | null = {
+      at: 0,
+      before,
+      startedDrag: true,
+      dragBounds: null,
+      zone: 'body',
+    };
+    const dragged: Array<{ x: number; y: number; falling: boolean }> = [];
+    const ctx = {
+      readPress: () => press,
+      writePress: (next: PressRecord | null) => {
+        press = next;
+      },
+      readSession: () => session,
+      recordGesture: vi.fn(),
+      recordDrag: (input: { x: number; y: number; falling: boolean }) => {
+        dragged.push(input);
+      },
+      now: () => 200,
+    };
+    session.begin({ button: 0, pointerId: 1 }, target);
+    processDragSnapshot({ dragging: true, locomotion: 'still', bounds: before }, ctx);
+    press = { ...press!, releasedAt: 200 };
+    session.end('pointerup');
+    processDragSnapshot(
+      { dragging: false, locomotion: 'falling', bounds: { ...before, x: 140, y: 120 } },
+      ctx,
+    );
+    expect(dragged).toEqual([{ x: 140, y: 120, falling: true }]);
     session.dispose();
   });
 });
@@ -1728,6 +2217,234 @@ describe('边界2：StrictMode 下会话可重复初始化', () => {
   });
 });
 
+describe('桌宠回复气泡的连接基线', () => {
+  const user: CompanionMessage = {
+    id: 'user-1',
+    role: 'user',
+    text: '你好',
+    createdAt: 1,
+    inputId: null,
+    taskId: null,
+  };
+  const historical: CompanionMessage = {
+    ...user,
+    id: 'historical',
+    role: 'assistant',
+    text: '<happy>历史回复',
+    createdAt: 2,
+  };
+  const fresh: CompanionMessage = {
+    ...historical,
+    id: 'fresh',
+    text: '新回复',
+    createdAt: 3,
+    materials: [
+      {
+        id: 'fresh-file',
+        kind: 'file',
+        name: '新附件.md',
+        mediaType: 'text/markdown',
+        sizeBytes: 6,
+        sha256: 'a'.repeat(64),
+        durationMs: null,
+        audience: { kind: 'owner-private' },
+        originInputIds: [],
+      },
+    ],
+  };
+
+  function snapshot(...messages: CompanionMessage[]): CompanionSnapshot {
+    return {
+      protocolVersion: 1,
+      epoch: 'epoch',
+      cursor: messages.length,
+      now: 4,
+      agent: {
+        id: 'agent',
+        name: '小蓝',
+        profileRevision: 1,
+        harness: 'cortico',
+        mode: 'model',
+        status: 'ready',
+        error: null,
+      },
+      messages,
+      facts: [],
+      tasks: [],
+      plugins: [],
+    };
+  }
+
+  async function mountPet(initial: Partial<DesktopCompanionState> = {}) {
+    let state: DesktopCompanionState = {
+      version: 1,
+      revision: 1,
+      source: 'ready',
+      mode: 'local-host',
+      localAgent: { phase: 'running', error: null },
+      baseUrl: '',
+      configRevision: 1,
+      connectionId: 'c1',
+      phase: 'live',
+      confirmedAt: 1,
+      snapshot: snapshot(user, historical),
+      pending: [],
+      error: null,
+      ...initial,
+    };
+    let changed = (): void => {};
+    const companionBridge = {
+      version: 1,
+      getState: async () => ({ ok: true, value: state }),
+      onChanged: (listener) => {
+        changed = listener;
+        return () => {};
+      },
+      getDeploymentChoice: async () => ({ ok: true, value: { mode: 'local', timestamp: 1 } }),
+      onDeploymentChoiceChanged: () => () => {},
+    } satisfies Partial<DesktopCompanionBridge>;
+    const petSnapshot: PetSnapshot = {
+      state: 'idle',
+      bounds: { x: 0, y: 0, width: 320, height: 320 },
+      displayId: 1,
+      displayCount: 1,
+      scaleFactor: 1,
+      clickThrough: false,
+      dragging: false,
+      velocityX: 0,
+      velocityY: 0,
+      locomotion: 'still',
+      facing: 'left',
+    };
+    const readPet = async () => ({ ok: true, value: petSnapshot }) as const;
+    const petBridge: PetPrototypeBridge = {
+      version: 1,
+      getSnapshot: readPet,
+      setInteraction: readPet,
+      beginDrag: readPet,
+      endDrag: readPet,
+      walkTo: readPet,
+      stopWalk: readPet,
+      previewState: readPet,
+      quit: async () => ({ ok: true, value: null }),
+      onSnapshot: () => () => {},
+    };
+    vi.stubGlobal('window', {
+      petCompanion: companionBridge,
+      matchMedia: () => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    mount(<PetApp bridge={petBridge} />);
+    await flush();
+    return async (update: Partial<DesktopCompanionState>) => {
+      state = { ...state, ...update, revision: state.revision + 1 };
+      changed();
+      await flush();
+    };
+  }
+
+  afterEach(() => {
+    mount(<div />);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('启动时跳过已保存的助手回复，形象维持待机', async () => {
+    const playback = vi.spyOn(avatarScriptPlayer, 'runPlayback');
+    await mountPet();
+    expect(maybeTestId('pet-bubble')).toBeNull();
+    expect(byTestId('pet-stage').props['data-state']).toBe('idle');
+    expect(playback).not.toHaveBeenCalled();
+  });
+
+  it('连接中的空快照之后，首份快照仍作为历史记录', async () => {
+    const playback = vi.spyOn(avatarScriptPlayer, 'runPlayback');
+    const publish = await mountPet({ phase: 'connecting', snapshot: null });
+    await publish({ phase: 'live', snapshot: snapshot(user, historical) });
+    expect(maybeTestId('pet-bubble')).toBeNull();
+    expect(byTestId('pet-stage').props['data-state']).toBe('idle');
+    expect(playback).not.toHaveBeenCalled();
+  });
+
+  it('同一连接的新回复显示正文和附件，剧本只启动一次', async () => {
+    const playback = vi.spyOn(avatarScriptPlayer, 'runPlayback');
+    const publish = await mountPet();
+    await publish({ snapshot: snapshot(user, historical, fresh) });
+    const text = textOf([byTestId('pet-bubble')]);
+    expect(text).toContain(fresh.text);
+    expect(text).toContain('新附件.md');
+    await publish({ snapshot: snapshot(user, historical, fresh) });
+    expect(playback).toHaveBeenCalledTimes(1);
+  });
+
+  it('首份快照没有消息时，仍显示随后到达的第一条助手回复', async () => {
+    const publish = await mountPet({ snapshot: snapshot() });
+    expect(maybeTestId('pet-bubble')).toBeNull();
+    await publish({ snapshot: snapshot(user, fresh) });
+    expect(textOf([byTestId('pet-bubble')])).toContain(fresh.text);
+  });
+
+  it('切换连接时跳过对方历史回复，再播放该连接的新回复', async () => {
+    const playback = vi.spyOn(avatarScriptPlayer, 'runPlayback');
+    const publish = await mountPet();
+    await publish({ snapshot: snapshot(user, historical, fresh) });
+    expect(textOf([byTestId('pet-bubble')])).toContain(fresh.text);
+
+    const remoteHistory = { ...historical, id: 'remote-history' };
+    await publish({ connectionId: 'c2', mode: 'remote', snapshot: snapshot(remoteHistory) });
+    expect(maybeTestId('pet-bubble')).toBeNull();
+    expect(playback).toHaveBeenCalledTimes(1);
+    await publish({ snapshot: snapshot(remoteHistory, fresh) });
+    expect(textOf([byTestId('pet-bubble')])).toContain(fresh.text);
+    expect(playback).toHaveBeenCalledTimes(2);
+  });
+
+  it('断开连接后隐藏保留的回复，仍显示真实错误', async () => {
+    const publish = await mountPet();
+    await publish({ error: makeError('unavailable') });
+    expect(textOf([byTestId('pet-bubble')])).toContain('连接问题');
+    await publish({ error: null, snapshot: snapshot(user, historical, fresh) });
+    expect(textOf([byTestId('pet-bubble')])).toContain(fresh.text);
+    await publish({ connectionId: null, phase: 'idle' });
+    expect(maybeTestId('pet-bubble')).toBeNull();
+  });
+
+  it.each(['agentId', 'epoch'])('同一连接更换 %s 时跳过带附件和剧本的历史回复', async (changed) => {
+    const playback = vi.spyOn(avatarScriptPlayer, 'runPlayback');
+    const publish = await mountPet();
+    const history = { ...fresh, id: 'replacement-history', text: '<happy>另一位助手的历史回复' };
+    const replacement = snapshot(history);
+    await publish({
+      snapshot: {
+        ...replacement,
+        agent: {
+          ...replacement.agent,
+          id: changed === 'agentId' ? 'agent-b' : replacement.agent.id,
+        },
+        epoch: changed === 'epoch' ? 'epoch-b' : replacement.epoch,
+      },
+    });
+    expect(maybeTestId('pet-bubble')).toBeNull();
+    expect(maybeTestId('pet-reply-materials')).toBeNull();
+    expect(playback).not.toHaveBeenCalled();
+  });
+
+  it('同一 Agent 重连时保留回复基线，离线期间仍显示错误', async () => {
+    const playback = vi.spyOn(avatarScriptPlayer, 'runPlayback');
+    const publish = await mountPet();
+    await publish({ phase: 'offline', snapshot: null, error: makeError('unavailable') });
+    expect(textOf([byTestId('pet-bubble')])).toContain('连接问题');
+    await publish({ phase: 'live', error: null, snapshot: snapshot(user, historical, fresh) });
+    expect(textOf([byTestId('pet-bubble')])).toContain(fresh.text);
+    expect(playback).toHaveBeenCalledOnce();
+  });
+});
+
 describe('页面骨架', () => {
   it('无桥时渲染角色与实际错误，菜单和输入框保持关闭', () => {
     const html = markup(<PetApp bridge={null} />);
@@ -1763,6 +2480,21 @@ describe('页面骨架', () => {
     expect(withoutNamespace).not.toMatch(/https?:\/\//);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('@import');
+  });
+
+  it('CSP 允许 blob: 缩略图，其余来源仍锁死在本地', () => {
+    const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+    const policy = /content="([^"]+)"/.exec(html)?.[1] ?? '';
+    // 附件缩略图是 URL.createObjectURL 生成的 blob:，不放开就整块空白。
+    expect(policy).toContain('img-src ');
+    expect(policy).toMatch(/img-src[^;]*\bblob:/);
+    expect(policy).toMatch(/img-src[^;]*'self'/);
+    expect(policy).toMatch(/img-src[^;]*data:/);
+    expect(policy).toMatch(/img-src[^;]*pet-avatar:/);
+    // 只放开图片：脚本、连接与默认来源不能被顺手放宽。
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("connect-src 'none'");
+    expect(policy).toContain("script-src 'self'");
   });
 });
 

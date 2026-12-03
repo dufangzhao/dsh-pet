@@ -13,9 +13,20 @@
  * 桥缺失是真实状态（这台机器没有这条通道），不画假数据，也不本地造一个连接。
  */
 import type {
+  AgentApprovalDecisionCommand,
+  DesktopAgentPolicyUpdateRequest,
+  AgentPermissionPolicyView,
+  AgentPromptAnswerCommand,
+  AgentSkillCatalogView,
+  AgentSkillToggleCommand,
   AvatarPromptVocab,
+  CompanionImageCatalog,
   CompanionMagpieCatalog,
   CompanionMagpieSource,
+  CompanionMaterialRef,
+  CompanionModelCredentialCommand,
+  CompanionModelFetchCommand,
+  CompanionModelFetchResult,
   CompanionModelSaveCommand,
   CompanionModelTestCommand,
   CompanionModelView,
@@ -25,9 +36,11 @@ import type {
   CompanionMemoryView,
   CompanionProfileSaveCommand,
   CompanionProfileView,
+  CompanionPetInteractionCommand,
   CompanionTask,
   DesktopArtifactSave,
   DeploymentChoice,
+  DesktopCompanionAgentBridge,
   DesktopCompanionBridge,
   DesktopCompanionState,
   DesktopSpeechBridge,
@@ -52,8 +65,9 @@ import {
   appliedMagpieBinding,
   isLiveLocalAgent,
   sameModelBinding,
-  verifiesMagpieModel,
+  verifiesModelProof,
   type MagpieModelProof,
+  type ModelSetupProof,
 } from './magpie-model.js';
 
 /** 一次动作的真实结论；只有 accepted 允许清草稿。 */
@@ -109,7 +123,53 @@ function readBridge(): DesktopCompanionBridge | null {
     : null;
 }
 
-export interface CompanionView {
+/**
+ * WP7a 新增的 Agent 桥动作。
+ *
+ * 单独成组是为了让 `CompanionView` 保持向后兼容：旧消费方（已有的设置页测试替身）
+ * 只实现了原有动作，不必被迫补齐这些入口。`useCompanion()` 返回的
+ * `CompanionAgentView` 保证它们全部存在，桌宠与新设置页直接用。
+ */
+export interface CompanionAgentActions {
+  recordPetInteraction(command: CompanionPetInteractionCommand): Promise<Result<null>>;
+  /** 上传一个待发送附件；返回的 id 才是发送时能引用的材料身份。 */
+  uploadMaterial(input: {
+    name: string;
+    mediaType: string;
+    bytes: Uint8Array;
+  }): Promise<Result<CompanionMaterialRef>>;
+  /** 改 Agent 权限；`workspaceRoot` 由 Main 按本机目录选择器给出，渲染层不填路径。 */
+  updateAgentPolicy(
+    command: DesktopAgentPolicyUpdateRequest['command'],
+    expected?: Pick<DesktopAgentPolicyUpdateRequest, 'expectedAgentId' | 'expectedEpoch'>,
+  ): Promise<Result<AgentPermissionPolicyView>>;
+  /** 原生目录选择；用户取消时 value 为 null，不是错误。 */
+  pickWorkspaceDirectory(input: {
+    expectedRevision: number;
+    promptId?: string;
+  }): Promise<Result<AgentPermissionPolicyView | null>>;
+  useDefaultWorkspace(expectedRevision: number): Promise<Result<AgentPermissionPolicyView>>;
+  decideAgentApproval(command: AgentApprovalDecisionCommand): Promise<Result<null>>;
+  answerAgentPrompt(
+    command: Omit<AgentPromptAnswerCommand, 'workspacePath'>,
+  ): Promise<Result<null>>;
+  readSkills(): Promise<Result<AgentSkillCatalogView>>;
+  rescanSkills(): Promise<Result<AgentSkillCatalogView>>;
+  toggleSkill(command: AgentSkillToggleCommand): Promise<Result<AgentSkillCatalogView>>;
+  openUserSkillsDirectory(): Promise<Result<null>>;
+  fetchModels(command: CompanionModelFetchCommand): Promise<Result<CompanionModelFetchResult>>;
+  /**
+   * 写/清自定义供应商的 API Key。
+   *
+   * 命令原样过桥，渲染层不留存、不回显、不写日志：明文只在这一次调用里存在。
+   */
+  writeModelCredential(
+    command: CompanionModelCredentialCommand,
+  ): Promise<Result<CompanionModelView>>;
+  readImageCatalog(): Promise<Result<CompanionImageCatalog>>;
+}
+
+export interface CompanionView extends Partial<CompanionAgentActions> {
   /** 桥存在时为 true；false 就是这台机器没有连接通道。 */
   available: boolean;
   /** 最近一次成功读取的状态；读取失败时保留上一份。 */
@@ -130,7 +190,18 @@ export interface CompanionView {
   start(): Promise<CompanionResult>;
   reconnect(): Promise<CompanionResult>;
   disconnect(): Promise<CompanionResult>;
-  send(commandId: string, text: string, avatarVocab?: AvatarPromptVocab): Promise<CompanionResult>;
+  /**
+   * 发送一句话。
+   *
+   * `materialIds` 与 `skillHint` 只在调用方真的给出时才出现：没有附件就不带空数组，
+   * 没选技能就不带空串，服务端看到的是「没有这条字段」而不是「空值」。
+   */
+  send(
+    commandId: string,
+    text: string,
+    avatarVocab?: AvatarPromptVocab,
+    options?: { readonly materialIds?: readonly string[]; readonly skillHint?: string },
+  ): Promise<CompanionResult>;
   stopTask(commandId: string, taskId: string): Promise<CompanionResult>;
   stopForeground(): Promise<CompanionResult>;
   /**
@@ -155,7 +226,7 @@ export interface CompanionView {
     command: CompanionModelTestCommand,
     proof?: MagpieModelProof,
   ): Promise<Result<CompanionModelView>>;
-  completeAgentSetup(proof?: MagpieModelProof): Promise<Result<DeploymentChoice>>;
+  completeAgentSetup(proof?: ModelSetupProof): Promise<Result<DeploymentChoice>>;
   /** 语音步骤收尾：`connectionId` 是进入语音步骤时捕获的那个本地连接，不是此刻的连接。 */
   completeLocalVoiceSetup(connectionId: string): Promise<Result<DeploymentChoice>>;
   /** 语音设置：与文字模型分开的一份，保存它不改连接也不重建 Core。 */
@@ -184,7 +255,10 @@ export interface CompanionView {
   clearNotice(): void;
 }
 
-export function useCompanion(): CompanionView {
+/** 真实 hook 一定实现了 WP7a 的全部动作；旧消费方仍可以只依赖 CompanionView。 */
+export type CompanionAgentView = CompanionView & CompanionAgentActions;
+
+export function useCompanion(): CompanionAgentView {
   const bridgeRef = useRef<DesktopCompanionBridge | null>(readBridge());
   const [state, setState] = useState<DesktopCompanionState | null>(null);
   const [loading, setLoading] = useState(bridgeRef.current !== null);
@@ -386,6 +460,7 @@ export function useCompanion(): CompanionView {
       commandId: string,
       text: string,
       avatarVocab?: AvatarPromptVocab,
+      options?: { readonly materialIds?: readonly string[]; readonly skillHint?: string },
     ): Promise<CompanionResult> => {
       const current = state;
       if (current === null || current.connectionId === null)
@@ -400,6 +475,10 @@ export function useCompanion(): CompanionView {
             text,
             // 词表只描述当前形象能演什么；没有形象包时整条字段不出现。
             ...(avatarVocab === undefined ? {} : { avatarVocab }),
+            ...(options?.materialIds === undefined || options.materialIds.length === 0
+              ? {}
+              : { materialIds: options.materialIds }),
+            ...(options?.skillHint === undefined ? {} : { skillHint: options.skillHint }),
           }),
         target,
       );
@@ -476,6 +555,37 @@ export function useCompanion(): CompanionView {
       if (settleTarget(latest.current, target) === 'stale')
         return { ok: false, error: makeError('stale-owner', false) };
       const result = await call(bridge, target);
+      if ((await settle(bridge, target)) === 'stale')
+        return { ok: false, error: makeError('stale-owner', false) };
+      return result;
+    },
+    [settle, connectionId],
+  );
+
+  type AgentBridge = DesktopCompanionBridge & DesktopCompanionAgentBridge;
+
+  /**
+   * WP7a 的 Agent 动作走同一条换代栅栏。
+   *
+   * 老 Main 可能没有这些通道：调用会抛（方法不存在），这里统一记成 not-ready，
+   * 而不是让异常冒到界面或假装成功。栅栏与 readWith 完全一致。
+   */
+  const readAgentWith = useCallback(
+    async <T>(
+      call: (bridge: AgentBridge, connectionId: string) => Promise<Result<T>>,
+    ): Promise<Result<T>> => {
+      const bridge = bridgeRef.current;
+      const target = connectionId;
+      if (bridge === null || target === null)
+        return { ok: false, error: makeError('not-ready', false) };
+      if (settleTarget(latest.current, target) === 'stale')
+        return { ok: false, error: makeError('stale-owner', false) };
+      let result: Result<T>;
+      try {
+        result = await call(bridge as AgentBridge, target);
+      } catch {
+        result = { ok: false, error: makeError('not-ready') };
+      }
       if ((await settle(bridge, target)) === 'stale')
         return { ok: false, error: makeError('stale-owner', false) };
       return result;
@@ -574,7 +684,7 @@ export function useCompanion(): CompanionView {
     [readWith],
   );
   const completeAgentSetup = useCallback(
-    async (proof?: MagpieModelProof): Promise<Result<DeploymentChoice>> => {
+    async (proof?: ModelSetupProof): Promise<Result<DeploymentChoice>> => {
       const matches = () => {
         const current = latest.current;
         if (
@@ -584,8 +694,10 @@ export function useCompanion(): CompanionView {
           current.connectionId !== state.connectionId
         )
           return false;
+        // 本地 Step 2 收口只认「真实网络测试通过、且绑定没变」；
+        // Magpie 与手动自定义供应商走同一条判定，不再只认 Magpie。
         return proof
-          ? isLiveLocalAgent(current) && verifiesMagpieModel(current.snapshot?.model, proof)
+          ? isLiveLocalAgent(current) && verifiesModelProof(current.snapshot?.model, proof)
           : current.mode === 'remote' &&
               current.baseUrl === state.baseUrl &&
               current.configRevision === state.configRevision;
@@ -604,6 +716,104 @@ export function useCompanion(): CompanionView {
       return matches() ? result : { ok: false, error: makeError('stale-owner') };
     },
     [readWith, state],
+  );
+
+  const recordPetInteraction = useCallback(
+    (command: CompanionPetInteractionCommand) =>
+      readAgentWith((bridge, connectionId) =>
+        bridge.recordPetInteraction({ connectionId, command }),
+      ),
+    [readAgentWith],
+  );
+  const uploadMaterial = useCallback(
+    (input: { name: string; mediaType: string; bytes: Uint8Array }) =>
+      readAgentWith((bridge, connectionId) => bridge.uploadMaterial({ connectionId, ...input })),
+    [readAgentWith],
+  );
+  const updateAgentPolicy = useCallback<NonNullable<CompanionView['updateAgentPolicy']>>(
+    (command, expected) =>
+      readAgentWith((bridge, connectionId) =>
+        bridge.updateAgentPolicy({ connectionId, command, ...expected }),
+      ),
+    [readAgentWith],
+  );
+  const pickWorkspaceDirectory = useCallback(
+    (input: { expectedRevision: number; promptId?: string }) =>
+      readAgentWith((bridge, connectionId) =>
+        bridge.pickWorkspaceDirectory({ connectionId, ...input }),
+      ),
+    [readAgentWith],
+  );
+  const useDefaultWorkspace = useCallback(
+    (expectedRevision: number) =>
+      readAgentWith(async (bridge, connectionId): Promise<Result<AgentPermissionPolicyView>> => {
+        // `useDefaultWorkspace` 在契约里是可选通道：老 Main 没有它时如实报 not-ready。
+        const call = bridge.useDefaultWorkspace;
+        return call === undefined
+          ? { ok: false, error: makeError('not-ready') }
+          : call({ connectionId, expectedRevision });
+      }),
+    [readAgentWith],
+  );
+  const decideAgentApproval = useCallback(
+    (command: AgentApprovalDecisionCommand) =>
+      readAgentWith((bridge, connectionId) =>
+        bridge.decideAgentApproval({ connectionId, command }),
+      ),
+    [readAgentWith],
+  );
+  const answerAgentPrompt = useCallback(
+    (command: Omit<AgentPromptAnswerCommand, 'workspacePath'>) =>
+      readAgentWith((bridge, connectionId) => bridge.answerAgentPrompt({ connectionId, command })),
+    [readAgentWith],
+  );
+  const readSkills = useCallback(
+    () => readAgentWith((bridge, connectionId) => bridge.readSkills({ connectionId })),
+    [readAgentWith],
+  );
+  const rescanSkills = useCallback(
+    () =>
+      readAgentWith((bridge, connectionId) => {
+        const call = bridge.rescanSkills;
+        return call === undefined
+          ? Promise.resolve({ ok: false as const, error: makeError('not-ready', false) })
+          : call({ connectionId });
+      }),
+    [readAgentWith],
+  );
+  const toggleSkill = useCallback(
+    (command: AgentSkillToggleCommand) =>
+      readAgentWith((bridge, connectionId) => bridge.toggleSkill({ connectionId, command })),
+    [readAgentWith],
+  );
+  const openUserSkillsDirectory = useCallback(
+    () => readAgentWith((bridge, connectionId) => bridge.openUserSkillsDirectory({ connectionId })),
+    [readAgentWith],
+  );
+  const fetchModels = useCallback(
+    (command: CompanionModelFetchCommand) =>
+      readAgentWith((bridge, connectionId) => bridge.fetchModels({ connectionId, command })),
+    [readAgentWith],
+  );
+  const writeModelCredential = useCallback(
+    (command: CompanionModelCredentialCommand) =>
+      readAgentWith(async (bridge, connectionId): Promise<Result<CompanionModelView>> => {
+        const call = bridge.writeModelCredential;
+        return call === undefined
+          ? { ok: false, error: makeError('not-ready') }
+          : call({ connectionId, command });
+      }),
+    [readAgentWith],
+  );
+  const readImageCatalog = useCallback(
+    () =>
+      readAgentWith(async (bridge, connectionId): Promise<Result<CompanionImageCatalog>> => {
+        const call = bridge.readImageCatalog;
+        return call === undefined
+          ? { ok: false, error: makeError('not-ready') }
+          : call({ connectionId });
+      }),
+    [readAgentWith],
   );
 
   /**
@@ -789,6 +999,20 @@ export function useCompanion(): CompanionView {
     testModel,
     completeAgentSetup,
     completeLocalVoiceSetup,
+    recordPetInteraction,
+    uploadMaterial,
+    updateAgentPolicy,
+    pickWorkspaceDirectory,
+    useDefaultWorkspace,
+    decideAgentApproval,
+    answerAgentPrompt,
+    readSkills,
+    rescanSkills,
+    toggleSkill,
+    openUserSkillsDirectory,
+    fetchModels,
+    writeModelCredential,
+    readImageCatalog,
     readVoice,
     saveVoiceSettings,
     saveAsrProvider,

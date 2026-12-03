@@ -27,7 +27,7 @@ import type {
 import { makeError } from '@pet/contracts';
 
 import { PET_COPY } from './copy.js';
-import { VoiceSetupPanel, VoiceSetupStep } from './VoiceSetupStep.js';
+import { VoiceSetupStep } from './VoiceSetupStep.js';
 import type { CompanionView } from '../shared/use-companion.js';
 
 const ASR_PROVIDER = 'pet.asr-magpie/magpie';
@@ -246,16 +246,22 @@ function checkboxOf(label: string): VNode {
   );
 }
 
+/** 按钮的可访问名称：有可见文字就用文字，纯图标按钮用 aria-label。 */
+function nameOf(node: VNode): string {
+  const label = node.props['aria-label'];
+  return typeof label === 'string' ? label : textOf(node);
+}
+
 function buttonIn(label: string, text: string): VNode {
   return only(
-    inside(sectionOf(label).children, (node) => node.tag === 'button' && textOf(node) === text),
+    inside(sectionOf(label).children, (node) => node.tag === 'button' && nameOf(node) === text),
     `${label} 的「${text}」`,
   );
 }
 
 function button(text: string): VNode {
   return only(
-    findAll(root, (node) => node.tag === 'button' && textOf(node) === text),
+    findAll(root, (node) => node.tag === 'button' && nameOf(node) === text),
     `「${text}」按钮`,
   );
 }
@@ -392,6 +398,7 @@ interface Backend {
   asrCatalog: VoiceCatalog;
   ttsCatalog: SpeechCatalog;
   calls: { method: string; input?: unknown }[];
+  voiceListeners: (() => void)[];
   speechListeners: (() => void)[];
   asrTest: (input: VoiceConnectionTest) => Result<VoiceView> | Promise<Result<VoiceView>>;
   ttsTest: (input: VoiceConnectionTest) => Result<SpeechView> | Promise<Result<SpeechView>>;
@@ -416,6 +423,7 @@ function makeBackend(
     ...over.tts,
   };
   const backend: Backend = {
+    voiceListeners: [],
     speechListeners: [],
     asr,
     tts,
@@ -495,7 +503,10 @@ function makeBackend(
       record('testTtsConnection', input);
       return backend.ttsTest(input);
     },
-    onVoiceChanged: () => () => {},
+    onVoiceChanged: (listener: () => void) => {
+      backend.voiceListeners.push(listener);
+      return () => {};
+    },
     onSpeechChanged: (listener: () => void) => {
       backend.speechListeners.push(listener);
       return () => {};
@@ -588,17 +599,6 @@ async function mount(
   await flush();
 }
 
-async function mountPanel(backend: Backend, onDone: () => void): Promise<void> {
-  harness.instances.clear();
-  harness.effects.length = 0;
-  harness.current = null;
-  harness.cursor = 0;
-  harness.dirty = true;
-  rootElement = { type: VoiceSetupPanel, props: { companion: backend.companion, onDone } };
-  root = [];
-  await flush();
-}
-
 beforeEach(() => {
   deviceCalls.length = 0;
   stubWindow();
@@ -611,6 +611,79 @@ afterEach(() => {
 // ---------------------------------------------------------------- 用例
 
 describe('首用语音：目录缺目标时手填完整模型 ID', () => {
+  it('候选展开时支持筛选、Escape 收起和方向键选模', async () => {
+    const label = PET_COPY.firstRunVoiceAsrEnable;
+    const alternate = 'fixture/alternate-asr';
+    const backend = makeBackend({ asr: { enabled: true, modelRef: ASR_MODEL } });
+    backend.asrCatalog = {
+      ...backend.asrCatalog,
+      candidates: [ASR_MODEL, alternate].map((modelRef) => ({
+        modelRef,
+        label: modelRef,
+        role: 'asr',
+        classification: 'metadata',
+        protocol: 'mimo-native',
+        selectable: true,
+        reason: null,
+      })),
+    };
+    await mount(backend, async () => true);
+    const open = () => click(buttonIn(label, '展开候选模型'));
+    const options = () => findAll(root, (node) => node.props['role'] === 'option');
+    const values = () => options().map((option) => option.props['data-value']);
+    const press = (key: string) => {
+      const combo = only(
+        inside(sectionOf(label).children, (node) => node.props['className'] === 'cs-combo'),
+        '模型输入与展开按钮的共同容器',
+      );
+      const event = { key, nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      (combo.props['onKeyDown'] as (event: unknown) => void)(event);
+      return event;
+    };
+
+    open();
+    await flush();
+    expect(values()).toEqual([ASR_MODEL, alternate]);
+    const selected = only(
+      options().filter((option) => option.props['aria-selected'] === true),
+      '当前模型',
+    );
+    expect(selected.props['data-value']).toBe(ASR_MODEL);
+    expect(selected.children.some((child) => child.props['className'] === 'cs-check')).toBe(true);
+
+    change(modelInput(label, 'asr'), 'alternate');
+    await flush();
+    expect(values()).toEqual([alternate]);
+    open();
+    await flush();
+    expect(options()).toHaveLength(0);
+    open();
+    await flush();
+    expect(values()).toEqual([ASR_MODEL, alternate]);
+
+    const escape = press('Escape');
+    expect(escape.stopPropagation).toHaveBeenCalledOnce();
+    expect(escape.preventDefault).toHaveBeenCalledOnce();
+    await flush();
+    expect(options()).toHaveLength(0);
+    expect(modelInput(label, 'asr').props['aria-expanded']).toBe(false);
+
+    open();
+    await flush();
+    press('ArrowDown');
+    await flush();
+    const active = only(
+      options().filter((option) => option.props['data-active'] === 'true'),
+      '键盘高亮候选',
+    );
+    expect(active.props['data-value']).toBe(alternate);
+    expect(modelInput(label, 'asr').props['aria-activedescendant']).toBe(active.props['id']);
+    expect(press('Enter').preventDefault).toHaveBeenCalledOnce();
+    await flush();
+    expect(modelInput(label, 'asr').props['value']).toBe(alternate);
+    expect(options()).toHaveLength(0);
+  });
+
   it('目录为空也能手填、保存并只按真实测试结果标记通过', async () => {
     const backend = makeBackend({ asr: { finishMode: 'send' } });
     const onContinue = vi.fn(async () => true);
@@ -868,6 +941,39 @@ describe('首用语音：测试期间的连接状态推送', () => {
 });
 
 describe('首用语音：测试期间的服务推送', () => {
+  it('ASR 测试中解绑并停用供应商，旧的通过回执不能恢复连接', async () => {
+    const label = PET_COPY.firstRunVoiceAsrEnable;
+    const backend = makeBackend({ asr: { enabled: true, modelRef: ASR_MODEL } });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    backend.asrTest = async (input) => {
+      const testedView = makeVoice(backend.asr);
+      await gate;
+      return { ok: true, value: { ...testedView, connectionCheck: passedCheck(input) } };
+    };
+    await mount(backend, async () => true);
+    click(buttonIn(label, PET_COPY.firstRunVoiceTestConnection));
+    await flush();
+    expect(showsText(PET_COPY.firstRunVoiceTesting)).toBe(true);
+    expect(backend.calls.map((call) => call.method)).toContain('testAsrConnection');
+
+    backend.asr.bindingId = null;
+    backend.asr.enabled = false;
+    for (const listener of backend.voiceListeners) listener();
+    await flush();
+    expect(checkboxOf(label).props['checked']).toBe(false);
+    expect(showsText(PET_COPY.firstRunVoiceTesting)).toBe(false);
+    expect(showsText(PET_COPY.firstRunVoiceTestStale)).toBe(true);
+
+    release();
+    await flush();
+    expect(checkboxOf(label).props['checked']).toBe(false);
+    expect(showsText(PET_COPY.firstRunVoiceTestStale)).toBe(true);
+    expect(showsText(PET_COPY.firstRunVoiceTestPassed)).toBe(false);
+  });
+
   it('测试中收到语音状态推送，仍保持「测试中」并采纳这次结果', async () => {
     const backend = makeBackend();
     let release!: () => void;
@@ -996,50 +1102,6 @@ describe('首用语音：两路各自独立', () => {
     click(button(PET_COPY.firstRunVoiceSkip));
     expect(onSkip).toHaveBeenCalledTimes(1);
     expect(onContinue).not.toHaveBeenCalled();
-    expect(deviceCalls).toEqual([]);
-  });
-});
-
-describe('日常气泡语音补配：复用同一份配置', () => {
-  it('两项都关时保存即收起面板，不碰设备也不触发首用收尾', async () => {
-    const backend = makeBackend();
-    const onDone = vi.fn();
-    await mountPanel(backend, onDone);
-
-    expect(button(PET_COPY.firstRunVoiceSave).props['disabled']).toBe(false);
-    expect(showsText(PET_COPY.firstRunVoiceSkip)).toBe(false);
-    click(button(PET_COPY.firstRunVoiceSave));
-    await flush();
-
-    expect(onDone).toHaveBeenCalledTimes(1);
-    expect(backend.calls.some((call) => call.method === 'testAsrConnection')).toBe(false);
-    expect(backend.calls.some((call) => call.method === 'testTtsConnection')).toBe(false);
-    expect(deviceCalls).toEqual([]);
-  });
-
-  it('关闭按钮只收起面板，不写任何配置', async () => {
-    const backend = makeBackend();
-    const onDone = vi.fn();
-    await mountPanel(backend, onDone);
-
-    const close = only(
-      findAll(root, (node) => node.props['data-testid'] === 'pet-voice-close'),
-      '关闭语音设置',
-    );
-    click(close);
-
-    expect(onDone).toHaveBeenCalledTimes(1);
-    expect(
-      backend.calls.filter((call) =>
-        [
-          'saveAsrProvider',
-          'saveTtsProvider',
-          'saveVoiceSettings',
-          'setVoiceEnabled',
-          'setSpeechEnabled',
-        ].includes(call.method),
-      ),
-    ).toEqual([]);
     expect(deviceCalls).toEqual([]);
   });
 });

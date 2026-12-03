@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(root, '../..');
+const realWorkspace = await fs.realpath(workspace);
 const require = createRequire(import.meta.url);
 await import('../../plugins/profile/build.mjs');
 execFileSync(process.execPath, ['build.mjs'], {
@@ -63,6 +64,31 @@ if (
   })
 )
   await fs.cp(avatarSource, avatarOutput, { recursive: true });
+// Ship the single-source skill bundle; every segment is checked from the physical
+// workspace root so a directory junction cannot redirect the copy outside the checkout.
+const skillSource = await realDirectory(realWorkspace, ['.agents', 'skills', 'pet-avatar-creator']);
+const skillEntry = await fs.lstat(path.join(skillSource, 'SKILL.md'), { bigint: true });
+if (skillEntry.isSymbolicLink() || !skillEntry.isFile())
+  throw new Error('.agents/skills/pet-avatar-creator/SKILL.md must be a regular file');
+const skillsOutput = path.join(dist, 'skills');
+await fs.mkdir(skillsOutput, { recursive: true });
+const realSkills = await fs.realpath(skillsOutput);
+if (path.relative(await fs.realpath(root), realSkills) !== path.join('dist', 'skills'))
+  throw new Error('Desktop skill output must stay inside dist');
+const skillTarget = path.join(realSkills, 'pet-avatar-creator');
+await fs.rm(skillTarget, { recursive: true, force: true });
+await copyRegularTree(realWorkspace, skillSource, skillTarget);
+// Stage 3 of the built-in Skill runs these from scripts/; ship the same sources here.
+const avatarPackTools = await realDirectory(realWorkspace, ['tools', 'avatar-pack']);
+const scriptsTarget = path.join(skillTarget, 'scripts');
+await fs.mkdir(scriptsTarget, { recursive: true });
+for (const name of ['process_avatar.py', 'validate_avatar.py']) {
+  const source = path.join(avatarPackTools, name);
+  const info = await fs.lstat(source, { bigint: true });
+  if (info.isSymbolicLink() || !info.isFile())
+    throw new Error(`tools/avatar-pack/${name} must be a regular file`);
+  await fs.copyFile(source, path.join(scriptsTarget, name));
+}
 await fs.mkdir(path.join(root, 'dist/local-agent'), { recursive: true });
 await fs.copyFile(
   path.join(root, 'src/main/local-agent-entry.mjs'),
@@ -163,4 +189,49 @@ for (const renderer of ['pet', 'console']) {
     resolve: { alias: { '@openbone/core': '@openbone/core/lite' } },
     build: { outDir: path.join(root, 'dist/renderer', renderer), emptyOutDir: true },
   });
+}
+function within(root, target) {
+  const relative = path.relative(root, target);
+  return (
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
+}
+/**
+ * Walk fixed segments from the physical workspace root. realpath() alone follows a
+ * junction to its target; checking each real parent as well keeps every step inside.
+ */
+async function realDirectory(root, segments) {
+  let parent = root;
+  for (const name of segments) {
+    const current = path.join(parent, name);
+    const info = await fs.lstat(current, { bigint: true });
+    if (info.isSymbolicLink() || !info.isDirectory())
+      throw new Error(`${current} must be a regular directory`);
+    const resolved = await fs.realpath(current);
+    if (path.relative(parent, path.dirname(resolved)) !== '' || !within(root, resolved))
+      throw new Error(`${current} must stay inside ${root}`);
+    parent = resolved;
+  }
+  return parent;
+}
+/** Copy only regular files; verify every directory against its real parent as we descend. */
+async function copyRegularTree(root, source, target) {
+  await fs.mkdir(target, { recursive: true });
+  for (const entry of await fs.readdir(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name);
+    const to = path.join(target, entry.name);
+    const info = await fs.lstat(from, { bigint: true });
+    if (info.isSymbolicLink()) throw new Error(`Skill source contains a link: ${from}`);
+    if (info.isDirectory()) {
+      const resolved = await fs.realpath(from);
+      if (path.relative(source, path.dirname(resolved)) !== '' || !within(root, resolved))
+        throw new Error(`Skill source escapes its root: ${from}`);
+      await copyRegularTree(root, resolved, to);
+    } else if (info.isFile()) {
+      await fs.copyFile(from, to);
+    } else {
+      throw new Error(`Nonregular skill source: ${from}`);
+    }
+  }
 }

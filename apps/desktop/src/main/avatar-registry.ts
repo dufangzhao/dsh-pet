@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import type { Stats } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { KernelFault } from '@pet/host-kernel';
 import {
   AVATAR_PACK_SCHEMA_VERSION,
   AVATAR_PROCEDURAL_PRESETS,
@@ -11,6 +12,7 @@ import {
   JSON_MAX_BYTES,
   avatarAssetPaths,
   avatarClips,
+  inspectSafeAvatarSvg,
   isAvatarId,
   isAvatarRelativePath,
   makeError,
@@ -324,47 +326,8 @@ function isRigFile(relative: string, bytes: Buffer): boolean {
 }
 
 function svgSize(bytes: Buffer): ImageSize | undefined {
-  const text = bytes
-    .toString('utf8')
-    .trim()
-    .replace(/^<\?xml\s[^?]*\?>\s*/u, '')
-    .replace(/^(?:<!--[\s\S]*?-->\s*)*/u, '');
-  const root =
-    /^<((?:[\w.-]+:)?svg)(?=\s|\/?>)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/u.exec(
-      text,
-    );
-  const name = root?.[1];
-  if (!root || !name) return;
-  const close = text.lastIndexOf(`</${name}`);
-  const tail = root[3] === '/' ? text.slice(root[0].length) : text.slice(close + name.length + 2);
-  if (root[3] !== '/' && close < root[0].length) return;
-  const afterClose = root[3] === '/' ? tail : tail.replace(/^\s*>/u, '');
-  if ((root[3] !== '/' && tail === afterClose) || !/^(?:\s*<!--[\s\S]*?-->)*\s*$/u.test(afterClose))
-    return;
-  const attributes = new Map<string, string>();
-  for (const match of (root[2] ?? '').matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
-    const [, key, doubleQuoted, singleQuoted] = match;
-    if (!key || attributes.has(key)) return;
-    attributes.set(key, doubleQuoted ?? singleQuoted ?? '');
-  }
-  const prefix = name.split(':')[0];
-  if (
-    attributes.get(name.includes(':') ? `xmlns:${prefix}` : 'xmlns') !==
-    'http://www.w3.org/2000/svg'
-  )
-    return;
-  const [, , boxWidth, boxHeight] =
-    attributes
-      .get('viewBox')
-      ?.trim()
-      .split(/[\s,]+/u) ?? [];
-  const pixels = (value: string | undefined) => value?.trim().replace(/px$/u, '');
-  const width = pixels(attributes.get('width'));
-  const height = pixels(attributes.get('height'));
-  return {
-    width: Number(width === undefined || width.endsWith('%') ? (boxWidth ?? 300) : width),
-    height: Number(height === undefined || height.endsWith('%') ? (boxHeight ?? 150) : height),
-  };
+  const checked = inspectSafeAvatarSvg(bytes);
+  return checked.error === undefined ? checked.size : undefined;
 }
 
 async function loadPack(
@@ -513,24 +476,63 @@ export class AvatarRegistry {
   }
 
   importFolder(directory: string): Promise<Result<DesktopAvatarCatalog>> {
-    return this.install(async (stage, write) => {
-      const files = await collectFiles(directory);
-      for (const [relative, file] of files)
-        write(relative, await readFile(file.absolute, file.stats.size, file.stats));
-      return stage;
-    });
+    return this.install(
+      (stage, write) => this.copyFolder(directory, stage, write),
+      (catalog) => catalog,
+    );
+  }
+
+  importDirectory(
+    directory: string,
+    workspaceRoot: string,
+    check: () => Promise<void>,
+  ): Promise<Result<string>> {
+    return this.install(
+      async (stage, write) => {
+        await check();
+        if (!path.isAbsolute(directory) || !path.isAbsolute(workspaceRoot))
+          throw new KernelFault('invalid-input');
+        const root = await realpath(workspaceRoot);
+        const packDir = path.resolve(directory);
+        const relative = path.relative(root, await realpath(packDir));
+        if (
+          !relative ||
+          relative === '..' ||
+          relative.startsWith('..' + path.sep) ||
+          path.isAbsolute(relative)
+        )
+          throw new KernelFault('permission-denied');
+        return this.copyFolder(packDir, stage, write);
+      },
+      (_catalog, id) => id,
+      check,
+    );
+  }
+
+  private async copyFolder(
+    directory: string,
+    stage: string,
+    write: (relative: string, bytes: Buffer) => void,
+  ): Promise<string> {
+    const files = await collectFiles(directory);
+    for (const [relative, file] of files)
+      write(relative, await readFile(file.absolute, file.stats.size, file.stats));
+    return stage;
   }
 
   importZip(archivePath: string): Promise<Result<DesktopAvatarCatalog>> {
-    return this.install(async (stage, write) => {
-      const archive = await readFile(archivePath, AVATAR_ZIP_LIMIT);
-      for (const file of avatarZipFiles(archive)) write(file.name, file.bytes);
-      const entries = await readdir(stage, { withFileTypes: true });
-      const wrapper = entries[0];
-      return entries.length === 1 && wrapper?.isDirectory()
-        ? path.join(stage, wrapper.name)
-        : stage;
-    });
+    return this.install(
+      async (stage, write) => {
+        const archive = await readFile(archivePath, AVATAR_ZIP_LIMIT);
+        for (const file of avatarZipFiles(archive)) write(file.name, file.bytes);
+        const entries = await readdir(stage, { withFileTypes: true });
+        const wrapper = entries[0];
+        return entries.length === 1 && wrapper?.isDirectory()
+          ? path.join(stage, wrapper.name)
+          : stage;
+      },
+      (catalog) => catalog,
+    );
   }
 
   async ensureUserDirectory(): Promise<string> {
@@ -612,20 +614,23 @@ export class AvatarRegistry {
     }
   }
 
-  private serialize(
-    operation: () => Promise<Result<DesktopAvatarCatalog>>,
-  ): Promise<Result<DesktopAvatarCatalog>> {
+  private serialize<T>(operation: () => Promise<Result<T>>): Promise<Result<T>> {
     const next = this.pending.then(operation).catch((error: unknown) => ({
       ok: false as const,
-      error: makeError(error instanceof InvalidAvatarPack ? 'invalid-input' : 'unavailable'),
+      error:
+        error instanceof KernelFault
+          ? error.error
+          : makeError(error instanceof InvalidAvatarPack ? 'invalid-input' : 'unavailable'),
     }));
     this.pending = next;
     return next;
   }
 
-  private install(
+  private install<T>(
     populate: (stage: string, write: (relative: string, bytes: Buffer) => void) => Promise<string>,
-  ): Promise<Result<DesktopAvatarCatalog>> {
+    project: (catalog: DesktopAvatarCatalog, id: string) => T,
+    beforePublish?: () => Promise<void>,
+  ): Promise<Result<T>> {
     return this.serialize(async () => {
       const parent = this.paths.ensure(this.userDirectory);
       const stage = this.paths.create(parent, `.stage-${randomUUID()}`);
@@ -651,6 +656,7 @@ export class AvatarRegistry {
           )
         )
           return { ok: false, error: makeError('conflict') };
+        if (beforePublish) await beforePublish();
         this.paths.verify(parent);
         const existing = this.paths.present(destination);
         const tombstone =
@@ -678,7 +684,7 @@ export class AvatarRegistry {
         } finally {
           await this.scan();
         }
-        return { ok: true, value: this.catalog };
+        return { ok: true, value: project(this.catalog, id) };
       } catch (error) {
         if (error instanceof InvalidAvatarAsset) {
           const issues = this.catalog.issues.filter(({ id }) => id !== error.id);

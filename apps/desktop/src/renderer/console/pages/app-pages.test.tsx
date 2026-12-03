@@ -3,7 +3,9 @@ import type {
   AvatarPackManifest,
   DesktopCompanionState,
   DesktopPresentationSnapshot,
+  VoiceView,
 } from '@pet/contracts';
+import { COMPANION_MAGPIE_CONNECTOR_ID } from '@pet/contracts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -11,7 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { AppearancePage } from './appearance.js';
-import { ConversationPage } from './conversation.js';
+import { activeActivity, activityLine, ConversationPage } from './conversation.js';
 import { ModelPage } from './model.js';
 import { PersonaPage } from './persona.js';
 import { PetPage } from './pet.js';
@@ -59,6 +61,39 @@ const snapshot = (over: Partial<DesktopCompanionState> = {}): DesktopCompanionSt
   source: 'ready',
   ...over,
 });
+
+/** 一份配置就绪的转写视图：卡片的「可以录音」与「测试连接」都从它来。 */
+function asrView(over: Partial<VoiceView> = {}): VoiceView {
+  return {
+    version: 1,
+    feature: {
+      providerRef: 'pet.asr',
+      finishMode: 'send',
+      source: 'ready',
+      configRevision: 2,
+    },
+    providers: [
+      {
+        providerRef: 'pet.asr',
+        label: 'MiMo 转写',
+        synthetic: false,
+        source: 'ready',
+        configRevision: 2,
+        settings: {
+          baseUrl: 'https://asr.synthetic.invalid/v1',
+          modelRef: 'xiaomi/mimo-v2.5-asr',
+          authMode: 'gateway-key',
+          protocol: 'mimo-native',
+        },
+        bindingId: 'binding-asr',
+        credential: { available: true, writable: false, version: 'v1', source: 'memory' },
+        readiness: 'configured',
+        reason: null,
+      },
+    ],
+    ...over,
+  };
+}
 
 function companion(over: Partial<CompanionView> = {}): CompanionView {
   return {
@@ -299,7 +334,59 @@ describe('Agent 连接页', () => {
     expect(html).toContain('data-testid="start-ask-token"');
   });
 
-  it('已连接：显示服务里的名字、模式与人格修订，不拿本地名字冒充', () => {
+  it('工作区与操作权限就在连接状态下方，不再有独立的侧栏页', () => {
+    const state = snapshot({
+      mode: 'remote',
+      phase: 'live',
+      connectionId: 'c1',
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1,
+        agent: {
+          id: 'agent-1',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'model',
+          status: 'ready',
+          error: null,
+        },
+        messages: [],
+        tasks: [],
+        facts: [],
+        plugins: [],
+        agentPolicy: {
+          scope: 'workspace-write',
+          approval: 'ask',
+          workspaceRoot: 'D:\\Projects\\dsh-pet',
+          preset: 'workspace-ask',
+          networkPolicy: 'deny',
+          policyEpoch: 1,
+          revision: 2,
+        },
+      },
+    });
+    const html = renderToStaticMarkup(
+      <StartPage
+        companion={companion({ state })}
+        presentation={presentation()}
+        voice={voice()}
+        notify={noop}
+      />,
+    );
+    // 连接状态在前、工作区与权限紧跟其后，中间没有别的页面。
+    expect(html).toContain('id="connection-card"');
+    expect(html).toContain('data-testid="agent-policy-card"');
+    expect(html.indexOf('id="connection-card"')).toBeLessThan(
+      html.indexOf('data-testid="agent-policy-card"'),
+    );
+    expect(html).toContain('D:\\Projects\\dsh-pet');
+    expect(html).toContain('更换文件夹');
+  });
+
+  it('远端已连接：身份区只剩 Agent 地址，不再摆名字、回复方式与人格修订', () => {
     const state = snapshot({
       mode: 'remote',
       phase: 'live',
@@ -334,10 +421,57 @@ describe('Agent 连接页', () => {
         notify={noop}
       />,
     );
-    expect(html).toContain('阿蓝');
-    expect(html).toContain('脚本演示，未调用模型');
     expect(html).toContain('data-testid="start-identity"');
+    expect(html).toContain('Agent 地址');
+    expect(html).toContain('http://127.0.0.1:4120');
+    expect(html).not.toContain('<span class="row__label">Agent</span>');
+    expect(html).not.toContain('回复方式');
+    expect(html).not.toContain('人格修订');
+    // 用户可见文案里不再出现测试态的「脚本演示 / 脚本回复」。
+    expect(html).not.toContain('脚本演示');
+    expect(html).not.toContain('脚本回复');
     expect(html).toContain('data-testid="start-disconnect"');
+  });
+
+  it('本地已连接：不渲染身份区，也没有测试态文案', () => {
+    const state = snapshot({
+      mode: 'local-host',
+      phase: 'live',
+      connectionId: 'c1',
+      localAgent: { phase: 'running', error: null },
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 3,
+        now: 1_700_000_000_000,
+        agent: {
+          id: 'agent-1',
+          name: '阿蓝',
+          profileRevision: 7,
+          harness: 'cortico',
+          mode: 'scripted',
+          status: 'ready',
+          error: null,
+        },
+        messages: [],
+        tasks: [],
+        facts: [],
+        plugins: [],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <StartPage
+        companion={companion({ state })}
+        presentation={presentation()}
+        voice={voice()}
+        notify={noop}
+      />,
+    );
+    expect(html).not.toContain('data-testid="start-identity"');
+    expect(html).not.toContain('回复方式');
+    expect(html).not.toContain('人格修订');
+    expect(html).not.toContain('脚本演示');
+    expect(html).not.toContain('脚本回复');
   });
 
   it('地址草稿的 CAS 用它读入的那一版基线，不是最新的 configRevision', () => {
@@ -508,7 +642,11 @@ describe('独立设置页', () => {
   });
 
   it('模型网关展示 Magpie 地址、模型和免 Key 鉴权，断线时标明信息来源', () => {
-    const binding = { connectorId: 'magpie', configRevision: 4, credentialVersion: 'local' };
+    const binding = {
+      connectorId: COMPANION_MAGPIE_CONNECTOR_ID,
+      configRevision: 4,
+      credentialVersion: 'local',
+    };
     const state = snapshot({
       phase: 'offline',
       connectionId: 'c1',
@@ -532,12 +670,12 @@ describe('独立设置页', () => {
         plugins: [],
         model: {
           profileRevision: 1,
-          desired: { mode: 'model', connectorId: 'magpie' },
+          desired: { mode: 'model', connectorId: COMPANION_MAGPIE_CONNECTOR_ID },
           applied: binding,
           enabled: true,
           connectors: [
             {
-              id: 'magpie',
+              id: COMPANION_MAGPIE_CONNECTOR_ID,
               label: 'Magpie',
               synthetic: false,
               configRevision: 4,
@@ -576,6 +714,14 @@ describe('独立设置页', () => {
     expect(html).toContain('>chat</span>');
     expect(html).toContain('本机标识（免 Key）');
     expect(html).not.toContain('模型回复 · Magpie');
+
+    // 生效时说的是网关已生效，不再出现测试态的「脚本演示 / 脚本回复」。
+    const live = renderToStaticMarkup(
+      <ModelPage companion={companion({ state: { ...state, phase: 'live' } })} />,
+    );
+    expect(live).toContain('Magpie 网关已生效');
+    expect(live).not.toContain('脚本演示');
+    expect(live).not.toContain('脚本回复');
   });
 
   it('QQ 页渲染服务端 QQ 状态', () => {
@@ -683,6 +829,29 @@ describe('独立设置页', () => {
     expect(html).toContain('还没有配置');
   });
 
+  it('转写卡在未配置时不给「测试连接」一个能点的空动作', () => {
+    const html = renderToStaticMarkup(
+      <AsrPage companion={companion()} voice={voice()} notify={noop} onOpenModel={noop} />,
+    );
+    expect(html).toContain('data-testid="voice-test"');
+    expect(tag(html, 'voice-test')).toContain('disabled');
+  });
+
+  it('转写卡配置就绪时「测试连接」可点，并说清当前能录什么', () => {
+    const html = renderToStaticMarkup(
+      <AsrPage
+        companion={companion({
+          state: snapshot({ phase: 'live', connectionId: 'c1' }),
+        })}
+        voice={voice({ view: asrView() })}
+        notify={noop}
+        onOpenModel={noop}
+      />,
+    );
+    expect(tag(html, 'voice-test')).not.toContain('disabled');
+    expect(html).toContain('可以录音 · xiaomi/mimo-v2.5-asr');
+  });
+
   it('语音输出页：网关依赖 + 语音输出卡', () => {
     const html = renderToStaticMarkup(
       <TtsPage
@@ -784,10 +953,158 @@ describe('对话页', () => {
     );
     expect(html).toContain('现在几点');
     expect(html).toContain('十点整。');
-    expect(html).toContain('data-testid="conversation-reconnect"');
+    const reconnect = tag(html, 'conversation-reconnect');
+    expect(reconnect).toContain('aria-label="重新连接"');
+    expect(reconnect).toContain('title="重新连接"');
+    expect(html).not.toContain('>重新连接</button>');
     // 断线时任务显示「未知（上次：运行中）」，不假装它还在跑。
     expect(html).toContain('状态未知（上次：运行中）');
     expect(tag(html, 'conversation-send')).toContain('disabled');
+  });
+
+  it('桌宠互动居中成系统提示：用户靠右、Agent 靠左，互不串位', () => {
+    const state = snapshot({
+      phase: 'live',
+      connectionId: 'c1',
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1,
+        agent: {
+          id: 'agent-1',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'model',
+          status: 'ready',
+          error: null,
+        },
+        messages: [
+          {
+            id: 'm1',
+            role: 'user',
+            text: '你好',
+            createdAt: 1_700_000_000_000,
+            inputId: 'i1',
+            taskId: null,
+          },
+          {
+            id: 'm2',
+            role: 'assistant',
+            text: '在的。',
+            createdAt: 1_700_000_001_000,
+            inputId: null,
+            taskId: null,
+          },
+          {
+            id: 'm3',
+            role: 'notice',
+            text: '用户戳了戳你',
+            createdAt: 1_700_000_002_000,
+            inputId: null,
+            taskId: null,
+          },
+          {
+            id: 'm4',
+            role: 'notice',
+            text: '用户将你扔到了屏幕 (320, 480) 处',
+            createdAt: 1_700_000_003_000,
+            inputId: null,
+            taskId: null,
+          },
+          {
+            id: 'm5',
+            role: 'notice',
+            text: '用户拎起了你',
+            createdAt: 1_700_000_004_000,
+            inputId: null,
+            taskId: null,
+          },
+        ],
+        tasks: [],
+        facts: [],
+        plugins: [],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({ state })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+      />,
+    );
+    const entry = (role: string): string => {
+      const at = html.indexOf(`data-role="${role}"`);
+      return html.slice(html.lastIndexOf('<li', at), html.indexOf('</li>', at) + 5);
+    };
+
+    expect(entry('user')).toContain('chat-entry--user');
+    expect(entry('assistant')).toContain('chat-entry--pet');
+
+    const notice = entry('notice');
+    expect(notice).toContain('chat-entry--interaction');
+    expect(notice).toContain('<p class="chat-interaction">用户戳了戳你</p>');
+    expect(notice).toContain('<span class="chat-time">');
+    // 系统/互动信息不套左侧 Agent 气泡。
+    expect(notice).not.toContain('chat-bubble');
+    expect(html).toContain('用户将你扔到了屏幕 (320, 480) 处');
+    expect(html).toContain('用户拎起了你');
+  });
+
+  it('任务行的停止是图标按钮，不是一行文字', () => {
+    const state = snapshot({
+      phase: 'live',
+      connectionId: 'c1',
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1,
+        agent: {
+          id: 'agent-1',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'scripted',
+          status: 'ready',
+          error: null,
+        },
+        messages: [],
+        tasks: [
+          {
+            id: 't1',
+            executionId: 'x',
+            title: '整理文件',
+            status: 'running',
+            createdAt: 1,
+            updatedAt: 2,
+            exitCode: null,
+            stdout: '',
+            stderr: '',
+            logsTruncated: false,
+            artifacts: [],
+            error: null,
+          },
+        ],
+        facts: [],
+        plugins: [],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({ state })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+      />,
+    );
+    const stop = tag(html, 'task-stop');
+    expect(stop).toContain('aria-label="停止这个任务"');
+    expect(stop).toContain('title="停止这个任务"');
+    expect(stop).not.toContain('disabled');
+    expect(html).not.toContain('>停止这个任务</button>');
   });
 
   it('有待确认的发送：只说可能已送达，不复制用户那句话', () => {
@@ -826,10 +1143,465 @@ describe('对话页', () => {
     expect(html).toContain('上一条消息结果未知');
     expect(html).toContain('重试会复用同一次提交');
   });
+
+  it('把审批、问答、工具活动与附件入口都镜像到输入框上方', () => {
+    const state = snapshot({
+      phase: 'live',
+      connectionId: 'c1',
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1,
+        agent: {
+          id: 'a',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'model',
+          status: 'ready',
+          error: null,
+        },
+        messages: [],
+        tasks: [],
+        facts: [],
+        plugins: [],
+        agentPolicy: {
+          scope: 'workspace-write',
+          approval: 'ask',
+          workspaceRoot: 'D:\\Projects\\dsh-pet',
+          preset: 'workspace-ask',
+          networkPolicy: 'ask',
+          policyEpoch: 1,
+          revision: 3,
+        },
+        pendingApprovals: [
+          {
+            approvalId: 'ap-1',
+            taskId: 't-1',
+            inputId: 'i-1',
+            toolName: 'fs_write',
+            riskTier: 'write-workspace',
+            summary: '写入整理结果',
+            target: 'D:\\Projects\\dsh-pet\\notes.md',
+            detail: '',
+            actionDigest: 'a'.repeat(64),
+            policyEpoch: 1,
+            createdAt: 1,
+            expiresAt: Date.now() + 30_000,
+          },
+        ],
+        toolActivity: [
+          {
+            callId: 'call-1',
+            taskId: 't-1',
+            toolName: 'fs_write',
+            label: '正在写入 notes.md',
+            status: 'running',
+            startedAt: 1,
+            updatedAt: 2,
+          },
+        ],
+        skills: [
+          {
+            name: 'pet-avatar-creator',
+            description: '从设定图生成形象包。',
+            sourceTier: 'builtin',
+            enabled: true,
+            valid: true,
+          },
+        ],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({ state })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+      />,
+    );
+    expect(html).toContain('data-testid="conversation-approval-card"');
+    expect(html).toContain('data-testid="conversation-approval-allow"');
+    expect(html).toContain('data-testid="conversation-approval-deny"');
+    expect(html).toContain('写入整理结果');
+    expect(html).toContain('data-testid="conversation-activity"');
+    expect(html).toContain('正在写入 notes.md');
+    expect(tag(html, 'conversation-activity-stop')).toContain('aria-label="停止当前操作"');
+    expect(tag(html, 'conversation-activity-stop')).toContain('title="停止"');
+    expect(html).toContain('data-testid="conversation-attach"');
+    // 工作区与权限在 Agent 连接页：输入栏不再挂一个文字入口。
+    expect(html).not.toContain('data-testid="conversation-open-permissions"');
+    expect(html).not.toContain('工作区：dsh-pet');
+    expect(html).not.toContain('Enter 发送，Shift + Enter 换行');
+  });
+
+  it('没有 `/` 前缀与已选技能时不显示浮层或芯片，但附件入口一直在', () => {
+    const state = snapshot({
+      phase: 'live',
+      connectionId: 'c1',
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1,
+        agent: {
+          id: 'a',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'model',
+          status: 'ready',
+          error: null,
+        },
+        messages: [],
+        tasks: [],
+        facts: [],
+        plugins: [],
+        skills: [
+          {
+            name: 'pet-avatar-creator',
+            description: '从设定图生成形象包。',
+            sourceTier: 'builtin',
+            enabled: true,
+            valid: true,
+          },
+        ],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({ state })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+      />,
+    );
+    expect(html).not.toContain('data-testid="conversation-skill-picker"');
+    expect(html).not.toContain('data-testid="conversation-skill-chip"');
+    expect(html).toContain('data-testid="conversation-attach"');
+  });
+
+  it('活动条的纯推导只给真实事实', () => {
+    expect(activeActivity([])).toBeNull();
+    expect(
+      activeActivity([
+        {
+          callId: 'a',
+          taskId: 't',
+          toolName: 'fs_read',
+          label: '',
+          status: 'completed',
+          startedAt: 1,
+          updatedAt: 2,
+        },
+      ]),
+    ).toBeNull();
+    const running = activeActivity([
+      {
+        callId: 'a',
+        taskId: 't',
+        toolName: 'fs_read',
+        label: '',
+        status: 'completed',
+        startedAt: 1,
+        updatedAt: 2,
+      },
+      {
+        callId: 'b',
+        taskId: 't',
+        toolName: 'shell_exec',
+        label: '',
+        status: 'running',
+        startedAt: 3,
+        updatedAt: 4,
+      },
+    ]);
+    expect(running?.callId).toBe('b');
+    expect(activityLine(running!)).toBe('正在执行命令…');
+  });
+
+  it('问答卡单独出现时不带审批卡：两条队列各自投影', () => {
+    const base = {
+      protocolVersion: 1 as const,
+      epoch: 'e',
+      cursor: 1,
+      now: 1,
+      agent: {
+        id: 'a',
+        name: '阿蓝',
+        profileRevision: 1,
+        harness: 'cortico',
+        mode: 'model' as const,
+        status: 'ready' as const,
+        error: null,
+      },
+      messages: [],
+      tasks: [],
+      facts: [],
+      plugins: [],
+    };
+    const withPrompt = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({
+          state: snapshot({
+            phase: 'live',
+            connectionId: 'c1',
+            snapshot: {
+              ...base,
+              pendingPrompts: [
+                {
+                  promptId: 'p-1',
+                  kind: 'ask-user',
+                  taskId: 't-1',
+                  inputId: 'i-1',
+                  question: '要处理哪一份文件？',
+                  options: ['全部', '只处理今天'],
+                  createdAt: 1,
+                  expiresAt: Date.now() + 30_000,
+                },
+              ],
+            },
+          }),
+        })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+      />,
+    );
+    expect(withPrompt).toContain('data-testid="conversation-prompt-card"');
+    expect(withPrompt).toContain('要处理哪一份文件？');
+    expect(withPrompt).not.toContain('data-testid="conversation-approval-card"');
+  });
+
+  it('消息里的材料渲染成芯片；只有助手产物给保存入口', () => {
+    const material = {
+      id: 'mat-1',
+      kind: 'image' as const,
+      name: 'shot.png',
+      mediaType: 'image/png',
+      sizeBytes: 2_048,
+      sha256: 'c'.repeat(64),
+      durationMs: null,
+      audience: { kind: 'owner-private' as const },
+      originInputIds: [],
+    };
+    const state = snapshot({
+      phase: 'live',
+      connectionId: 'c1',
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1,
+        agent: {
+          id: 'a',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'model',
+          status: 'ready',
+          error: null,
+        },
+        messages: [
+          {
+            id: 'm1',
+            role: 'user',
+            text: '看看这张图',
+            materials: [material],
+            createdAt: 1,
+            inputId: 'i1',
+            taskId: null,
+          },
+          {
+            id: 'm2',
+            role: 'assistant',
+            text: '这是处理结果。',
+            materials: [{ ...material, id: 'mat-2', name: 'result.png' }],
+            createdAt: 2,
+            inputId: null,
+            taskId: null,
+          },
+        ],
+        tasks: [],
+        facts: [],
+        plugins: [],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <ConversationPage
+        companion={companion({ state })}
+        voice={voice()}
+        notify={noop}
+        onGoToStart={noop}
+      />,
+    );
+    expect(html).toContain('data-testid="chat-material-mat-1"');
+    expect(html).toContain('shot.png');
+    expect(html).toContain('data-testid="chat-material-mat-2"');
+    expect(html).toContain('result.png');
+    expect(html).not.toContain('data-testid="chat-material-save-mat-1"');
+    expect(html).toContain('data-testid="chat-material-save-mat-2"');
+  });
 });
 
 /**
- * 对话记录里的自定义标签：只认标准词表会把第三方包的专有别名留在记录里。
+ * 输入栏只留四格：附件、输入框、麦克风、回车。状态小字与独立的语音区都删掉了，
+ * 语音的动作全部落在自明性图标按钮上，图标名称由 aria-label/title 承担。
+ */
+describe('对话输入栏：四格图标行', () => {
+  const render = (over: Partial<VoiceController> = {}): string =>
+    renderToStaticMarkup(
+      <ConversationPage
+        companion={companion()}
+        voice={voice(over)}
+        notify={noop}
+        onGoToStart={noop}
+      />,
+    );
+
+  it('空闲时只有 [+][输入框][麦克风][回车]，没有状态小字或独立语音区', () => {
+    const html = render();
+    expect(html).not.toContain('data-testid="conversation-send-state"');
+    expect(html).not.toContain('id="conversation-send-state"');
+    expect(html).not.toContain('chat-send-state');
+    expect(html).not.toContain('data-testid="voice-input"');
+    expect(html).not.toContain('data-testid="voice-start"');
+    expect(html).not.toContain('data-testid="voice-finish"');
+    expect(html).not.toContain('data-testid="conversation-voice-bar"');
+    expect(html).not.toContain('conversation-open-permissions');
+
+    const attach = tag(html, 'conversation-attach');
+    const mic = tag(html, 'conversation-voice-toggle');
+    const send = tag(html, 'conversation-send');
+    expect(attach).toContain('aria-label="添加附件"');
+    expect(attach).toContain('title="添加附件（最多 4 个）"');
+    // 不可用时名称就是原因：读屏和悬停都能知道为什么按不动。
+    expect(mic).toContain('aria-label="当前未连接服务。"');
+    expect(mic).toContain('title="当前未连接服务。"');
+    expect(mic).toContain('disabled');
+    expect(send).toContain('aria-label="发送消息"');
+    expect(send).toContain('title="发送（Enter）"');
+    expect(send).toContain('aria-busy="false"');
+    expect(html).toContain('M19 5v6a4 4 0 0 1-4 4H5');
+    expect(html).not.toContain('>发送</button>');
+
+    // DOM 顺序就是视觉顺序：左侧附件、输入框，右侧麦克风与发送。
+    const order = [
+      'data-testid="conversation-attach"',
+      'data-testid="conversation-input"',
+      'data-testid="conversation-voice-toggle"',
+      'data-testid="conversation-send"',
+    ].map((needle) => html.indexOf(needle));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((left, right) => left - right)).toEqual(order);
+  });
+
+  it('可用时麦克风在点击前就说清模式与 20 秒上限', () => {
+    const send = render({
+      mode: 'send',
+      hint: '最多录 20 秒，到时自动结束并发送。',
+      rules: { ok: true, reason: null },
+    });
+    const mic = tag(send, 'conversation-voice-toggle');
+    expect(mic).toContain(
+      'aria-label="语音输入（录完直接发送，最多录 20 秒，到时自动结束并发送。）"',
+    );
+    expect(mic).toContain('title="语音输入（录完直接发送，最多录 20 秒，到时自动结束并发送。）"');
+    expect(mic).not.toContain('disabled');
+
+    const review = render({
+      mode: 'review',
+      hint: '最多录 20 秒，到时自动结束并进入预览。',
+      rules: { ok: true, reason: null },
+    });
+    expect(tag(review, 'conversation-voice-toggle')).toContain(
+      'aria-label="语音输入（录完先预览，最多录 20 秒，到时自动结束并进入预览。）"',
+    );
+  });
+
+  it('录音中是醒目的停止格：音量条、结束与取消都在', () => {
+    const html = render({ state: { ...emptyVoiceState, phase: 'recording' }, level: 0.6 });
+    const toggle = tag(html, 'conversation-voice-toggle');
+    expect(toggle).toContain('data-recording="true"');
+    expect(toggle).toContain('aria-label="结束并发送"');
+    expect(toggle).toContain('title="结束并发送"');
+    expect(toggle).not.toContain('disabled');
+    expect(html).toContain('<rect x="6" y="6"');
+    expect(html).toContain('data-testid="conversation-voice-bar"');
+    expect(html).toContain('正在录音');
+    expect(html).toContain('data-testid="voice-level"');
+    expect(tag(html, 'voice-finish')).toContain('aria-label="结束并发送"');
+    expect(tag(html, 'voice-cancel')).toContain('aria-label="取消这次语音输入"');
+  });
+
+  it('录音中按本次模式标注结束：预览模式不冒充直接发送', () => {
+    const html = render({ mode: 'review', state: { ...emptyVoiceState, phase: 'recording' } });
+    expect(tag(html, 'conversation-voice-toggle')).toContain('aria-label="结束并预览"');
+    expect(tag(html, 'voice-finish')).toContain('aria-label="结束并预览"');
+    expect(html).not.toContain('结束并发送');
+  });
+
+  it('校对态只给可编辑结果、发送与放弃', () => {
+    const html = render({
+      state: { ...emptyVoiceState, phase: 'review', preview: '明天的日程' },
+    });
+    expect(html).toContain('data-testid="voice-preview"');
+    expect(html).toContain('明天的日程');
+    expect(tag(html, 'voice-send')).toContain('aria-label="发送识别结果"');
+    expect(tag(html, 'voice-discard')).toContain('aria-label="放弃识别结果"');
+    expect(html).not.toContain('data-testid="voice-finish"');
+  });
+
+  it('出错时只留错误与关闭', () => {
+    const html = render({
+      state: { ...emptyVoiceState, phase: 'error', notice: '没有获得麦克风权限。' },
+    });
+    expect(html).toContain('data-testid="voice-error"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('没有获得麦克风权限。');
+    expect(tag(html, 'voice-cancel')).toContain('aria-label="关闭语音提示"');
+  });
+
+  it('释放没有确认时不提供关闭：那条提示是唯一的安全原因', () => {
+    const html = render({
+      state: {
+        ...emptyVoiceState,
+        phase: 'error',
+        notice: '麦克风没有确认放开。请重试，或重新开始一次。',
+        release: 'failed',
+      },
+      rules: { ok: false, reason: '上一次采集的设备没有确认放开，请重试或重启。' },
+    });
+    expect(html).toContain('麦克风没有确认放开');
+    expect(html).not.toContain('data-testid="voice-cancel"');
+    expect(tag(html, 'conversation-voice-toggle')).toContain('disabled');
+    expect(tag(html, 'conversation-voice-toggle')).toContain(
+      'aria-label="上一次采集的设备没有确认放开，请重试或重启。"',
+    );
+  });
+
+  it('转写中只有带说明时才出现重新读取', () => {
+    expect(render({ state: { ...emptyVoiceState, phase: 'transcribing' } })).not.toContain(
+      'data-testid="voice-recover"',
+    );
+    expect(
+      render({
+        state: { ...emptyVoiceState, phase: 'transcribing', notice: '结果还没回来。' },
+      }),
+    ).toContain('data-testid="voice-recover"');
+  });
+
+  it('忙碌时先展示语音条自己的说明，不拿阶段文案盖掉恢复指引', () => {
+    const html = render({
+      state: { ...emptyVoiceState, phase: 'transcribing', notice: '结果还没回来。' },
+    });
+    const stateText = /data-testid="voice-state"[^>]*>([^<]*)</.exec(html)?.[1];
+    expect(stateText).toBe('结果还没回来。');
+  });
+});
+
+/** 对话记录里的自定义标签：只认标准词表会把第三方包的专有别名留在记录里。
  * 这里守的是"已安装形象的词表一起参与剥离"，以及不能误伤正文里的真括号。
  */
 describe('对话页按已安装形象词表剥离自定义标签', () => {
@@ -954,11 +1726,90 @@ describe('对话页按已安装形象词表剥离自定义标签', () => {
 });
 
 describe('人格页', () => {
-  it('人格可编辑：有名字与正文输入、有保存按钮', () => {
+  it('人格可编辑：有名字与正文输入、保存与「重置为默认」，没有手动读取按钮', () => {
     const html = renderToStaticMarkup(<PersonaPage companion={companion()} notify={noop} />);
     expect(html).toContain('data-testid="profile-name"');
     expect(html).toContain('data-testid="profile-persona"');
     expect(html).toContain('data-testid="profile-save"');
+    expect(html).toContain('data-testid="profile-reset-default"');
+    // 读取是自动的：卡片头上不再有手动读取按钮。
+    expect(html).not.toContain('data-testid="persona-read"');
+    expect(html).not.toContain('读取人格');
+    expect(html).not.toContain('重新读取');
+  });
+
+  it('已连上时不再摆服务身份与模式，顶部只留一条已同步状态', () => {
+    const state = snapshot({
+      mode: 'remote',
+      phase: 'live',
+      connectionId: 'c1',
+      confirmedAt: 1_700_000_000_000,
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1_700_000_000_000,
+        agent: {
+          id: 'agent-1',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'scripted',
+          status: 'ready',
+          error: null,
+        },
+        messages: [],
+        tasks: [],
+        facts: [],
+        plugins: [],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <PersonaPage companion={companion({ state })} notify={noop} />,
+    );
+    // 页 H1 已经是「人格」：卡片不再重复标题，也不再单独摆一行「最后确认」。
+    expect(html).toContain('persona-sync__pill');
+    expect(html).toContain('已同步 · ');
+    expect(html).not.toContain('服务里的助手');
+    expect(html).not.toContain('最后确认');
+    expect(html).not.toContain('服务身份');
+    expect(html).not.toContain('模式');
+    expect(html).not.toContain('data-testid="persona-read"');
+    // 人格那一行标题也收起了：修订号不再重复一次。
+    expect(html).not.toContain('data-testid="profile-applied"');
+  });
+
+  it('断线时同步条说「上次确认」，不把旧时间当成现在的同步', () => {
+    const state = snapshot({
+      mode: 'remote',
+      phase: 'offline',
+      connectionId: 'c1',
+      confirmedAt: 1_700_000_000_000,
+      snapshot: {
+        protocolVersion: 1,
+        epoch: 'e',
+        cursor: 1,
+        now: 1_700_000_000_000,
+        agent: {
+          id: 'agent-1',
+          name: '阿蓝',
+          profileRevision: 1,
+          harness: 'cortico',
+          mode: 'scripted',
+          status: 'ready',
+          error: null,
+        },
+        messages: [],
+        tasks: [],
+        facts: [],
+        plugins: [],
+      },
+    });
+    const html = renderToStaticMarkup(
+      <PersonaPage companion={companion({ state })} notify={noop} />,
+    );
+    expect(html).toContain('上次确认 · ');
+    expect(html).not.toContain('已同步 · ');
   });
 
   it('metadata 缺失时只说这一项暂不可编辑，不声称服务版本过旧', () => {

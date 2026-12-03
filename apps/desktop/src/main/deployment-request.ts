@@ -6,7 +6,11 @@ import type { DeploymentChoiceController } from './deployment-choice.js';
 import { isTrustedPetSource, type RequestSource } from './ipc-request.js';
 
 export type DeploymentAction =
-  'getDeploymentChoice' | 'setDeploymentChoice' | 'completeAgentSetup' | 'completeLocalVoiceSetup';
+  | 'getDeploymentChoice'
+  | 'setDeploymentChoice'
+  | 'completeAgentSetup'
+  | 'completeLocalWorkspaceSetup'
+  | 'completeLocalVoiceSetup';
 const id = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 
@@ -19,7 +23,10 @@ export async function handleDeploymentRequest(
   action: DeploymentAction,
   args: readonly unknown[],
   controller: DeploymentChoiceController,
-  companion?: Pick<DesktopCompanionController, 'verifyAgentSetup' | 'verifyLocalVoiceSetup'>,
+  companion?: Pick<
+    DesktopCompanionController,
+    'verifyAgentSetup' | 'verifyLocalWorkspaceSetup' | 'verifyLocalVoiceSetup'
+  >,
 ): Promise<Result<unknown>> {
   if (!isTrustedPetSource(source))
     return { ok: false, error: makeError('permission-denied', false) };
@@ -31,11 +38,10 @@ export async function handleDeploymentRequest(
   if (args.length !== 1) return invalid;
   if (action === 'setDeploymentChoice')
     return args[0] === 'local' || args[0] === 'remote' ? controller.set(args[0]) : invalid;
-  if (action !== 'completeAgentSetup' && action !== 'completeLocalVoiceSetup') return invalid;
   const checked = jsonPreflight(args[0]);
   const body = checked.ok ? record(checked.value) : null;
   if (!body) return invalid;
-  const { connectionId, commandId } = body;
+  const { connectionId, commandId, expectedWorkspaceRoot } = body;
   if (!id(connectionId)) return invalid;
   if (
     !exactKeys(body, ['connectionId']) &&
@@ -43,10 +49,23 @@ export async function handleDeploymentRequest(
       action === 'completeAgentSetup' &&
       exactKeys(body, ['connectionId', 'commandId']) &&
       id(commandId)
+    ) &&
+    !(
+      action === 'completeLocalWorkspaceSetup' &&
+      exactKeys(body, ['connectionId', 'expectedWorkspaceRoot']) &&
+      typeof expectedWorkspaceRoot === 'string' &&
+      expectedWorkspaceRoot.trim().length > 0
     )
   )
     return invalid;
   if (!companion) return { ok: false, error: makeError('not-ready', false) };
+  if (action === 'completeLocalWorkspaceSetup')
+    return controller.completeLocalWorkspaceSetup(() =>
+      companion.verifyLocalWorkspaceSetup({
+        connectionId,
+        ...(typeof expectedWorkspaceRoot === 'string' ? { expectedWorkspaceRoot } : {}),
+      }),
+    );
   if (action === 'completeLocalVoiceSetup')
     return controller.completeLocalVoiceSetup(() =>
       companion.verifyLocalVoiceSetup({ connectionId }),

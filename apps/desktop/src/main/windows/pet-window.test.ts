@@ -235,17 +235,17 @@ describe('pet window locomotion', () => {
 
   it('restores X and reports the grounded position after a walk along the new inset', () => {
     const { controller, window, onGroundedPosition } = motionHarness(200);
-    expect(window.getBounds()).toMatchObject({ x: 200, y: 629 });
+    expect(window.getBounds()).toEqual({ x: 200, y: 509, width: 420, height: 540 });
     expect(onGroundedPosition).toHaveBeenCalledExactlyOnceWith({ x: 200, displayId: 1 });
     controller.setGroundInset(20);
-    expect(window.getBounds()).toMatchObject({ x: 200, y: 640 });
+    expect(window.getBounds()).toMatchObject({ x: 200, y: 520 });
     controller.walkTo('left', 500);
     vi.advanceTimersByTime(160);
     expect(controller.getSnapshot().locomotion).toBe('walking');
     expect(groundedPetPosition(controller.getSnapshot())).toEqual({ x: 120, displayId: 1 });
     expect(onGroundedPosition).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(500);
-    expect(window.getBounds()).toMatchObject({ x: 0, y: 640 });
+    expect(window.getBounds()).toMatchObject({ x: 0, y: 520 });
     expect(onGroundedPosition.mock.lastCall).toEqual([{ x: 0, displayId: 1 }]);
     controller.dispose();
   });
@@ -273,7 +273,7 @@ describe('pet window locomotion', () => {
 
     vi.advanceTimersByTime(500);
     const landed = window.getBounds();
-    expect(landed.y).toBe(629);
+    expect(landed.y).toBe(509);
     expect(onSnapshot.mock.lastCall?.[0]).toMatchObject({
       locomotion: 'still',
       velocityX: 0,
@@ -292,7 +292,7 @@ describe('pet window locomotion', () => {
     controller.endDrag();
     vi.advanceTimersByTime(16);
     expect(controller.getSnapshot()).toMatchObject({
-      bounds: { x: 1540, y: 0 },
+      bounds: { x: 1500, y: 0 },
       locomotion: 'falling',
       facing: 'left',
       velocityY: 0,
@@ -300,7 +300,7 @@ describe('pet window locomotion', () => {
     expect(controller.getSnapshot().velocityX).toBeLessThan(0);
     vi.advanceTimersByTime(16);
     const caught = window.getBounds();
-    expect(caught.x).toBeLessThan(1540);
+    expect(caught.x).toBeLessThan(1500);
     controller.beginDrag();
     vi.advanceTimersByTime(160);
     expect(controller.getSnapshot()).toMatchObject({
@@ -326,7 +326,7 @@ describe('pet window locomotion', () => {
     });
     controller.setReducedMotion(true);
     expect(controller.getSnapshot()).toMatchObject({
-      bounds: { x: 500, y: 629 },
+      bounds: { x: 500, y: 509 },
       locomotion: 'still',
       velocityY: 0,
     });
@@ -338,7 +338,7 @@ describe('pet window locomotion', () => {
     moveCursor({ x: -10, y: -300 });
     vi.advanceTimersByTime(16);
     controller.endDrag();
-    expect(window.getBounds()).toMatchObject({ x: 490, y: 629 });
+    expect(window.getBounds()).toMatchObject({ x: 490, y: 509 });
     controller.dispose();
   });
 
@@ -375,10 +375,10 @@ describe('pet window locomotion', () => {
     );
     const window = h.windows[0]!;
     window.emit('ready-to-show');
-    expect(onGroundedPosition).toHaveBeenCalledWith({ x: -2300, displayId: secondaryB.id });
+    expect(onGroundedPosition).toHaveBeenCalledWith({ x: -2340, displayId: secondaryB.id });
     controller.beginDrag();
     expect(groundedPetPosition(controller.getSnapshot())).toBeNull();
-    h.moveCursor({ x: 600, y: -30 });
+    h.moveCursor({ x: 640, y: -30 });
     vi.advanceTimersByTime(16);
     expect(window.getBounds().x).toBe(-1700);
     expect(onSnapshot.mock.lastCall?.[0].displayId).toBe(secondaryB.id);
@@ -388,7 +388,7 @@ describe('pet window locomotion', () => {
       dragging: false,
       locomotion: 'still',
       displayId: primary.id,
-      bounds: { x: 0, y: 620 },
+      bounds: { x: 0, y: 500 },
     });
     expect(onGroundedPosition.mock.lastCall).toEqual([{ x: 0, displayId: primary.id }]);
     controller.dispose();
@@ -410,7 +410,7 @@ describe('pet window locomotion', () => {
       const visible = interruption === 'display';
       expect(vi.getTimerCount()).toBe(visible ? 1 : 0);
       expect(controller.getSnapshot()).toMatchObject({ locomotion: 'still', velocityY: 0 });
-      if (!window.destroyed) expect(window.getBounds().y).toBe(629);
+      if (!window.destroyed) expect(window.getBounds().y).toBe(509);
       controller.dispose();
     },
   );
@@ -424,7 +424,7 @@ describe('pet window locomotion', () => {
     window.setPosition(-1000, 300);
     controller.walkTo(0.25, 200);
     expect(controller.getSnapshot()).toMatchObject({
-      bounds: { x: -1000, y: 980 },
+      bounds: { x: -1000, y: 860 },
       velocityX: -200,
       facing: 'left',
       locomotion: 'walking',
@@ -433,7 +433,7 @@ describe('pet window locomotion', () => {
     expect(window.getBounds().x).toBe(-1032);
     vi.advanceTimersByTime(6000);
     expect(controller.getSnapshot()).toMatchObject({
-      bounds: { x: -2015, y: 980 },
+      bounds: { x: -2025, y: 860 },
       velocityX: 0,
       facing: 'left',
       locomotion: 'still',
@@ -1397,7 +1397,7 @@ describe('屏幕变化后的可见恢复', () => {
     );
     expect(onSnapshot.mock.lastCall?.[0]).toMatchObject({
       displayId: secondaryA.id,
-      bounds: { x: -1700, y: 620 },
+      bounds: { x: -1700, y: 500 },
     });
 
     displays.splice(displays.indexOf(removed), 1);
@@ -1405,9 +1405,9 @@ describe('屏幕变化后的可见恢复', () => {
 
     expect(onSnapshot.mock.lastCall?.[0]).toMatchObject({
       displayId: expected.id,
-      bounds: { x, y: 620 },
+      bounds: { x, y: 500 },
     });
-    expect(harness.windows[0]?.getBounds()).toMatchObject({ x, y: 620 });
+    expect(harness.windows[0]?.getBounds()).toMatchObject({ x, y: 500 });
     controller.dispose();
   });
 

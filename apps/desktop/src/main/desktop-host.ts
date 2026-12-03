@@ -9,6 +9,8 @@ import { checkHostReadiness, type HostAdapterAvailability } from './host-readine
 import { removeUserPlugin } from './plugin-removal.js';
 import { ApprovalInbox } from './approval-inbox.js';
 import { BuiltinRegistry } from './builtin-registry.js';
+import { admittedApplicationSource } from './application-admission.js';
+import { SharedApplicationState } from './shared-application-state.js';
 import type { PermissionService, PermissionControl } from '@pet/host-kernel';
 import {
   RemoteRuntimeDriver,
@@ -34,6 +36,8 @@ import {
   isAvatarId,
   PLATFORM_TARGETS,
   DESKTOP_COMPANION_PLUGIN_ID,
+  QQ_SETTINGS_PLUGIN_ID,
+  SPEECH_FEATURE_PLUGIN_ID,
   type ConfigSnapshot,
   type OwnerRef,
   type PlatformTarget,
@@ -73,6 +77,10 @@ export class DesktopHost {
     builtins: BuiltinRegistry,
     source: ReturnType<typeof createHostPermissions>,
     credentials?: CredentialBroker,
+    private readonly application?: {
+      roles: readonly string[];
+      state: SharedApplicationState;
+    },
   ) {
     this.driver = driver;
     this.configs = configs;
@@ -92,6 +100,7 @@ export class DesktopHost {
   static async create(options: {
     executable: string;
     sharedCompanion?: boolean;
+    applicationRoles?: readonly string[];
     companionLifecycle?: {
       readonly sourcePluginId: string;
       stopFor(owner: OwnerRef): Promise<void>;
@@ -134,6 +143,12 @@ export class DesktopHost {
       configurationCommit?: (snapshot: ConfigSnapshot) => void;
     } = {};
     const builtins = await BuiltinRegistry.create(path.dirname(options.userDirectory));
+    const application = options.applicationRoles
+      ? {
+          roles: options.applicationRoles,
+          state: await SharedApplicationState.create(path.dirname(options.userDirectory)),
+        }
+      : undefined;
     const approval = new ApprovalInbox(options.approvalTimeoutMs ?? 30000);
     const permission = createHostPermissions(reference, approval, options.approvalTimeoutMs);
     const credentials = options.cipher
@@ -320,6 +335,7 @@ export class DesktopHost {
       builtins,
       permission,
       credentials,
+      application,
     );
     host.#sharedCompanion = options.sharedCompanion === true;
     reference.configurationCommit = (snapshot) => {
@@ -359,6 +375,33 @@ export class DesktopHost {
   get configurationObserverFailures(): number {
     return this.#configurationObserverFaults;
   }
+  async startApplicationRoles(): Promise<void> {
+    if (!this.application) return;
+    const { roles, state } = this.application;
+    for (const pluginId of roles) {
+      // Restored sources need explicit confirmation even across a desktop restart.
+      if (state.requiresTrust(pluginId)) continue;
+      const disabled = state.disabled(pluginId);
+      if (disabled && pluginId !== SPEECH_FEATURE_PLUGIN_ID && pluginId !== QQ_SETTINGS_PLUGIN_ID)
+        continue;
+      const identity = { pluginId, instanceId: 'default' };
+      const entry = this.manager.get(identity);
+      const source = entry ? this.getPackage(entry.owner) : null;
+      if (!entry || entry.state === 'rejected' || !source || !admittedApplicationSource(source))
+        continue;
+      const review = this.describeTrust(entry.owner);
+      if (!review || !(await this.verifyTrust(entry.owner, review.digest))) continue;
+      if (!review.trusted && !this.permissionControl.confirmTrust(identity, review.digest, true))
+        continue;
+      if (disabled) continue;
+      const config = await this.configs.get(identity);
+      if (config.ok) await this.manager.enable(identity, config.value.data);
+    }
+  }
+  async recordApplicationRole(pluginId: string, enabled: boolean): Promise<void> {
+    if (this.application?.roles.includes(pluginId))
+      await this.application.state.record(pluginId, enabled);
+  }
   onConfigurationCommit(
     pluginId: string,
     observer: (snapshot: ConfigSnapshot) => void,
@@ -383,6 +426,13 @@ export class DesktopHost {
     if (this.manager.get(identity)) return { ok: false, error: makeError('conflict', false) };
     const candidate = await this.builtins.verified(pluginId, expectedDigest);
     if (!candidate) return { ok: false, error: makeError('package-changed', false) };
+    if (this.application?.roles.includes(pluginId)) {
+      try {
+        await this.application.state.requireTrust(pluginId);
+      } catch {
+        return { ok: false, error: makeError('unavailable', false) };
+      }
+    }
     if (!(await this.builtins.mark(pluginId, false)))
       return { ok: false, error: makeError('unavailable', false) };
     const installed = this.manager.install(candidate.manifest, {

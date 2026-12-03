@@ -33,3 +33,10 @@ export interface DesktopCompanionHostPort {
 export interface DesktopArtifactDestination {
   choose(name: string, senderId: number, signal: AbortSignal): Promise<string | null>;
 }
+
+export interface DesktopAgentDirectories {
+  readonly defaultWorkspace: string;
+  readonly userSkills: string;
+  pickWorkspace(senderId: number): Promise<string | null>;
+  openDirectory(directory: string): Promise<string>;
+}
