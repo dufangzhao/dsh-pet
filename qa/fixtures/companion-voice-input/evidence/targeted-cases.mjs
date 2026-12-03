@@ -22,8 +22,15 @@ export async function runTargetedNative({ page, app, report, id, api, newPeer, c
   const close = async () => dialog().getByRole('button', { name: '关闭', exact: true }).click();
   const open = async () => { await page.getByTestId('nav-start').click(); await page.getByTestId('voice-open').click(); };
   const chat = async () => page.getByTestId('nav-conversation').click();
+  const pickOption = async (testId, value) => {
+    const combobox = page.getByTestId(testId);
+    await combobox.click();
+    const id = await combobox.getAttribute('aria-controls');
+    await page.locator(`[id=${JSON.stringify(id)}] [role="option"][data-value=${JSON.stringify(value)}]`).click();
+    await expect(combobox).toHaveAttribute('data-value', value);
+  };
   const setMode = async mode => {
-    await open(); await page.getByTestId('voice-settings-mode').selectOption(mode);
+    await open(); await pickOption('voice-settings-mode', mode);
     await page.getByTestId('voice-settings-save-mode').click();
     await expect.poll(async () => (await api('/api/voice')).feature.finishMode).toBe(mode);
     await expect(page.getByTestId('voice-settings-notice')).toHaveText('已保存。'); await close(); await chat();
@@ -61,7 +68,7 @@ export async function runTargetedNative({ page, app, report, id, api, newPeer, c
   });
   await open(); await page.getByTestId('voice-settings-read-catalog').click();
   await expect(page.getByTestId('voice-settings-catalog')).toContainText('读到 2 个 ASR 候选');
-  await page.getByTestId('voice-settings-candidate').selectOption('xiaomi/mimo-v2.5-asr');
+  await pickOption('voice-settings-candidate', 'xiaomi/mimo-v2.5-asr');
   await page.getByTestId('voice-settings-save').click();
   await expect(page.getByTestId('voice-settings-notice')).toHaveText('已保存。');
   const metrics = await dialog().evaluate(element => {
@@ -77,7 +84,7 @@ export async function runTargetedNative({ page, app, report, id, api, newPeer, c
   const providerBeforeDraft = await currentProvider();
   const unsaved = 'xiaomi/mimo-v2.5-asr-unsaved-draft';
   await page.getByTestId('voice-settings-model').fill(unsaved);
-  await page.getByTestId('voice-settings-mode').selectOption('review');
+  await pickOption('voice-settings-mode', 'review');
   await page.getByTestId('voice-settings-save-mode').click();
   await expect.poll(async () => (await api('/api/voice')).feature.finishMode).toBe('review');
   await expect(page.getByTestId('voice-settings-notice')).toHaveText('已保存。');
@@ -103,7 +110,7 @@ export async function runTargetedNative({ page, app, report, id, api, newPeer, c
   const gatePeer = await newPeer(); await usePeer(gatePeer);
   const gateBefore = await beforeUsers();
   await page.evaluate(() => { window.__voiceNativeQA.holdNextDelivery = true; });
-  await page.getByTestId('voice-start').click();
+  await page.getByTestId('conversation-voice-toggle').click();
   await expect.poll(async () => (await observe(page)).deliveryPending).toBe(true);
   await expect(page.getByTestId('voice-state')).toHaveText('正在准备麦克风…');
   const finish = page.getByTestId('voice-finish');
@@ -139,7 +146,7 @@ export async function runTargetedNative({ page, app, report, id, api, newPeer, c
   stage('targeted-native-real-20-second-auto-finish');
   const capPeer = await newPeer(); await usePeer(capPeer); await setMode('send');
   const capBefore = await beforeUsers(); const capStart = Date.now();
-  await expect(page.getByTestId('voice-hint')).toContainText(/20\s*秒.*自动结束并发送/);
+  await expect(page.getByTestId('conversation-voice-toggle')).toHaveAttribute('aria-label', /20\s*秒.*自动结束并发送/);
   await recording(page);
   await expect.poll(() => capPeer.snapshot.audioCount, { timeout: 30000 }).toBe(1);
   const capAudio = await capPeer.firstAudio; assert.equal(capAudio.samples, 320000); assert.equal(capAudio.wavBytes, 640044);

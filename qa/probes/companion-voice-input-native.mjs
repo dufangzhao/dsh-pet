@@ -103,7 +103,7 @@ async function connectedDesktop(instance = service, ready = true) {
     const current = await cstate();
     return current.phase === 'live' && current.connectionId !== previousConnectionId && current.connectionId !== null && current.snapshot !== null && current.baseUrl === instance.url;
   }, { timeout: 30000 }).toBe(true);
-  await desktop.getByTestId('nav-conversation').click(); if (ready) await expect(desktop.getByTestId('voice-start')).toBeEnabled();
+  await desktop.getByTestId('nav-conversation').click(); if (ready) await expect(desktop.getByTestId('conversation-voice-toggle')).toBeEnabled();
 }
 async function idleDesktop() {
   await expect.poll(async () => (await dstate()).cleanup, { timeout: 15000 }).toBe('settled');
@@ -133,7 +133,7 @@ async function catalogSelection(page, peer, label) {
 }
 async function recording(page) {
   const beforeFrames = (await observe(page)).frames.length;
-  await page.getByTestId('voice-start').click();
+  await page.getByTestId(page === desktop ? 'conversation-voice-toggle' : 'voice-start').click();
   await expect(page.getByTestId('voice-state')).toHaveText('正在录音', { timeout: 15000 });
   await expect.poll(async () => (await observe(page)).frames.length - beforeFrames, { timeout: 15000 }).toBeGreaterThan(3);
 }
@@ -183,9 +183,9 @@ try {
   stage = 'desktop-production-catalog';
   await desktop.getByTestId('nav-start').click(); await desktop.getByTestId('voice-open').click();
   await catalogSelection(desktop, peer, 'desktop');
-  await desktop.getByTestId('nav-conversation').click(); await expect(desktop.getByTestId('voice-start')).toBeEnabled();
+  await desktop.getByTestId('nav-conversation').click(); await expect(desktop.getByTestId('conversation-voice-toggle')).toBeEnabled();
   await desktop.getByTestId('conversation-input').fill('保留的合成草稿');
-  await expect(desktop.getByTestId('voice-hint')).toContainText(/最多录\s*20\s*秒，到时自动结束并发送/);
+  await expect(desktop.getByTestId('conversation-voice-toggle')).toHaveAttribute('aria-label', /最多录\s*20\s*秒，到时自动结束并发送/);
   stage = 'desktop-real-capture-finish'; await recording(desktop);
   const recordingState = await dstate(); assert.equal(recordingState.phase, 'recording'); assert.ok(recordingState.samples > 0);
   report.observations.desktopRecording = recordingState; await shot(desktop, 'desktop-recording');
