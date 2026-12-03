@@ -8,7 +8,7 @@
  * 界面只报服务端的 readiness；「已配置」不等于「判断会成功」。
  */
 import { useId, type JSX } from 'react';
-import { Button, Field, StatusBadge } from '@pet/ui-kit';
+import { Button, Field, StatusBadge, Select } from '@pet/ui-kit';
 import {
   QQ_JUDGE_MAX_ATTEMPTS_HOUR,
   QQ_JUDGE_MAX_OUTPUT_TOKENS,
@@ -136,25 +136,26 @@ export function QQJudgeForm({
       </Field>
 
       <Field label="鉴权方式" hint="不读文字连接的密钥">
-        {({ inputId, describedBy }) => (
-          <select
+        {({ inputId, labelId, describedBy }) => (
+          <Select
             id={inputId}
-            className="pk-input"
+            aria-labelledby={labelId}
             aria-describedby={describedBy}
             value={settings.connection.authMode}
             disabled={actions.saving}
             data-testid="qq-judge-auth"
-            onChange={(event) => {
-              const value = event.target.value as 'local-client-id' | 'gateway-key';
+            onValueChange={(next) => {
+              const value = next as 'local-client-id' | 'gateway-key';
               actions.onEdit((current) => ({
                 ...current,
                 connection: { ...current.connection, authMode: value },
               }));
             }}
-          >
-            <option value="local-client-id">本机标识（仅回环）</option>
-            <option value="gateway-key">网关密钥</option>
-          </select>
+            options={[
+              { value: 'local-client-id', label: '本机标识（仅回环）' },
+              { value: 'gateway-key', label: '网关密钥' },
+            ]}
+          />
         )}
       </Field>
 

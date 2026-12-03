@@ -18,6 +18,7 @@
  */
 /* global document, HTMLElement, getComputedStyle */
 import assert from 'node:assert/strict';
+import { pickOption } from './select-option.mjs';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -482,7 +483,7 @@ const footerButton = (label) =>
 const field = (label) =>
   page
     .locator(
-      `.pk-field:has(> .pk-field__head label:text-is("${label}")) input, .pk-field:has(> .pk-field__head label:text-is("${label}")) select`,
+      `.pk-field:has(> .pk-field__head label:text-is("${label}")) input, .pk-field:has(> .pk-field__head label:text-is("${label}")) button[role="combobox"]`,
     )
     .first();
 
@@ -648,7 +649,7 @@ try {
     },
   });
   await page.waitForTimeout(400);
-  await page.locator('.pk-field select').first().selectOption(FIXTURE);
+  await pickOption(field('连接'), FIXTURE);
   await page.waitForTimeout(300);
   // 只切下拉不能弹「别处改过」。
   assert.equal(await page.locator('.tc-model__note[role=status]').count(), 0);
@@ -836,7 +837,7 @@ try {
   await footerButton('保存并应用').click();
   await page.waitForTimeout(200);
   // 忙碌时按钮文字变成「正在应用…」，所以按位置取最后一颗按钮。
-  const primary = page.locator('.pk-dialog__footer button').last();
+  const primary = page.locator('dialog[open] .pk-dialog__footer button').last();
   assert.match(await primary.innerText(), /正在应用/);
   // 在途期间来一次刷新：按钮必须仍然是忙的，不能变回可点。
   await page.request.post(`${origin}/__fixture/model`, {
@@ -982,7 +983,7 @@ try {
   const joined = async () => (await hint()).join(' | ');
 
   // (1) fixture：settings=null 且 required=false —— 永远「不需要密钥」。
-  await page.locator('.pk-field select').first().selectOption(FIXTURE);
+  await pickOption(field('连接'), FIXTURE);
   await page.waitForTimeout(350);
   assert.match(await joined(), /这个连接不需要密钥/);
   assert.doesNotMatch(await joined(), /先把连接保存下来/);
@@ -991,14 +992,23 @@ try {
   });
 
   // (2) 本机回环 Magpie：同样不需要密钥。
-  await page.locator('.pk-field select').first().selectOption(MAGPIE);
+  await pickOption(field('连接'), MAGPIE);
   await page.waitForTimeout(350);
   assert.match(await joined(), /这个连接不需要密钥/);
   assert.doesNotMatch(await joined(), /先把连接保存下来/);
   check('the local-client-id connector also reports that no key is needed');
 
   // (3) 草稿把鉴权改成 gateway-key：这时才提示先保存。
-  await field('鉴权方式').selectOption('gateway-key');
+  await page.setViewportSize({ width: 390, height: 430 });
+  const auth = field('鉴权方式');
+  await auth.evaluate((trigger) => trigger.scrollIntoView({ block: 'end' }));
+  await auth.click();
+  const popup = page.locator('dialog[open] .pk-select__popover');
+  assert.equal(await popup.getAttribute('data-side'), 'above');
+  await page.locator('dialog[open] .pk-dialog__title').click();
+  assert.equal(await auth.getAttribute('aria-expanded'), 'false');
+  await pickOption(auth, 'gateway-key');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(350);
   assert.match(await joined(), /先把连接保存下来/);
   check('changing auth mode to gateway-key asks to save the connection first', {

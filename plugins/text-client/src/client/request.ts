@@ -1,4 +1,4 @@
-import { makeError, type KernelError, type Result } from '@pet/contracts';
+import { JSON_MAX_BYTES, makeError, type KernelError, type Result } from '@pet/contracts';
 import { parseEnvelope } from './guards.js';
 import type { ClientTransport } from './protocol.js';
 
@@ -17,6 +17,7 @@ export async function requestJson(
   path: string,
   init: RequestInit,
   timeoutMs: number,
+  maxBytes = JSON_MAX_BYTES,
 ): Promise<Result<unknown>> {
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
@@ -48,7 +49,7 @@ export async function requestJson(
         const next = await reader.read();
         if (next.done) break;
         size += next.value.byteLength;
-        if (size > 64 * 1024) throw new Error('Wire budget exceeded');
+        if (size > maxBytes) throw new Error('Wire budget exceeded');
         chunks.push(next.value);
       }
     } finally {

@@ -8,7 +8,7 @@
  * 3. 超上限是明确错误，不是静默截断。
  */
 import { useEffect, useId, useState, type JSX } from 'react';
-import { Button, EmptyState, Field, List, ListItem } from '@pet/ui-kit';
+import { Button, EmptyState, Field, List, ListItem, Select } from '@pet/ui-kit';
 import type { QQAccountRef, QQPolicySettings } from '@pet/contracts';
 
 import {
@@ -248,19 +248,20 @@ export function QQAliasEditor({
       </p>
 
       <Field label="场景">
-        {({ inputId, describedBy }) => (
-          <select
+        {({ inputId, labelId, describedBy }) => (
+          <Select
             id={inputId}
-            className="pk-input"
+            aria-labelledby={labelId}
             aria-describedby={describedBy}
             value={scene}
             disabled={disabled || account === null}
             data-testid="qq-alias-scene"
-            onChange={(event) => setScene(event.target.value as 'private' | 'group')}
-          >
-            <option value="private">私聊</option>
-            <option value="group">群聊</option>
-          </select>
+            onValueChange={(next) => setScene(next as 'private' | 'group')}
+            options={[
+              { value: 'private', label: '私聊' },
+              { value: 'group', label: '群聊' },
+            ]}
+          />
         )}
       </Field>
 

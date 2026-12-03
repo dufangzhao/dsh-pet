@@ -7,6 +7,18 @@
  */
 import {
   makeError,
+  isCompanionMaterialRef,
+  type AgentApprovalDecisionCommand,
+  type AgentAuditPage,
+  type AgentPermissionPolicyUpdateCommand,
+  type AgentPermissionPolicyView,
+  type AgentPromptAnswerCommand,
+  type AgentSkillCatalogView,
+  type AgentSkillToggleCommand,
+  type CompanionImageCatalog,
+  type CompanionMaterialRef,
+  type CompanionModelFetchCommand,
+  type CompanionModelFetchResult,
   type CompanionProfileSaveCommand,
   type CompanionMemoryView,
   type CompanionMemoryUpsertCommand,
@@ -43,6 +55,21 @@ import {
 } from './guards.js';
 import { SseDecoder, type SseMessage } from './sse.js';
 import { networkError, statusError, requestJson } from './request.js';
+import {
+  AGENT_CHANGES,
+  SKILL_CATALOG_MAX_RESPONSE_BYTES,
+  parseAgentApprovals,
+  parseAgentAudit,
+  parseAgentPolicy,
+  parseSkills,
+  type AgentChange,
+  type PendingAgentInteractions,
+} from './agent-guards.js';
+import { isOneOf, isRecord } from './guard-values.js';
+import { parseImageCatalog, parseManualModelFetch } from './model-guards.js';
+
+export type { AgentChange, PendingAgentInteractions } from './agent-guards.js';
+export { SKILL_CATALOG_MAX_RESPONSE_BYTES } from './agent-guards.js';
 
 export interface ClientTransport {
   /** 服务根地址；同源部署时为空串，请求走相对路径。 */
@@ -53,7 +80,7 @@ export interface ClientTransport {
 export type EventMessage =
   | { readonly kind: 'companion'; readonly event: CompanionEvent }
   /** 无 id 的瞬时提示：只触发合并刷新，不推进持久游标。 */
-  | { readonly kind: 'refresh' };
+  | { readonly kind: 'refresh'; readonly changes?: readonly AgentChange[] };
 
 export interface EventStreamOptions {
   readonly after: number;
@@ -94,8 +121,9 @@ function request(
   transport: ClientTransport,
   path: string,
   init: RequestInit,
+  maxBytes?: number,
 ): Promise<Result<unknown>> {
-  return requestJson(transport, path, init, requestTimeoutMs);
+  return requestJson(transport, path, init, requestTimeoutMs, maxBytes);
 }
 
 export async function getSnapshot(
@@ -257,6 +285,232 @@ export async function writeModelCredential(
   return view === null
     ? { ok: false, error: makeError('unavailable', false) }
     : { ok: true, value: view };
+}
+
+async function agentRequest<T>(
+  transport: ClientTransport,
+  route: string,
+  init: RequestInit,
+  parse: (value: unknown) => T | undefined,
+  maxBytes?: number,
+): Promise<Result<T>> {
+  const result = await request(transport, route, init, maxBytes);
+  if (!result.ok) return result;
+  const value = parse(result.value);
+  return value === undefined
+    ? { ok: false, error: makeError('unavailable', false) }
+    : { ok: true, value };
+}
+
+function agentGet(signal?: AbortSignal): RequestInit {
+  return { method: 'GET', ...(signal ? { signal } : {}) };
+}
+
+function agentPost(data: object, signal?: AbortSignal): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+    ...(signal ? { signal } : {}),
+  };
+}
+
+export interface CompanionMaterialUpload {
+  readonly kind: 'image' | 'file' | 'text';
+  readonly name: string;
+  readonly mediaType: string;
+  readonly bytes: Uint8Array;
+}
+
+export async function uploadMaterial(
+  transport: ClientTransport,
+  { kind, name, mediaType, bytes }: CompanionMaterialUpload,
+  signal?: AbortSignal,
+): Promise<Result<CompanionMaterialRef>> {
+  let encodedName: string;
+  try {
+    encodedName = encodeURIComponent(name);
+  } catch {
+    return { ok: false, error: makeError('invalid-input', false) };
+  }
+  return agentRequest(
+    transport,
+    '/api/materials',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': mediaType,
+        'X-Pet-Material-Name': encodedName,
+        'X-Pet-Material-Kind': kind,
+      },
+      body: new Uint8Array(bytes),
+      ...(signal ? { signal } : {}),
+    },
+    (value) =>
+      isCompanionMaterialRef(value) &&
+      value.kind === kind &&
+      value.name === name &&
+      value.sizeBytes === bytes.byteLength &&
+      value.audience.kind === 'owner-private' &&
+      value.originInputIds.length === 0
+        ? value
+        : undefined,
+  );
+}
+
+export type AgentPolicyUpdate = AgentPermissionPolicyUpdateCommand & {
+  readonly completePromptId?: string;
+};
+
+export function getAgentPolicy(
+  transport: ClientTransport,
+  signal?: AbortSignal,
+): Promise<Result<AgentPermissionPolicyView>> {
+  return agentRequest(
+    transport,
+    '/api/agent-policy',
+    agentGet(signal),
+    (value) => parseAgentPolicy(value) ?? undefined,
+  );
+}
+
+export function updateAgentPolicy(
+  transport: ClientTransport,
+  command: AgentPolicyUpdate,
+  signal?: AbortSignal,
+): Promise<Result<AgentPermissionPolicyView>> {
+  return agentRequest(
+    transport,
+    '/api/agent-policy',
+    agentPost(command, signal),
+    (value) => parseAgentPolicy(value) ?? undefined,
+  );
+}
+
+export function getAgentApprovals(
+  transport: ClientTransport,
+  signal?: AbortSignal,
+): Promise<Result<PendingAgentInteractions>> {
+  return agentRequest(
+    transport,
+    '/api/approvals',
+    agentGet(signal),
+    (value) => parseAgentApprovals(value) ?? undefined,
+  );
+}
+
+const parseNull = (value: unknown): null | undefined => (value === null ? null : undefined);
+
+export function decideAgentApproval(
+  transport: ClientTransport,
+  command: AgentApprovalDecisionCommand,
+  signal?: AbortSignal,
+): Promise<Result<null>> {
+  return agentRequest(
+    transport,
+    `/api/approvals/${encodeURIComponent(command.approvalId)}/decision`,
+    agentPost(command, signal),
+    parseNull,
+  );
+}
+
+export function answerAgentPrompt(
+  transport: ClientTransport,
+  command: Omit<AgentPromptAnswerCommand, 'workspacePath'>,
+  signal?: AbortSignal,
+): Promise<Result<null>> {
+  return agentRequest(
+    transport,
+    `/api/prompts/${encodeURIComponent(command.promptId)}/answer`,
+    agentPost(command, signal),
+    parseNull,
+  );
+}
+
+export function getAgentAudit(
+  transport: ClientTransport,
+  { cursor, limit }: { readonly cursor?: string | null; readonly limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<Result<AgentAuditPage>> {
+  const query = new URLSearchParams();
+  if (cursor != null) query.set('cursor', cursor);
+  if (limit !== undefined) query.set('limit', String(limit));
+  return agentRequest(
+    transport,
+    '/api/audit' + (query.size ? '?' + query.toString() : ''),
+    agentGet(signal),
+    (value) => parseAgentAudit(value) ?? undefined,
+  );
+}
+
+export function getSkills(
+  transport: ClientTransport,
+  signal?: AbortSignal,
+): Promise<Result<AgentSkillCatalogView>> {
+  return agentRequest(
+    transport,
+    '/api/skills',
+    agentGet(signal),
+    (value) => parseSkills(value) ?? undefined,
+    SKILL_CATALOG_MAX_RESPONSE_BYTES,
+  );
+}
+
+export function toggleSkill(
+  transport: ClientTransport,
+  { name, ...command }: AgentSkillToggleCommand,
+  signal?: AbortSignal,
+): Promise<Result<AgentSkillCatalogView>> {
+  return agentRequest(
+    transport,
+    `/api/skills/${encodeURIComponent(name)}/toggle`,
+    agentPost(command, signal),
+    (value) => {
+      const parsed = parseSkills(value);
+      return parsed?.skills.some(
+        (skill) => skill.name === name && skill.enabled === command.enabled,
+      )
+        ? parsed
+        : undefined;
+    },
+    SKILL_CATALOG_MAX_RESPONSE_BYTES,
+  );
+}
+
+export function rescanSkills(
+  transport: ClientTransport,
+  signal?: AbortSignal,
+): Promise<Result<AgentSkillCatalogView>> {
+  return agentRequest(
+    transport,
+    '/api/skills/rescan',
+    agentPost({}, signal),
+    (value) => parseSkills(value) ?? undefined,
+    SKILL_CATALOG_MAX_RESPONSE_BYTES,
+  );
+}
+
+export function fetchManualModels(
+  transport: ClientTransport,
+  command: CompanionModelFetchCommand,
+  signal?: AbortSignal,
+): Promise<Result<CompanionModelFetchResult>> {
+  return agentRequest(transport, '/api/model/fetch-models', agentPost(command, signal), (value) => {
+    const parsed = parseManualModelFetch(value);
+    return parsed?.providerId === command.providerId ? parsed : undefined;
+  });
+}
+
+export function getImageCatalog(
+  transport: ClientTransport,
+  signal?: AbortSignal,
+): Promise<Result<CompanionImageCatalog>> {
+  return agentRequest(
+    transport,
+    '/api/model/image-catalog',
+    agentGet(signal),
+    (value) => parseImageCatalog(value) ?? undefined,
+  );
 }
 
 /**
@@ -526,7 +780,17 @@ function idleWatch(
 
 /** 网页仍把事件当刷新提示；按事件执行副作用的宿主另接损坏通知。 */
 function parseStreamMessage(message: SseMessage, onInvalid?: () => void): EventMessage | null {
-  if (message.event === 'refresh') return { kind: 'refresh' };
+  if (message.event === 'refresh') {
+    try {
+      const data: unknown = JSON.parse(message.data);
+      const changes = isRecord(data) ? data['changes'] : undefined;
+      if (Array.isArray(changes) && changes.every((change) => isOneOf(AGENT_CHANGES, change)))
+        return { kind: 'refresh', changes };
+    } catch {
+      // Refresh messages are hints. The existing snapshot reconciliation still runs.
+    }
+    return { kind: 'refresh' };
+  }
   if (message.event !== 'companion') return null;
   let data: unknown;
   try {

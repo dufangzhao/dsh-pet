@@ -1,5 +1,5 @@
 /**
- * 人格/记忆组件的真实 DOM 回归（源码现场打包，不依赖 dist）。
+ * 人格/记忆组件与仅模型对话框的真实 DOM 回归（源码现场打包，不依赖 dist）。
  *
  * 这验证的是**组件自身的交互时序**：真实点击、真实事件、真实 React 提交。
  * 它不是产品验收：数据来自本脚本注入的受控 transport，没有真实服务/模型/网络。
@@ -42,8 +42,11 @@ const { build } = await import('esbuild');
 const entry = `
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { COMPANION_DEFAULT_NAME, COMPANION_DEFAULT_PERSONA } from '@pet/contracts';
+import { ModelDialog } from '${path.join(pluginRoot, 'src/client/model.tsx').replace(/\\/g, '/')}';
 import { PersonaMemory } from '${path.join(pluginRoot, 'src/client/persona-memory.tsx').replace(/\\/g, '/')}';
 import '${path.join(pluginRoot, 'src/client/persona-memory.css').replace(/\\/g, '/')}';
+import { modelView } from '${path.join(pluginRoot, 'tests/fixtures.mjs').replace(/\\/g, '/')}';
 
 const profile = (o = {}) => ({
   agentId: 'agent-1', name: '阿蓝', persona: '你是阿蓝。', revision: 3,
@@ -58,6 +61,7 @@ const fact = (o = {}) => ({ key: '常喝的茶', value: '乌龙', revision: 5, u
 
 window.__calls = [];
 window.__deferred = null;
+window.__defaults = { name: COMPANION_DEFAULT_NAME, persona: COMPANION_DEFAULT_PERSONA };
 
 const transport = {
   readProfile: async () => ({ ok: true, value: window.__profile ?? profile() }),
@@ -69,7 +73,7 @@ const transport = {
       throw new Error('transport blew up');
     }
     if (window.__hold) await new Promise((r) => { window.__pending.push(r); });
-    return { ok: true, value: profile({ name: command.name, revision: 4, management: { application: { appliedRevision: null, error: null }, launchOverrides: { name: false, persona: false } } }) };
+    return { ok: true, value: profile({ name: command.name, persona: command.persona, revision: command.expectedProfileRevision + 1, management: { application: { appliedRevision: null, error: null }, launchOverrides: { name: false, persona: false } } }) };
   },
   upsertFact: async (command) => {
     window.__calls.push({ kind: 'upsertFact', command });
@@ -102,6 +106,25 @@ window.__render = (over = {}) =>
     ...over,
   }));
 window.__profile0 = profile;
+window.__renderModelOnly = () => {
+  const view = modelView();
+  const connector = view.connectors[0];
+  view.connectors = [{ ...connector, settings: { ...connector.settings, model: 'test-model' } }];
+  root.render(createElement(ModelDialog, {
+    open: true,
+    live: true,
+    agentStatus: 'ready',
+    view,
+    onClose: () => {},
+    allowScriptedMode: false,
+    transport: {
+      saveModel: async (command) => {
+        window.__calls.push({ kind: 'saveModel', command });
+        return { ok: true, value: { ...view, desired: { ...view.desired, mode: command.mode } } };
+      },
+    },
+  }));
+};
 window.__status0 = status;
 window.__fact0 = fact;
 window.__notices = [];
@@ -573,6 +596,218 @@ await step('保存成功后回到空编辑器：0 条错误且按钮重新禁用
     () => document.querySelector('[data-testid="memory-save"]').disabled,
   );
   assert.equal(disabled, true, '空编辑器保存后必须重新禁用');
+});
+
+await step('重置自定义人格写入默认草稿，保存时提交默认名字、正文和原修订', async () => {
+  await reset();
+  const defaults = await page.evaluate(() => {
+    window.__render({ defaultProfile: window.__defaults });
+    return window.__defaults;
+  });
+  const resetDefault = page.getByTestId('profile-reset-default');
+  const save = page.getByTestId('profile-save');
+  await resetDefault.click();
+  assert.equal(await page.getByTestId('profile-name').inputValue(), defaults.name);
+  assert.equal(await page.getByTestId('profile-persona').inputValue(), defaults.persona);
+  assert.equal(await resetDefault.isDisabled(), true);
+  assert.equal(await save.isEnabled(), true);
+  assert.deepEqual(await page.evaluate(() => window.__notices), [
+    '已填入默认人格内容，点击「保存人格」生效。',
+  ]);
+  await save.click();
+  await page.getByText('没有未保存的改动', { exact: true }).waitFor();
+  assert.equal(await save.isDisabled(), true);
+  assert.deepEqual(await page.evaluate(() => window.__calls), [
+    { kind: 'saveProfile', command: { expectedProfileRevision: 3, ...defaults } },
+  ]);
+});
+
+await step('保存自定义人格后，父级仍是默认人格时可以立即重置并按新修订保存', async () => {
+  await reset('window.__profile = mkProfile({ ...window.__defaults, revision: 1 });');
+  const defaults = await page.evaluate(() => {
+    window.__render({ defaultProfile: window.__defaults });
+    return window.__defaults;
+  });
+  const save = page.getByTestId('profile-save');
+  await page.getByTestId('profile-name').fill('自定义人格');
+  await save.click();
+  await page.getByText('没有未保存的改动', { exact: true }).waitFor();
+  assert.equal(await page.getByTestId('profile-applied').textContent(), '已保存，尚未生效');
+  await page.getByTestId('profile-reset-default').click();
+  assert.equal(await save.isEnabled(), true);
+  await save.click();
+  await page.getByText('没有未保存的改动', { exact: true }).waitFor();
+  const calls = await page.evaluate(() => window.__calls);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], {
+    kind: 'saveProfile',
+    command: { expectedProfileRevision: 2, ...defaults },
+  });
+});
+
+await step('服务已保存默认人格时，重置撤回未保存的编辑', async () => {
+  await reset('window.__profile = mkProfile(window.__defaults);');
+  await page.evaluate(() => window.__render({ defaultProfile: window.__defaults }));
+  const resetDefault = page.getByTestId('profile-reset-default');
+  await resetDefault.waitFor();
+  assert.equal(await resetDefault.isDisabled(), true);
+  await page.getByTestId('profile-name').fill('未保存的名字');
+  assert.equal(await page.getByTestId('profile-save').isEnabled(), true);
+  await resetDefault.click();
+  assert.equal(await page.getByTestId('profile-save').isDisabled(), true);
+  assert.equal(await page.getByTestId('profile-reason').textContent(), '没有未保存的改动');
+  assert.deepEqual(await page.evaluate(() => window.__notices), ['已恢复默认人格内容。']);
+  assert.deepEqual(await page.evaluate(() => window.__calls), []);
+});
+
+await step('记忆保存回执保留等待期间重置的人格草稿', async () => {
+  await reset();
+  const defaults = await page.evaluate(() => {
+    window.__hold = true;
+    window.__render({ defaultProfile: window.__defaults });
+    return window.__defaults;
+  });
+  await page.getByTestId('memory-key').fill('茶');
+  await page.getByTestId('memory-value').fill('乌龙');
+  await page.getByTestId('memory-save').click();
+  await page.getByTestId('profile-reset-default').click();
+  await page.evaluate(() => {
+    for (const resolve of window.__pending.splice(0)) resolve();
+  });
+  await page.getByText('已保存。', { exact: true }).waitFor();
+  assert.equal(await page.getByTestId('profile-name').inputValue(), defaults.name);
+  assert.equal(await page.getByTestId('profile-persona').inputValue(), defaults.persona);
+  assert.equal(await page.getByTestId('profile-save').isEnabled(), true);
+});
+
+await step('仅模型对话框直接将已配置的脚本服务切换到模型', async () => {
+  await reset();
+  await page.evaluate(() => window.__renderModelOnly());
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor();
+  assert.doesNotMatch(await dialog.textContent(), /服务模式|脚本演示|脚本回复/);
+  await dialog.getByRole('button', { name: '保存并应用' }).click();
+  const calls = await page.evaluate(() => window.__calls);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].kind, 'saveModel');
+  assert.equal(calls[0].command.mode, 'model');
+  assert.equal(calls[0].command.config.model, 'test-model');
+});
+
+/* ------------------------------ 可见范围：真实点击的分段单选 */
+
+const audienceState = () =>
+  page.evaluate(() => {
+    const group = document.querySelector('[data-testid="memory-audience"]');
+    const privateInput = document.querySelector('[data-testid="memory-audience-private"]');
+    const publicInput = document.querySelector('[data-testid="memory-audience-public"]');
+    return {
+      role: group?.getAttribute('role'),
+      legend: group?.getAttribute('aria-labelledby')
+        ? document.getElementById(group.getAttribute('aria-labelledby'))?.textContent
+        : null,
+      privateChecked: privateInput?.checked,
+      publicChecked: publicInput?.checked,
+      privateValue: privateInput?.value,
+      publicValue: publicInput?.value,
+      hint: document.querySelector('[data-testid="memory-audience-hint"]')?.textContent,
+      selected: [
+        ...document.querySelectorAll('[data-testid="memory-audience"] [data-selected]'),
+      ].map((node) => node.textContent),
+    };
+  });
+
+await step('可见范围默认是「仅自己可见」，且是真正的 radiogroup 而不是下拉', async () => {
+  await reset();
+  const state = await audienceState();
+  assert.equal(state.role, 'radiogroup');
+  assert.equal(state.legend, '这一条谁能看到');
+  assert.equal(state.privateChecked, true);
+  assert.equal(state.publicChecked, false);
+  assert.equal(state.privateValue, 'owner-private');
+  assert.equal(state.publicValue, 'public-authorized');
+  assert.equal(state.hint, '只在你的私人对话里使用');
+  assert.deepEqual(state.selected.join('|'), '仅自己可见');
+  // 原生下拉必须已经不在页面上。
+  assert.equal(await page.$('[data-testid="memory-add-scope"]'), null);
+});
+
+await step('点「公开可见」：选中态、提示与提交的 audience 一起变', async () => {
+  await reset();
+  await page.click('[data-testid="memory-audience-public"]');
+  const state = await audienceState();
+  assert.equal(state.publicChecked, true);
+  assert.equal(state.privateChecked, false);
+  assert.equal(state.hint, '获准的外部对话也可读取这条记忆');
+  assert.deepEqual(state.selected.join('|'), '公开可见');
+  await page.fill('[data-testid="memory-key"]', '公开偏好');
+  await page.fill('[data-testid="memory-value"]', '公开值');
+  await page.click('[data-testid="memory-save"]');
+  await page.waitForTimeout(200);
+  const calls = await page.evaluate(() => window.__calls);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].command.audience, { kind: 'public' });
+});
+
+await step('切回「仅自己可见」：命令里不再带 audience，旧行为不变', async () => {
+  await reset();
+  await page.click('[data-testid="memory-audience-public"]');
+  await page.click('[data-testid="memory-audience-private"]');
+  assert.equal((await audienceState()).hint, '只在你的私人对话里使用');
+  await page.fill('[data-testid="memory-key"]', '私有偏好');
+  await page.fill('[data-testid="memory-value"]', '私有值');
+  await page.click('[data-testid="memory-save"]');
+  await page.waitForTimeout(200);
+  const calls = await page.evaluate(() => window.__calls);
+  assert.equal('audience' in calls[0].command, false);
+});
+
+await step('键盘能在两段之间切换：方向键换选择，焦点跟着走', async () => {
+  await reset();
+  await page.focus('[data-testid="memory-audience-private"]');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(80);
+  const afterRight = await audienceState();
+  assert.equal(afterRight.publicChecked, true);
+  assert.equal(afterRight.hint, '获准的外部对话也可读取这条记忆');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(80);
+  const afterLeft = await audienceState();
+  assert.equal(afterLeft.privateChecked, true);
+  assert.equal(afterLeft.hint, '只在你的私人对话里使用');
+});
+
+await step('未连接时两段都禁用，点击不改选择', async () => {
+  await reset();
+  await page.evaluate(() => window.__render({ live: false }));
+  await page.waitForTimeout(80);
+  const disabled = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="memory-audience"] input')].map(
+      (input) => input.disabled,
+    ),
+  );
+  assert.deepEqual(disabled, [true, true]);
+  await page.evaluate(() =>
+    document.querySelector('[data-testid="memory-audience-public"]').click(),
+  );
+  await page.waitForTimeout(80);
+  assert.equal((await audienceState()).privateChecked, true);
+});
+
+await step('收起人格标题：桌面设置页不再重复「人格」与生效修订', async () => {
+  await reset();
+  await page.evaluate(() => window.__render({ hideProfileHeader: true }));
+  await page.waitForTimeout(80);
+  assert.equal(await page.$('[data-testid="profile-applied"]'), null);
+  const titles = await page.evaluate(() =>
+    [...document.querySelectorAll('.tc-persona-memory__title')]
+      .map((n) => n.textContent ?? '')
+      .join('|'),
+  );
+  assert.equal(titles, '当前记忆');
+  // 字段与保存入口都还在，收起标题不影响编辑。
+  assert.equal(await page.getByTestId('profile-name').inputValue(), '阿蓝');
+  assert.equal(await page.getByTestId('profile-save').isEnabled(), true);
 });
 
 await browser.close();

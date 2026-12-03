@@ -13,6 +13,9 @@ export type { ButtonProps, ButtonSize, ButtonVariant } from './button.js';
 export { Field } from './field.js';
 export type { FieldControl, FieldProps } from './field.js';
 
+export { Select } from './select.js';
+export type { SelectOption, SelectProps } from './select.js';
+
 export { List, ListItem } from './list.js';
 export type { ListItemProps, ListProps } from './list.js';
 

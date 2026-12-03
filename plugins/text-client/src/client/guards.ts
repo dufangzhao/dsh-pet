@@ -53,6 +53,18 @@ import {
   type KernelError,
   type ResponsesConnectionSettings,
 } from '@pet/contracts';
+import { parseAgentProjection } from './agent-guards.js';
+import {
+  boundedText,
+  isCount,
+  isFlag,
+  isInteger,
+  isOneOf,
+  isRecord,
+  isText,
+  parseList,
+} from './guard-values.js';
+import { isManualProviderId, parseManualSettings, parseModelCapabilities } from './model-guards.js';
 
 interface ProtocolFailure {
   readonly error: KernelError;
@@ -73,14 +85,8 @@ function protocolFailure(
 
 const malformed = () => protocolFailure(makeError('unavailable', false));
 
-type Fields = Readonly<Record<string, unknown>>;
-
-const isRecord = (value: unknown): value is Fields =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const isText = (value: unknown): value is string => typeof value === 'string';
 const isId = (value: unknown): value is string =>
   isText(value) && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
-const isFlag = (value: unknown): value is boolean => typeof value === 'boolean';
 /**
  * 时间戳必须在 Date 能表示的范围内：超出 ±8.64e15 的有限数字会让
  * `Intl.DateTimeFormat` 与 `toISOString()` 抛 RangeError，直接打断渲染。
@@ -88,10 +94,6 @@ const isFlag = (value: unknown): value is boolean => typeof value === 'boolean';
 const MAX_TIME = 8.64e15;
 const isTime = (value: unknown): value is number =>
   typeof value === 'number' && Math.abs(value) <= MAX_TIME;
-const isInteger = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value);
-/** 游标与事件序号：安全非负整数。 */
-const isCount = (value: unknown): value is number => isInteger(value) && value >= 0;
 
 /** 只用于事件 data：它从不参与渲染，但仍须是有限深度的 JSON 对象。 */
 function isJson(value: unknown, depth = 0): value is JsonValue {
@@ -105,17 +107,6 @@ function isJson(value: unknown, depth = 0): value is JsonValue {
 
 function isJsonObject(value: unknown): value is JsonObject {
   return isRecord(value) && Object.values(value).every((item) => isJson(item));
-}
-
-function parseList<T>(value: unknown, parse: (item: unknown) => T | null): T[] | null {
-  if (!Array.isArray(value)) return null;
-  const items: T[] = [];
-  for (const item of value) {
-    const parsed = parse(item);
-    if (parsed === null) return null;
-    items.push(parsed);
-  }
-  return items;
 }
 
 /**
@@ -159,16 +150,8 @@ function isTaskStatus(value: unknown): value is CompanionTaskStatus {
 }
 
 function isEventKind(value: unknown): value is CompanionEvent['kind'] {
-  switch (value) {
-    case 'message':
-    case 'task':
-    case 'fact':
-    case 'profile':
-    case 'runtime':
-      return true;
-    default:
-      return false;
-  }
+  // Agent changes arrive separately as transient refresh hints.
+  return isOneOf(['message', 'task', 'fact', 'profile', 'runtime'], value);
 }
 
 function parseArtifact(value: unknown): CompanionArtifact | null {
@@ -404,11 +387,8 @@ const CREDENTIAL_SOURCES = [
   'not-required',
   'environment',
   'memory',
+  'stored',
 ] as const;
-
-function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
-  return typeof value === 'string' && (values as readonly string[]).includes(value);
-}
 
 /** 可选字符串字段：契约用 `null` 表示没有，缺失同样算读不懂。 */
 function parseNullableText(value: unknown): string | null | undefined {
@@ -467,7 +447,10 @@ export function parseMagpieCatalog(value: unknown): CompanionMagpieCatalog | nul
       )
     )
       return null;
-    return { id, label };
+    const capabilities =
+      item['capabilities'] === undefined ? undefined : parseModelCapabilities(item['capabilities']);
+    if (capabilities === null) return null;
+    return { id, label, ...(capabilities === undefined ? {} : { capabilities }) };
   });
   if (!entries) return null;
   if (status === 'ready') {
@@ -497,12 +480,33 @@ function parseConnector(value: unknown): CompanionModelConnectorView | null {
   const settings = parseSettings(value['settings']);
   const credential = parseCredential(value['credential']);
   if (settings === undefined || credential === null) return null;
-  const magpie = value['magpie'];
-  if (magpie === undefined)
-    return { id, label, synthetic, configRevision, settings, model, credential };
-  if (!isRecord(magpie) || !isFlag(magpie['available'])) return null;
-  const source = magpie['source'];
-  if (source !== undefined && !isCompanionMagpieSource(source)) return null;
+  let magpie: CompanionModelConnectorView['magpie'];
+  if (value['magpie'] !== undefined) {
+    const data = value['magpie'];
+    if (!isRecord(data) || !isFlag(data['available'])) return null;
+    const source = data['source'];
+    if (source !== undefined && !isCompanionMagpieSource(source)) return null;
+    magpie = { available: data['available'], ...(source === undefined ? {} : { source }) };
+  }
+  const capabilities =
+    value['capabilities'] === undefined ? undefined : parseModelCapabilities(value['capabilities']);
+  if (capabilities === null) return null;
+  const manual =
+    value['manual'] === undefined || value['manual'] === null
+      ? value['manual']
+      : parseManualSettings(value['manual']);
+  if (manual === null && value['manual'] !== null) return null;
+  let providerCredentials: Record<string, CompanionModelCredentialView> | undefined;
+  if (value['providerCredentials'] !== undefined) {
+    const data = value['providerCredentials'];
+    if (!isRecord(data) || Object.keys(data).length > 16) return null;
+    providerCredentials = {};
+    for (const [key, raw] of Object.entries(data)) {
+      const parsed = parseCredential(raw);
+      if (!isManualProviderId(key) || !parsed || !boundedText(parsed.version, 256)) return null;
+      providerCredentials[key] = parsed;
+    }
+  }
   return {
     id,
     label,
@@ -511,7 +515,10 @@ function parseConnector(value: unknown): CompanionModelConnectorView | null {
     settings,
     model,
     credential,
-    magpie: { available: magpie['available'], ...(source === undefined ? {} : { source }) },
+    ...(magpie === undefined ? {} : { magpie }),
+    ...(capabilities === undefined ? {} : { capabilities }),
+    ...(manual === undefined ? {} : { manual }),
+    ...(providerCredentials === undefined ? {} : { providerCredentials }),
   };
 }
 
@@ -520,8 +527,22 @@ function parseBinding(value: unknown): CompanionModelBindingView | null {
   const connectorId = value['connectorId'];
   const configRevision = value['configRevision'];
   const credentialVersion = value['credentialVersion'];
-  if (!isText(connectorId) || !isCount(configRevision) || !isText(credentialVersion)) return null;
-  return { connectorId, configRevision, credentialVersion };
+  const { providerId, modelId } = value;
+  if (
+    !isText(connectorId) ||
+    !isCount(configRevision) ||
+    !isText(credentialVersion) ||
+    (providerId !== undefined && !isManualProviderId(providerId)) ||
+    (modelId !== undefined && !boundedText(modelId, 256))
+  )
+    return null;
+  return {
+    connectorId,
+    configRevision,
+    credentialVersion,
+    ...(providerId === undefined ? {} : { providerId }),
+    ...(modelId === undefined ? {} : { modelId }),
+  };
 }
 
 function parseCheck(value: unknown): CompanionModelCheckView | null {
@@ -571,6 +592,9 @@ export function parseModelView(value: unknown): CompanionModelView | null {
   if (applied === null && value['applied'] !== null) return null;
   const connectors = parseList(value['connectors'], parseConnector);
   const check = parseCheck(value['check']);
+  const diagnostic = value['diagnosticCheck'];
+  const diagnosticCheck = diagnostic == null ? diagnostic : parseCheck(diagnostic);
+  if (diagnostic != null && diagnosticCheck === null) return null;
   const error = parseNullableError(value['error']);
   if (connectors === null || check === null || error === undefined) return null;
   return {
@@ -580,6 +604,7 @@ export function parseModelView(value: unknown): CompanionModelView | null {
     enabled,
     connectors,
     check,
+    ...(diagnosticCheck === undefined ? {} : { diagnosticCheck }),
     error,
   };
 }
@@ -627,6 +652,8 @@ export function parseSnapshot(value: unknown): ParseResult<CompanionSnapshot> {
   // 桌面只读这一份状态，不另开 reader。
   const qq = value['qq'] === undefined ? undefined : isQQStatus(value['qq']) ? value['qq'] : null;
   if (qq === null) return malformed();
+  const agentProjection = parseAgentProjection(value);
+  if (agentProjection === null) return malformed();
   return {
     ok: true,
     value: {
@@ -643,6 +670,7 @@ export function parseSnapshot(value: unknown): ParseResult<CompanionSnapshot> {
       ...(model === undefined ? {} : { model }),
       ...(memory === undefined ? {} : { memory }),
       ...(qq === undefined ? {} : { qq }),
+      ...agentProjection,
     },
   };
 }

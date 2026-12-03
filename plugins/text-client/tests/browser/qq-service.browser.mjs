@@ -14,6 +14,7 @@
  * 没有浏览器时以退出码 2 明确跳过。
  */
 import assert from 'node:assert/strict';
+import { pickOption } from './select-option.mjs';
 import { mkdtemp, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -244,9 +245,12 @@ try {
   await guard('judge 从 local-client-id 切到 gateway-key 后密钥可写且不崩', async () => {
     // 先把鉴权方式改成 local-client-id 并保存：此时 credential.writable=false，
     // 密钥入口不显示。
-    await page.selectOption('[data-testid="qq-judge-auth"]', 'local-client-id');
-    await page.click('[data-testid="qq-save-judge"]');
-    await page.waitForTimeout(1200);
+    const auth = page.getByTestId('qq-judge-auth');
+    if ((await auth.getAttribute('data-value')) !== 'local-client-id') {
+      await pickOption(auth, 'local-client-id');
+      await page.click('[data-testid="qq-save-judge"]');
+      await page.waitForTimeout(1200);
+    }
     assert.equal(
       await page.locator('[data-testid="qq-judge-key"]').count(),
       0,
@@ -255,7 +259,7 @@ try {
 
     // 再切到 gateway-key：writable 变 true，密钥入口出现。
     // 这一路必须经过真实的 React 渲染，不能直接调函数。
-    await page.selectOption('[data-testid="qq-judge-auth"]', 'gateway-key');
+    await pickOption(auth, 'gateway-key');
     await page.click('[data-testid="qq-save-judge"]');
     await page.waitForTimeout(1500);
     console.log(
@@ -282,7 +286,7 @@ try {
   /* ---- judge：改连接 → 保存 → 写密钥；未保存 B 时 key 零请求 ---- */
   await guard('judge 改连接保存成功后才能写密钥', async () => {
     // 先确保是 gateway-key 且已保存。
-    await page.selectOption('[data-testid="qq-judge-auth"]', 'gateway-key');
+    await pickOption(page.getByTestId('qq-judge-auth'), 'gateway-key');
     await page.fill('[data-testid="qq-judge-base-url"]', 'http://127.0.0.1:9/judge-a');
     await page.click('[data-testid="qq-save-judge"]');
     await page.waitForTimeout(1200);
@@ -457,7 +461,7 @@ try {
       await page.click('[data-testid="qq-rebase"]');
       await page.waitForTimeout(500);
     }
-    await page.selectOption('[data-testid="qq-alias-scene"]', 'private');
+    await pickOption(page.getByTestId('qq-alias-scene'), 'private');
     await page.fill('[data-testid="qq-alias-sender"]', 'qq-user-9');
     await page.fill('[data-testid="qq-alias-principal"]', 'person-9');
     await page.click('[data-testid="qq-alias-add"]');

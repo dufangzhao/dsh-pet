@@ -11,7 +11,7 @@
  * - 唤醒词是逗号分隔的文本，只在提交时解析——和名单同一个道理。
  */
 import { useEffect, useId, useState, type JSX } from 'react';
-import { Button, Field } from '@pet/ui-kit';
+import { Button, Field, Select } from '@pet/ui-kit';
 import {
   QQ_GROUP_CONTEXT_MAX_AGE_MS,
   QQ_GROUP_CONTEXT_MAX_MESSAGES,
@@ -209,27 +209,28 @@ export function QQGroupSettingsEditor({
       </label>
 
       <Field label="判断方式" hint="两种都可用；模型判断也需要频率约束">
-        {({ inputId, describedBy }) => (
-          <select
+        {({ inputId, labelId, describedBy }) => (
+          <Select
             id={inputId}
-            className="pk-input"
+            aria-labelledby={labelId}
             aria-describedby={describedBy}
             value={proactive.mode}
             disabled={disabled || !proactive.enabled}
             data-testid={`${testId}-proactive-mode`}
-            onChange={(event) =>
+            onValueChange={(next) =>
               onChange({
                 ...value,
                 proactive: {
                   ...proactive,
-                  mode: event.target.value as QQGroupSettings['proactive']['mode'],
+                  mode: next as QQGroupSettings['proactive']['mode'],
                 },
               })
             }
-          >
-            <option value="rule-probability">规则与概率</option>
-            <option value="model-assisted">模型判断</option>
-          </select>
+            options={[
+              { value: 'rule-probability', label: '规则与概率' },
+              { value: 'model-assisted', label: '模型判断' },
+            ]}
+          />
         )}
       </Field>
 

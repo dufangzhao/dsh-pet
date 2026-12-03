@@ -367,16 +367,22 @@ export function setKey(state: ModelFormState, key: string): ModelFormState {
 
 /* ---- 展示文案（纯函数，便于逐条回归） ---- */
 
-export function summaryText(view: CompanionModelView, agentStatus: string): string {
+export function summaryText(
+  view: CompanionModelView,
+  agentStatus: string,
+  allowScriptedMode = true,
+): string {
   const applied = view.applied;
   const label = labelOf(view, applied);
   if (applied === null) {
+    if (!allowScriptedMode) return '尚未配置模型，请填写网关地址与模型后保存。';
     return view.desired.mode === 'scripted'
       ? '现在用脚本回复。要接真实模型，先选连接并填好地址和模型。'
       : '模型模式已选，但还没有可用的连接。';
   }
   // 只有真的选的是脚本模式才说脚本；「模型模式但前台没切过去」是另一件事。
   if (view.desired.mode === 'scripted') {
+    if (!allowScriptedMode) return `连接已就绪（${label}），保存后即可启用模型。`;
     return `连接已就绪（${label}），但服务仍是脚本演示；保存时选「模型回复」才会切换。`;
   }
   if (!view.enabled) return `连接已就绪（${label}），但前台还没有切到它。`;

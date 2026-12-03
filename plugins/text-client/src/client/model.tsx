@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
-import { Button, Dialog, Field } from '@pet/ui-kit';
+import { Button, Dialog, Field, Select } from '@pet/ui-kit';
 import type {
   CompanionAgentView,
   CompanionModelConnectorView,
@@ -37,6 +37,7 @@ export interface ModelDialogProps {
   readonly agentStatus: CompanionAgentView['status'] | null;
   readonly transport: ModelTransport;
   readonly onClose: () => void;
+  readonly allowScriptedMode?: boolean;
 }
 
 /**
@@ -53,6 +54,7 @@ export function ModelDialog({
   agentStatus,
   transport,
   onClose,
+  allowScriptedMode = true,
 }: ModelDialogProps): JSX.Element {
   const [form, setForm] = useState<ModelFormState>(emptyModelForm);
   // 每次打开/关闭都换代：关掉之后才回来的响应不能改到下一份表单上。
@@ -90,7 +92,8 @@ export function ModelDialog({
     );
   }
 
-  const draft = form.draft ?? seedDraft(view);
+  const storedDraft = form.draft ?? seedDraft(view);
+  const draft = allowScriptedMode ? storedDraft : { ...storedDraft, mode: 'model' as const };
   const current = { ...form, draft };
   const selected = view.connectors.find((item) => item.id === draft.connectorId) ?? null;
   const dirty = dirtyOf(draft, view, form.key);
@@ -161,7 +164,9 @@ export function ModelDialog({
         }
       >
         <div className="tc-model">
-          <p className="tc-model__summary">{summaryText(view, agentStatus ?? '')}</p>
+          <p className="tc-model__summary">
+            {summaryText(view, agentStatus ?? '', allowScriptedMode)}
+          </p>
 
           {moved ? (
             <p className="tc-model__note" role="status">
@@ -171,43 +176,41 @@ export function ModelDialog({
 
           <Field label="连接">
             {(control) => (
-              <select
+              <Select
                 id={control.inputId}
-                className="tc-model__control"
+                aria-labelledby={control.labelId}
+                aria-describedby={control.describedBy}
                 value={draft.connectorId}
                 disabled={form.busy !== null}
-                onChange={(event) =>
-                  setForm((state_) => selectConnector(state_, view, event.target.value))
-                }
-              >
-                {view.connectors.map((connector) => (
-                  <option key={connector.id} value={connector.id}>
-                    {connector.label}
-                    {connector.synthetic ? '（模拟）' : ''}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(next) => setForm((state_) => selectConnector(state_, view, next))}
+                options={view.connectors.map((connector) => ({
+                  value: connector.id,
+                  label: connector.synthetic ? `${connector.label}（模拟）` : connector.label,
+                }))}
+              />
             )}
           </Field>
 
-          <Field label="服务模式" hint="保存时生效">
-            {(control) => (
-              <select
-                id={control.inputId}
-                className="tc-model__control"
-                value={draft.mode}
-                disabled={form.busy !== null}
-                onChange={(event) =>
-                  setForm((state_) =>
-                    setMode(state_, event.target.value === 'model' ? 'model' : 'scripted'),
-                  )
-                }
-              >
-                <option value="scripted">脚本演示，不调用模型</option>
-                <option value="model">模型回复</option>
-              </select>
-            )}
-          </Field>
+          {allowScriptedMode ? (
+            <Field label="服务模式" hint="保存时生效">
+              {(control) => (
+                <Select
+                  id={control.inputId}
+                  aria-labelledby={control.labelId}
+                  aria-describedby={control.describedBy}
+                  value={draft.mode}
+                  disabled={form.busy !== null}
+                  onValueChange={(next) =>
+                    setForm((state_) => setMode(state_, next === 'model' ? 'model' : 'scripted'))
+                  }
+                  options={[
+                    { value: 'scripted', label: '脚本演示，不调用模型' },
+                    { value: 'model', label: '模型回复' },
+                  ]}
+                />
+              )}
+            </Field>
+          ) : null}
 
           {draft.settings === null ? (
             <p className="tc-model__note">
@@ -252,25 +255,24 @@ export function ModelDialog({
                 description="Magpie 与 Agent 同机运行时，支持本机标识的回环网关可免填 Key。远程或共享网关使用它发放的 Key。"
               >
                 {(control) => (
-                  <select
+                  <Select
                     id={control.inputId}
-                    className="tc-model__control"
+                    aria-labelledby={control.labelId}
+                    aria-describedby={control.describedBy}
                     value={draft.settings?.authMode ?? 'local-client-id'}
                     disabled={form.busy !== null}
-                    onChange={(event) =>
+                    onValueChange={(next) =>
                       setForm((state_) =>
                         setSettings(state_, {
-                          authMode:
-                            event.target.value === 'gateway-key'
-                              ? 'gateway-key'
-                              : 'local-client-id',
+                          authMode: next === 'gateway-key' ? 'gateway-key' : 'local-client-id',
                         }),
                       )
                     }
-                  >
-                    <option value="local-client-id">本机标识（免 Key）</option>
-                    <option value="gateway-key">网关密钥</option>
-                  </select>
+                    options={[
+                      { value: 'local-client-id', label: '本机标识（免 Key）' },
+                      { value: 'gateway-key', label: '网关密钥' },
+                    ]}
+                  />
                 )}
               </Field>
             </>

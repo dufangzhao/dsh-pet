@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { pickOption, selectOptions } from './select-option.mjs';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const pluginRoot = path.join(root, 'plugins/text-client');
@@ -498,7 +499,13 @@ await step('设置里读得到真实视图；保存结束方式会打 /api/voice
   );
   // 桌面之外也不该出现密钥输入：视图说 writable=false。
   assert.equal(await page.locator('[data-testid="voice-settings-key"]').count(), 0);
-  await page.selectOption('[data-testid="voice-settings-mode"]', 'review');
+  const mode = page.getByRole('combobox', { name: '结束方式' });
+  await mode.press('ArrowDown');
+  await mode.press('Escape');
+  assert.equal(await mode.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('dialog[open]').count(), 1);
+  assert.equal(await page.locator(':focus').getAttribute('data-testid'), 'voice-settings-mode');
+  await pickOption(mode, 'review');
   await page.click('[data-testid="voice-settings-save-mode"]');
   await page.waitForFunction(() => document.body.textContent.includes('已保存'), undefined, {
     timeout: 5000,
@@ -522,17 +529,17 @@ await step('读取模型：真实候选、只改草稿、保存后才是新模�
     { timeout: 5000 },
   );
   assert.equal(catalogReads, before + 1, '读目录只打一次 /api/voice/catalog');
-  const options = await page.locator('[data-testid="voice-settings-candidate"] option').all();
-  assert.ok(options.length >= 3, '空选项 + 两个候选');
+  const candidate = page.getByTestId('voice-settings-candidate');
+  await candidate.click();
+  const options = await selectOptions(candidate);
+  assert.equal(await options.count(), 2, '两个目录候选');
   // 不支持的协议按后端 projector 的话显示，且不可选；不按名字自己判。
-  const unsupported = page.locator(
-    '[data-testid="voice-settings-candidate"] option[value="other/audio-asr-v1"]',
-  );
+  const unsupported = options.and(page.locator('[data-value="other/audio-asr-v1"]'));
   assert.equal(await unsupported.isDisabled(), true);
   assert.match((await unsupported.textContent()) ?? '', /不支持该协议/);
 
   const providerWrites = voiceCalls.filter((call) => call.startsWith('provider:')).length;
-  await page.selectOption('[data-testid="voice-settings-candidate"]', 'xiaomi/mimo-v2.5-asr');
+  await pickOption(candidate, 'xiaomi/mimo-v2.5-asr');
   // 选候选只改草稿：还没保存就不该发 provider 请求。
   assert.equal(
     await page.inputValue('[data-testid="voice-settings-model"]'),
@@ -586,9 +593,9 @@ await step('目录失败不当成空成功，也不保留旧列表', async () =>
   );
   const text = await page.textContent('[data-testid="voice-settings-catalog"]');
   assert.match(text ?? '', /没有读到目录/);
-  // 旧候选被清掉：选择框回到空选项，不再假装这是当前结果。
-  const options = await page.locator('[data-testid="voice-settings-candidate"] option').count();
-  assert.equal(options, 1, '失败后没有残留候选');
+  const candidate = page.getByTestId('voice-settings-candidate');
+  assert.equal(await candidate.isDisabled(), true, '失败后没有残留候选');
+  assert.equal(await candidate.getAttribute('data-value'), '');
   catalogFailure = null;
 });
 
@@ -624,12 +631,10 @@ await step('换提供者：旧目录结果不填新提供者的选择框', async
   // 保存结束方式会触发 voice.reload()，视图随之带上第二个提供者。
   await page.click('[data-testid="voice-settings-save-mode"]');
   await page.waitForSelector('[data-testid="voice-settings-provider"]', { timeout: 5000 });
-  await page.selectOption('[data-testid="voice-settings-provider"]', 'pet.asr-alt/alt');
-  assert.equal(
-    await page.locator('[data-testid="voice-settings-candidate"] option').count(),
-    1,
-    '换提供者后没有旧候选',
-  );
+  await pickOption(page.getByTestId('voice-settings-provider'), 'pet.asr-alt/alt');
+  const candidate = page.getByTestId('voice-settings-candidate');
+  assert.equal(await candidate.isDisabled(), true, '换提供者后没有旧候选');
+  assert.equal(await candidate.getAttribute('data-value'), '');
   const text = await page.textContent('[data-testid="voice-settings-catalog"]');
   assert.match(text ?? '', /还没有读取目录/);
   twoProviders = false;

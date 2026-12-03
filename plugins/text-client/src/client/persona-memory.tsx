@@ -80,6 +80,16 @@ export interface PersonaMemoryProps {
   readonly agentStatus: CompanionAgentView['status'] | null;
   /** 快照里的人格/记忆 metadata；缺哪一项就只禁哪一项。 */
   readonly profile: CompanionProfileView | null;
+  readonly loadingProfile?: boolean;
+  readonly defaultProfile?: { readonly name: string; readonly persona: string };
+  /**
+   * 宿主页面自己已经写了「人格」标题时，把这一行标题与生效状态收起来。
+   *
+   * 桌面设置页的页面标题就是「人格」，再来一行「人格 · 已生效（修订 2）」只是重复
+   * 和噪音。默认 false：web 端独立使用这一块时，标题与生效状态仍要自己交代。
+   * 收起后应用失败仍然单独提示——那是不该被藏起来的真实状态。
+   */
+  readonly hideProfileHeader?: boolean;
   /** 这份正文是按旧 revision 读的：仍然显示，但标出来等重读。 */
   readonly profileStale?: boolean;
   /**
@@ -111,11 +121,50 @@ function newCommandId(): string {
   return `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * 可见范围的两个选项。
+ *
+ * `scope` 是表单/命令里的值（'public' 会映射成 `{ kind: 'public' }` 的 audience）；
+ * `value` 只是 DOM 上的单选值，让测试与无障碍工具按语义名字取，不必知道内部枚举。
+ * 文案不写「只有我」——那一列讲的是这条记忆的可见范围，不是谁在说话。
+ */
+const AUDIENCE_CHOICES = [
+  {
+    scope: 'owner-private',
+    value: 'owner-private',
+    label: '仅自己可见',
+    testId: 'memory-audience-private',
+    hint: '只在你的私人对话里使用',
+  },
+  {
+    scope: 'public',
+    value: 'public-authorized',
+    label: '公开可见',
+    testId: 'memory-audience-public',
+    hint: '获准的外部对话也可读取这条记忆',
+  },
+] as const satisfies readonly {
+  readonly scope: PersonaMemoryForm['addingScope'];
+  readonly value: string;
+  readonly label: string;
+  readonly testId: string;
+  readonly hint: string;
+}[];
+
+function audienceHint(scope: PersonaMemoryForm['addingScope']): string {
+  return (
+    AUDIENCE_CHOICES.find((choice) => choice.scope === scope)?.hint ?? AUDIENCE_CHOICES[0].hint
+  );
+}
+
 export function PersonaMemory({
   transport,
   live,
   agentStatus,
   profile,
+  loadingProfile = false,
+  defaultProfile,
+  hideProfileHeader = false,
   profileStale = false,
   profileApplication,
   profileReadFailed = false,
@@ -125,6 +174,10 @@ export function PersonaMemory({
   onNotice,
 }: PersonaMemoryProps): JSX.Element {
   const [form, setForm] = useState<PersonaMemoryForm>(emptyPersonaMemoryForm);
+  const [adoptedProfile, setAdoptedProfile] = useState<{
+    targetKey: string;
+    view: CompanionProfileView;
+  } | null>(null);
   const [intent, setIntent] = useState<{ commandId: string; fingerprint: string } | null>(null);
   /**
    * 打开的确认框捕获的那一次忘记意图。
@@ -161,6 +214,15 @@ export function PersonaMemory({
   const personaId = useId();
   const keyId = useId();
   const valueId = useId();
+  const audienceLabelId = useId();
+  const audienceName = useId();
+  const parentCaughtUp =
+    adoptedProfile !== null &&
+    profile !== null &&
+    profile.agentId === adoptedProfile.view.agentId &&
+    profile.revision >= adoptedProfile.view.revision;
+  const currentProfile =
+    adoptedProfile?.targetKey === targetKey && !parentCaughtUp ? adoptedProfile.view : profile;
 
   useEffect(() => {
     mounted.current = true;
@@ -176,9 +238,14 @@ export function PersonaMemory({
     generation.current += 1;
     inFlight.current = null;
     setForm(emptyPersonaMemoryForm);
+    setAdoptedProfile(null);
     setIntent(null);
     setForgetting(null);
   }, [targetKey]);
+
+  useEffect(() => {
+    if (parentCaughtUp) setAdoptedProfile(null);
+  }, [parentCaughtUp]);
 
   /**
    * 服务端给了新的人格正文：没在编辑、也没有请求在途时跟过去。
@@ -188,23 +255,23 @@ export function PersonaMemory({
    * 「只有显式 rebase 才推进基线」保护的是**脏草稿**，不是把干净表单永久冻住。
    */
   useEffect(() => {
-    if (profile === null) return;
+    if (currentProfile === null) return;
     setForm((current) => {
       if (current.profileEdited || current.busy !== null) return current;
       // 没捕获过基线，或服务端正文比基线更新：跟着走。
-      if (current.profileBaseline === null || profile.revision > current.profileBaseline)
-        return seedProfile(current, profile);
+      if (current.profileBaseline === null || currentProfile.revision > current.profileBaseline)
+        return seedProfile(current, currentProfile);
       return current;
     });
-  }, [profile]);
+  }, [currentProfile, targetKey]);
 
   /**
    * 首帧就要有内容：不能等 effect 才把服务端人格铺进输入框，
    * 否则第一帧显示空字段并提示「名字不能为空」——那是假的。
    */
   const effective =
-    form.profileBaseline === null && profile !== null && !form.profileEdited
-      ? seedProfile(form, profile)
+    form.profileBaseline === null && currentProfile !== null && !form.profileEdited
+      ? seedProfile(form, currentProfile)
       : form;
 
   const facts = memory?.facts ?? [];
@@ -218,7 +285,11 @@ export function PersonaMemory({
    * 0 是合法基线（空集），不是「未初始化」。
    */
   const memoryBase = form.memoryBaseline;
-  const supportsProfile = profileEditable(profile);
+  const profileLoading = currentProfile === null && loadingProfile;
+  const supportsProfile = profileEditable(currentProfile);
+  const application =
+    (currentProfile === profile ? profileApplication : undefined) ??
+    currentProfile?.management?.application;
   const supportsMemory = memoryEditable(status);
   const rules = availability(effective, {
     live,
@@ -226,9 +297,17 @@ export function PersonaMemory({
     profileSupported: supportsProfile,
     memorySupported: supportsMemory,
   });
+  // 保存回执可能先于 profile 更新；重置入口仍应把已保存的草稿视为干净。
+  const profileReason = profileLoading
+    ? '正在读取人格…'
+    : (rules.saveProfileReason ??
+      (defaultProfile !== undefined &&
+      (!effective.profileEdited || profilePlan(effective, currentProfile) === null)
+        ? '没有未保存的改动'
+        : null));
   const profileMoved =
-    profile !== null &&
-    profileChangedUnderneath(effective.profileBaseline, profile, form.busy === 'profile');
+    currentProfile !== null &&
+    profileChangedUnderneath(effective.profileBaseline, currentProfile, form.busy === 'profile');
   const memoryMoved =
     status !== null &&
     memoryChangedUnderneath(
@@ -252,9 +331,13 @@ export function PersonaMemory({
   const keyError = effective.memoryTouched ? keyIssue : null;
   const valueError = effective.memoryTouched ? valueIssue : null;
 
-  const settle = (started: number, next: PersonaMemoryForm): void => {
+  // 记忆请求在途时仍可重置人格，回执应保留这期间的草稿修改。
+  const settle = (
+    started: number,
+    update: (current: PersonaMemoryForm) => PersonaMemoryForm,
+  ): void => {
     if (generation.current !== started) return;
-    setForm(next);
+    setForm(update);
   };
   const announce = (text: string): void => {
     if (!mounted.current) return;
@@ -272,8 +355,20 @@ export function PersonaMemory({
     if (inFlight.current === token) inFlight.current = null;
   };
 
+  const resetProfile = (): void => {
+    if (defaultProfile === undefined) return;
+    const { name, persona } = defaultProfile;
+    const text =
+      currentProfile !== null &&
+      (currentProfile.name !== name || currentProfile.persona !== persona)
+        ? '已填入默认人格内容，点击「保存人格」生效。'
+        : '已恢复默认人格内容。';
+    setForm({ ...effective, name, persona, profileEdited: true, notice: { kind: 'info', text } });
+    announce(text);
+  };
+
   const saveProfile = async (): Promise<void> => {
-    const command = profilePlan(effective, profile);
+    const command = profilePlan(effective, currentProfile);
     if (command === null) return;
     const token = claim();
     if (token === null) return;
@@ -297,14 +392,15 @@ export function PersonaMemory({
     release(token);
     if (generation.current !== started) return;
     if (result.ok) {
-      settle(started, adoptProfile(effective, result.value));
+      setAdoptedProfile({ targetKey, view: result.value });
+      settle(started, (current) => adoptProfile(current, result.value));
       return;
     }
     const text =
       result.error.code === 'conflict'
         ? '人格在别处刚改过。你填的内容还在，核对后再保存。'
         : `没有保存：${errorMessage(result.error)}`;
-    settle(started, failOperation(effective, result.error, text));
+    settle(started, (current) => failOperation(current, result.error, text));
     announce(text);
   };
 
@@ -336,7 +432,7 @@ export function PersonaMemory({
     release(token);
     if (generation.current !== started) return;
     if (result.ok) {
-      settle(started, adoptMemory(base, result.value, result.value.view.facts));
+      settle(started, (current) => adoptMemory(current, result.value, result.value.view.facts));
       setIntent(null);
       return;
     }
@@ -344,7 +440,7 @@ export function PersonaMemory({
       result.error.code === 'conflict'
         ? '记忆在别处刚改过。你填的内容还在，核对后再保存。'
         : `没有保存：${errorMessage(result.error)}`;
-    settle(started, failOperation(base, result.error, text));
+    settle(started, (current) => failOperation(current, result.error, text));
     announce(text);
   };
 
@@ -375,7 +471,7 @@ export function PersonaMemory({
     const token = claim();
     if (token === null) return;
     // 确认框**不立即关闭**：失败/未知时要能把同一份意图原样留下来重试。
-    setForm(beginOperation(form, 'memory'));
+    setForm(beginOperation(effective, 'memory'));
     let result: Awaited<ReturnType<PersonaMemoryTransport['forgetFact']>>;
     try {
       result = await transport.forgetFact({
@@ -400,9 +496,8 @@ export function PersonaMemory({
     if (generation.current !== started) return;
     if (result.ok) {
       // 只清掉「被忘记的那一行」的草稿，别把正在编辑的另一行一起清掉。
-      settle(
-        started,
-        forgetSucceeded(effective, frozen.fact.key, result.value, result.value.view.facts),
+      settle(started, (current) =>
+        forgetSucceeded(current, frozen.fact.key, result.value, result.value.view.facts),
       );
       setIntent(null);
       return;
@@ -411,7 +506,7 @@ export function PersonaMemory({
       result.error.code === 'conflict'
         ? '这一行在别处改过，没有删除。核对后再试。'
         : `没有删除：${errorMessage(result.error)}`;
-    settle(started, failOperation(form, result.error, text));
+    settle(started, (current) => failOperation(current, result.error, text));
     announce(text);
   };
 
@@ -436,6 +531,14 @@ export function PersonaMemory({
     }
     release(token);
     if (generation.current !== started) return;
+    if (
+      result.ok &&
+      (currentProfile === null ||
+        (result.value.agentId === currentProfile.agentId &&
+          result.value.revision >= currentProfile.revision)) &&
+      (effective.profileBaseline === null || result.value.revision >= effective.profileBaseline)
+    )
+      setAdoptedProfile({ targetKey, view: result.value });
     setForm((current) =>
       rebaseOnLatest(current, {
         profile: result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error },
@@ -505,18 +608,32 @@ export function PersonaMemory({
 
       {/* ---- 人格 ---- */}
       <div className="tc-persona-memory__block">
-        <div className="tc-persona-memory__head">
-          <h3 className="tc-persona-memory__title">人格</h3>
-          <span className="tc-persona-memory__meta" data-testid="profile-applied">
-            {profile === null
-              ? '尚未读取'
-              : applicationLabel(
-                  // 快照里的应用事实更新更及时；没有时才退回已读正文里那份。
-                  (profileApplication ?? profile.management?.application)?.appliedRevision ?? null,
-                  (profileApplication ?? profile.management?.application)?.error ?? null,
-                )}
-          </span>
-        </div>
+        {hideProfileHeader ? null : (
+          <div className="tc-persona-memory__head">
+            <h3 className="tc-persona-memory__title">人格</h3>
+            <span className="tc-persona-memory__meta" data-testid="profile-applied">
+              {currentProfile === null
+                ? profileLoading
+                  ? '正在读取…'
+                  : '尚未读取'
+                : applicationLabel(
+                    application?.appliedRevision ?? null,
+                    application?.error ?? null,
+                  )}
+            </span>
+          </div>
+        )}
+
+        {/* 标题收起后，应用失败仍要说：这是不该被藏起来的真实状态。 */}
+        {hideProfileHeader && application?.error != null ? (
+          <p
+            className="tc-persona-memory__note tc-persona-memory__note--alert"
+            role="alert"
+            data-testid="profile-apply-error"
+          >
+            {applicationLabel(application.appliedRevision, application.error)}
+          </p>
+        ) : null}
 
         {profileStale || profileReadFailed ? (
           <p className="tc-persona-memory__note" role="status" data-testid="profile-stale">
@@ -536,23 +653,23 @@ export function PersonaMemory({
           </p>
         ) : null}
 
-        {supportsProfile ? null : (
+        {supportsProfile || profileLoading ? null : (
           <p className="tc-persona-memory__note" role="status" data-testid="profile-unsupported">
             服务暂未提供可编辑的人格。
           </p>
         )}
 
         {/* 部署参数会覆盖保存值：说清是「下次启动可能覆盖」，不暗改部署。 */}
-        {profile?.management?.launchOverrides.name === true ||
-        profile?.management?.launchOverrides.persona === true ? (
+        {currentProfile?.management?.launchOverrides.name === true ||
+        currentProfile?.management?.launchOverrides.persona === true ? (
           <p className="tc-persona-memory__note" role="status" data-testid="launch-overrides">
             启动参数正在覆盖
-            {profile?.management?.launchOverrides.name === true ? '名字' : ''}
-            {profile?.management?.launchOverrides.name === true &&
-            profile?.management?.launchOverrides.persona === true
+            {currentProfile?.management?.launchOverrides.name === true ? '名字' : ''}
+            {currentProfile?.management?.launchOverrides.name === true &&
+            currentProfile?.management?.launchOverrides.persona === true
               ? '和'
               : ''}
-            {profile?.management?.launchOverrides.persona === true ? '人格正文' : ''}
+            {currentProfile?.management?.launchOverrides.persona === true ? '人格正文' : ''}
             ；这里保存的值下次启动可能被覆盖。
           </p>
         ) : null}
@@ -566,54 +683,73 @@ export function PersonaMemory({
           </p>
         ) : null}
 
-        <Field label="名字" hint={`${codePointLength(effective.name)}/80`}>
-          {({ inputId, describedBy }) => (
-            <input
-              id={inputId || nameId}
-              className="pk-input"
-              aria-describedby={describedBy}
-              value={effective.name}
-              readOnly={!supportsProfile}
-              disabled={form.busy === 'profile'}
-              data-testid="profile-name"
-              onChange={(event) =>
-                setForm({ ...effective, name: event.target.value, profileEdited: true })
-              }
-            />
-          )}
-        </Field>
+        <div className="tc-persona-memory__fields">
+          <Field label="名字" hint={`${codePointLength(effective.name)}/80`}>
+            {({ inputId, describedBy }) => (
+              <input
+                id={inputId || nameId}
+                className="pk-input tc-persona-memory__name"
+                aria-describedby={describedBy}
+                value={effective.name}
+                readOnly={!supportsProfile}
+                disabled={form.busy === 'profile'}
+                data-testid="profile-name"
+                onChange={(event) =>
+                  setForm({ ...effective, name: event.target.value, profileEdited: true })
+                }
+              />
+            )}
+          </Field>
 
-        <Field label="人格正文" hint={`${codePointLength(effective.persona)}/16384`}>
-          {({ inputId, describedBy }) => (
-            <textarea
-              id={inputId || personaId}
-              className="pk-input tc-persona-memory__persona"
-              aria-describedby={describedBy}
-              value={effective.persona}
-              readOnly={!supportsProfile}
-              disabled={form.busy === 'profile'}
-              rows={6}
-              data-testid="profile-persona"
-              onChange={(event) =>
-                setForm({ ...effective, persona: event.target.value, profileEdited: true })
-              }
-            />
-          )}
-        </Field>
+          <Field label="人格正文" hint={`${codePointLength(effective.persona)}/16384`}>
+            {({ inputId, describedBy }) => (
+              <textarea
+                id={inputId || personaId}
+                className="pk-input tc-persona-memory__persona"
+                aria-describedby={describedBy}
+                value={effective.persona}
+                readOnly={!supportsProfile}
+                disabled={form.busy === 'profile'}
+                rows={6}
+                data-testid="profile-persona"
+                onChange={(event) =>
+                  setForm({ ...effective, persona: event.target.value, profileEdited: true })
+                }
+              />
+            )}
+          </Field>
+        </div>
 
         <div className="tc-persona-memory__actions">
           <Button
             variant="primary"
             size="small"
-            disabled={!rules.canSaveProfile || form.busy === 'profile'}
+            disabled={profileReason !== null}
             data-testid="profile-save"
             onClick={() => void saveProfile()}
           >
             保存人格
           </Button>
-          {rules.saveProfileReason === null ? null : (
+          {defaultProfile === undefined ? null : (
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={
+                !live ||
+                !supportsProfile ||
+                form.busy === 'profile' ||
+                (effective.name === defaultProfile.name &&
+                  effective.persona === defaultProfile.persona)
+              }
+              data-testid="profile-reset-default"
+              onClick={resetProfile}
+            >
+              重置为默认
+            </Button>
+          )}
+          {profileReason === null ? null : (
             <span className="tc-persona-memory__reason" data-testid="profile-reason">
-              {rules.saveProfileReason}
+              {profileReason}
             </span>
           )}
         </div>
@@ -623,7 +759,10 @@ export function PersonaMemory({
       <div className="tc-persona-memory__block">
         <div className="tc-persona-memory__head">
           <h3 className="tc-persona-memory__title">当前记忆</h3>
-          <span className="tc-persona-memory__meta" data-testid="memory-usage">
+          <span
+            className="tc-persona-memory__meta tc-persona-memory__badge"
+            data-testid="memory-usage"
+          >
             {status === null
               ? '尚未读取'
               : `${status.usage.count}/${COMPANION_MEMORY_MAX_FACTS} 条 · ${status.usage.dataBytes}/${COMPANION_MEMORY_MAX_DATA_BYTES} 字节`}
@@ -659,7 +798,12 @@ export function PersonaMemory({
 
             <ul className="tc-persona-memory__list">
               {facts.length === 0 ? (
-                <li className="tc-persona-memory__empty">还没有记下任何事。</li>
+                <li className="tc-persona-memory__empty">
+                  <span className="tc-persona-memory__empty-title">还没有记下任何事。</span>
+                  <span className="tc-persona-memory__empty-hint">
+                    添加长期记忆后，Agent 会在后续对话中始终记住。
+                  </span>
+                </li>
               ) : (
                 facts.map((fact) => {
                   // 同键的私有行与公开行是两条：key、testid 都必须带 scope，否则会撞。
@@ -724,137 +868,158 @@ export function PersonaMemory({
               )}
             </ul>
 
-            {effective.editingKey === null ? (
-              <Field label="这一条谁能看到" hint="公开后会出现在获准的 QQ 对话上下文里">
-                {({ inputId, describedBy }) => (
-                  <select
-                    id={inputId}
+            {/* 新增/修改是一块独立的起草面板：分段可见范围、键、内容、保存都在里面。 */}
+            <div className="tc-persona-memory__editor">
+              {effective.editingKey === null ? (
+                <div className="tc-persona-memory__visibility">
+                  <span className="tc-persona-memory__legend" id={audienceLabelId}>
+                    这一条谁能看到
+                  </span>
+                  {/* 原生 select 在 Windows 上弹系统蓝框，还会盖住下面的字段；
+                      两个选项不值得开一个下拉，直接用分段单选。 */}
+                  <div
+                    className="tc-persona-memory__segmented"
+                    role="radiogroup"
+                    aria-labelledby={audienceLabelId}
+                    data-testid="memory-audience"
+                  >
+                    {AUDIENCE_CHOICES.map((choice) => (
+                      <label
+                        key={choice.scope}
+                        className="tc-persona-memory__segment"
+                        data-selected={effective.addingScope === choice.scope ? 'true' : undefined}
+                      >
+                        <input
+                          type="radio"
+                          className="tc-persona-memory__segment-input"
+                          name={audienceName}
+                          value={choice.value}
+                          checked={effective.addingScope === choice.scope}
+                          disabled={!rules.canWriteMemory}
+                          data-testid={choice.testId}
+                          onChange={() => setForm({ ...effective, addingScope: choice.scope })}
+                        />
+                        <span className="tc-persona-memory__segment-text">{choice.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p
+                    className="tc-persona-memory__visibility-hint"
+                    data-testid="memory-audience-hint"
+                  >
+                    {audienceHint(effective.addingScope)}
+                  </p>
+                </div>
+              ) : null}
+
+              <Field
+                label={effective.editingKey === null ? '新增一条' : '修改这一条'}
+                hint={`${effective.key.length}/${COMPANION_MEMORY_MAX_KEY_UNITS}`}
+                {...(keyError === null ? {} : { error: keyError })}
+              >
+                {({ inputId, describedBy, invalid }) => (
+                  <input
+                    id={inputId || keyId}
                     className="pk-input"
                     aria-describedby={describedBy}
-                    value={effective.addingScope}
-                    disabled={!rules.canWriteMemory}
-                    data-testid="memory-add-scope"
+                    value={effective.key}
+                    disabled={!rules.canWriteMemory || effective.editingKey !== null}
+                    maxLength={COMPANION_MEMORY_MAX_KEY_UNITS}
+                    placeholder="例如：常喝的茶"
+                    {...(invalid ? { 'aria-invalid': true as const } : {})}
+                    data-testid="memory-key"
                     onChange={(event) =>
                       setForm({
                         ...effective,
-                        addingScope: event.target.value as 'owner-private' | 'public',
+                        memoryTouched: true,
+                        key: event.target.value,
+                        // 起稿即捕获：已有基线就保持不变（别处后来写的不算我们的基线）。
+                        memoryBaseline:
+                          effective.memoryBaseline ?? (status === null ? null : status.revision),
                       })
                     }
-                  >
-                    <option value="owner-private">只有我</option>
-                    <option value="public">公开（获准的对话可见）</option>
-                  </select>
+                  />
                 )}
               </Field>
-            ) : null}
 
-            <Field
-              label={effective.editingKey === null ? '新增一条' : '修改这一条'}
-              hint={`${effective.key.length}/${COMPANION_MEMORY_MAX_KEY_UNITS}`}
-              {...(keyError === null ? {} : { error: keyError })}
-            >
-              {({ inputId, describedBy, invalid }) => (
-                <input
-                  id={inputId || keyId}
-                  className="pk-input"
-                  aria-describedby={describedBy}
-                  value={effective.key}
-                  disabled={!rules.canWriteMemory || effective.editingKey !== null}
-                  maxLength={COMPANION_MEMORY_MAX_KEY_UNITS}
-                  placeholder="例如：常喝的茶"
-                  {...(invalid ? { 'aria-invalid': true as const } : {})}
-                  data-testid="memory-key"
-                  onChange={(event) =>
-                    setForm({
-                      ...effective,
-                      memoryTouched: true,
-                      key: event.target.value,
-                      // 起稿即捕获：已有基线就保持不变（别处后来写的不算我们的基线）。
-                      memoryBaseline:
-                        effective.memoryBaseline ?? (status === null ? null : status.revision),
-                    })
-                  }
-                />
-              )}
-            </Field>
-
-            <Field
-              label="内容"
-              hint={`${effective.value.length}/${COMPANION_MEMORY_MAX_VALUE_UNITS}`}
-              {...(valueError === null ? {} : { error: valueError })}
-            >
-              {({ inputId, describedBy, invalid }) => (
-                <textarea
-                  id={inputId || valueId}
-                  className="pk-input tc-persona-memory__value"
-                  aria-describedby={describedBy}
-                  value={effective.value}
-                  disabled={!rules.canWriteMemory}
-                  maxLength={COMPANION_MEMORY_MAX_VALUE_UNITS}
-                  rows={2}
-                  placeholder="原样保存，不会改写"
-                  {...(invalid ? { 'aria-invalid': true as const } : {})}
-                  data-testid="memory-value"
-                  onChange={(event) =>
-                    setForm({
-                      ...effective,
-                      memoryTouched: true,
-                      value: event.target.value,
-                      // 起稿即捕获；已有基线就保持不变（别处后来写的不算我们的基线）。
-                      memoryBaseline:
-                        effective.memoryBaseline ?? (status === null ? null : status.revision),
-                    })
-                  }
-                />
-              )}
-            </Field>
-
-            <div className="tc-persona-memory__actions">
-              <Button
-                variant="primary"
-                size="small"
-                disabled={
-                  !rules.canWriteMemory ||
-                  form.busy === 'memory' ||
-                  keyIssue !== null ||
-                  valueIssue !== null
-                }
-                data-testid="memory-save"
-                onClick={() => void writeMemory()}
+              <Field
+                label="内容"
+                hint={`${effective.value.length}/${COMPANION_MEMORY_MAX_VALUE_UNITS}`}
+                {...(valueError === null ? {} : { error: valueError })}
               >
-                {effective.editingKey === null ? '记住' : '保存修改'}
-              </Button>
-              {effective.editingKey === null ? null : (
+                {({ inputId, describedBy, invalid }) => (
+                  <textarea
+                    id={inputId || valueId}
+                    className="pk-input tc-persona-memory__value"
+                    aria-describedby={describedBy}
+                    value={effective.value}
+                    disabled={!rules.canWriteMemory}
+                    maxLength={COMPANION_MEMORY_MAX_VALUE_UNITS}
+                    rows={2}
+                    placeholder="原样保存，不会改写"
+                    {...(invalid ? { 'aria-invalid': true as const } : {})}
+                    data-testid="memory-value"
+                    onChange={(event) =>
+                      setForm({
+                        ...effective,
+                        memoryTouched: true,
+                        value: event.target.value,
+                        // 起稿即捕获；已有基线就保持不变（别处后来写的不算我们的基线）。
+                        memoryBaseline:
+                          effective.memoryBaseline ?? (status === null ? null : status.revision),
+                      })
+                    }
+                  />
+                )}
+              </Field>
+
+              <div className="tc-persona-memory__actions">
                 <Button
+                  variant="primary"
                   size="small"
-                  variant="quiet"
-                  data-testid="memory-cancel"
-                  onClick={() => setForm(cancelEditing(form))}
+                  disabled={
+                    !rules.canWriteMemory ||
+                    form.busy === 'memory' ||
+                    keyIssue !== null ||
+                    valueIssue !== null
+                  }
+                  data-testid="memory-save"
+                  onClick={() => void writeMemory()}
                 >
-                  取消
+                  {effective.editingKey === null ? '记住' : '保存修改'}
                 </Button>
-              )}
-              {effective.editingKey === null ? null : (
-                <Button
-                  size="small"
-                  variant="quiet"
-                  data-testid="memory-add"
-                  onClick={() => addFact()}
-                >
-                  新增一条
-                </Button>
-              )}
-              {rules.memoryReason === null ? null : (
-                <span className="tc-persona-memory__reason" data-testid="memory-reason">
-                  {rules.memoryReason}
-                </span>
-              )}
+                {effective.editingKey === null ? null : (
+                  <Button
+                    size="small"
+                    variant="quiet"
+                    data-testid="memory-cancel"
+                    onClick={() => setForm(cancelEditing(form))}
+                  >
+                    取消
+                  </Button>
+                )}
+                {effective.editingKey === null ? null : (
+                  <Button
+                    size="small"
+                    variant="quiet"
+                    data-testid="memory-add"
+                    onClick={() => addFact()}
+                  >
+                    新增一条
+                  </Button>
+                )}
+                {rules.memoryReason === null ? null : (
+                  <span className="tc-persona-memory__reason" data-testid="memory-reason">
+                    {rules.memoryReason}
+                  </span>
+                )}
+              </div>
+              {form.busy === null && row === null && effective.editingKey !== null ? (
+                <p className="tc-persona-memory__note" role="status">
+                  这一条已经被删除了，保存会重新创建它。
+                </p>
+              ) : null}
             </div>
-            {form.busy === null && row === null && effective.editingKey !== null ? (
-              <p className="tc-persona-memory__note" role="status">
-                这一条已经被删除了，保存会重新创建它。
-              </p>
-            ) : null}
           </>
         )}
       </div>

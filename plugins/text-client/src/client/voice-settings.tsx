@@ -13,7 +13,7 @@
  * 那条通道，因此这里连密码框都不画。
  */
 import { useRef, useState, type JSX } from 'react';
-import { Button, Dialog, Field } from '@pet/ui-kit';
+import { Button, Dialog, Field, Select, type SelectOption } from '@pet/ui-kit';
 import type {
   VoiceAsrSettings,
   VoiceCandidate,
@@ -78,12 +78,18 @@ const AUTH_LABELS: Readonly<Record<VoiceAsrSettings['authMode'], string>> = {
  * 候选文案只复述后端给的事实：能不能选、为什么不能选都由 projector 决定，
  * 这里不按名字再判一次 ASR。
  */
-function candidateOption(candidate: VoiceCandidate): string {
-  const facts = `${candidate.label} · ${candidate.modelRef}`;
-  if (candidate.selectable) return facts;
-  return candidate.reason === 'unsupported-protocol'
-    ? `${facts}（本版本不支持该协议）`
-    : `${facts}（不可选）`;
+function candidateOption(candidate: VoiceCandidate): SelectOption {
+  const suffix = candidate.selectable
+    ? ''
+    : candidate.reason === 'unsupported-protocol'
+      ? '（本版本不支持该协议）'
+      : '（不可选）';
+  return {
+    value: candidate.modelRef,
+    label: candidate.label + suffix,
+    subtitle: candidate.modelRef !== candidate.label ? candidate.modelRef : undefined,
+    disabled: !candidate.selectable,
+  };
 }
 
 type CatalogState =
@@ -322,34 +328,34 @@ export function VoiceSettings({
       ) : (
         <div className="tc-voice-settings">
           <Field label="结束方式" hint="影响新开始的录音">
-            {({ inputId, describedBy }) => (
-              <select
+            {({ inputId, labelId, describedBy }) => (
+              <Select
                 id={inputId}
-                className="pk-input"
+                aria-labelledby={labelId}
                 aria-describedby={describedBy}
                 value={finishMode}
                 disabled={disabled}
                 data-testid="voice-settings-mode"
-                onChange={(event) => setFinishMode(event.target.value as VoiceFinishMode)}
-              >
-                <option value="send">结束后直接发送</option>
-                <option value="review">结束后先预览</option>
-              </select>
+                onValueChange={(next) => setFinishMode(next as VoiceFinishMode)}
+                options={[
+                  { value: 'send', label: '结束后直接发送' },
+                  { value: 'review', label: '结束后先预览' },
+                ]}
+              />
             )}
           </Field>
 
           {view.providers.length < 2 ? null : (
             <Field label="转写提供者" hint="只列已注册的原生 ASR 提供者">
-              {({ inputId, describedBy }) => (
-                <select
+              {({ inputId, labelId, describedBy }) => (
+                <Select
                   id={inputId}
-                  className="pk-input"
+                  aria-labelledby={labelId}
                   aria-describedby={describedBy}
                   value={providerRef}
                   disabled={disabled}
                   data-testid="voice-settings-provider"
-                  onChange={(event) => {
-                    const next = event.target.value;
+                  onValueChange={(next) => {
                     setProviderRef(next);
                     setKey('');
                     setSettings(
@@ -358,13 +364,11 @@ export function VoiceSettings({
                     // 换提供者就丢掉旧候选：它们属于上一个绑定，不能填这个选择框。
                     resetCatalog();
                   }}
-                >
-                  {view.providers.map((item) => (
-                    <option key={item.providerRef} value={item.providerRef}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
+                  options={view.providers.map((item) => ({
+                    value: item.providerRef,
+                    label: item.label,
+                  }))}
+                />
               )}
             </Field>
           )}
@@ -419,33 +423,20 @@ export function VoiceSettings({
                 「保存提供者」才生效——发现和保存是两步，这里不代主人保存。
               */}
               <Field label="从目录选择" hint="读取已保存网关的 ASR 候选" description={catalogHint}>
-                {({ inputId, describedBy }) => (
-                  <select
+                {({ inputId, labelId, describedBy }) => (
+                  <Select
                     id={inputId}
-                    className="pk-input"
+                    aria-labelledby={labelId}
                     aria-describedby={describedBy}
                     value={chosen}
                     disabled={disabled || shownCatalog === null}
                     data-testid="voice-settings-candidate"
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      if (next === '') return;
+                    onValueChange={(next) => {
                       setSettings({ ...settings, modelRef: next });
                     }}
-                  >
-                    <option value="">
-                      {shownCatalog === null ? '还没有读取目录' : '未选择（保留手填值）'}
-                    </option>
-                    {(shownCatalog?.candidates ?? []).map((candidate) => (
-                      <option
-                        key={candidate.modelRef}
-                        value={candidate.modelRef}
-                        disabled={!candidate.selectable}
-                      >
-                        {candidateOption(candidate)}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder={shownCatalog === null ? '还没有读取目录' : '未选择（保留手填值）'}
+                    options={(shownCatalog?.candidates ?? []).map(candidateOption)}
+                  />
                 )}
               </Field>
 
@@ -473,25 +464,26 @@ export function VoiceSettings({
               </p>
 
               <Field label="鉴权方式" hint="不读文字连接的密钥">
-                {({ inputId, describedBy }) => (
-                  <select
+                {({ inputId, labelId, describedBy }) => (
+                  <Select
                     id={inputId}
-                    className="pk-input"
+                    aria-labelledby={labelId}
                     aria-describedby={describedBy}
                     value={settings.authMode}
                     disabled={disabled}
                     data-testid="voice-settings-auth"
-                    onChange={(event) => {
+                    onValueChange={(next) => {
                       setKey('');
                       setSettings({
                         ...settings,
-                        authMode: event.target.value as VoiceAsrSettings['authMode'],
+                        authMode: next as VoiceAsrSettings['authMode'],
                       });
                     }}
-                  >
-                    <option value="local-client-id">{AUTH_LABELS['local-client-id']}</option>
-                    <option value="gateway-key">{AUTH_LABELS['gateway-key']}</option>
-                  </select>
+                    options={[
+                      { value: 'local-client-id', label: AUTH_LABELS['local-client-id'] },
+                      { value: 'gateway-key', label: AUTH_LABELS['gateway-key'] },
+                    ]}
+                  />
                 )}
               </Field>
 

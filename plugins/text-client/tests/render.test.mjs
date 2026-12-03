@@ -197,6 +197,38 @@ test('the model dialog shows the saved settings, the mode and both actions', () 
   assert.match(html, /还没有测试过这一份连接/);
 });
 
+test('the model-only dialog can save from a scripted service without exposing scripted mode', () => {
+  const view = modelView();
+  const connector = view.connectors[0];
+  const render = (applied) =>
+    renderToStaticMarkup(
+      createElement(ModelDialog, {
+        open: true,
+        view: {
+          ...view,
+          applied,
+          connectors: [{ ...connector, settings: { ...connector.settings, model: 'test-model' } }],
+        },
+        live: true,
+        agentStatus: 'ready',
+        transport: fakeClient,
+        onClose: noop,
+        allowScriptedMode: false,
+      }),
+    );
+  const unconfigured = render(null);
+  assert.doesNotMatch(unconfigured, /服务模式|脚本演示|脚本回复/);
+  assert.match(unconfigured, /尚未配置模型，请填写网关地址与模型后保存。/);
+  assert.doesNotMatch(unconfigured, /disabled=""[^>]*>保存并应用/);
+  const ready = render({
+    connectorId: connector.id,
+    configRevision: connector.configRevision,
+    credentialVersion: connector.credential.version,
+  });
+  assert.doesNotMatch(ready, /服务模式|脚本演示|脚本回复/);
+  assert.match(ready, /连接已就绪（Magpie），保存后即可启用模型。/);
+});
+
 test('the header entry exists only when the service exposes the model view', () => {
   const state = reduce(initialClientState, {
     type: 'snapshot',
@@ -611,12 +643,14 @@ test('语音设置给出「读取模型」入口，但候选只来自真实目�
   );
   assert.match(html, /data-testid="voice-settings-read-catalog"/);
   assert.match(html, /读取模型/);
-  // 还没读之前没有任何候选，选择框只有那一个空选项。
+  // 还没读取目录时，候选选择框禁用并显示空状态。
   assert.match(html, /还没有读取目录/);
-  const candidate =
-    /<select[^>]*data-testid="voice-settings-candidate"[^>]*>([\s\S]*?)<\/select>/.exec(html);
+  const candidate = /<button[^>]*data-testid="voice-settings-candidate"[^>]*>/.exec(html);
   assert.ok(candidate);
-  assert.equal((candidate[1].match(/<option/g) ?? []).length, 1);
+  assert.match(candidate[0], /role="combobox"/);
+  assert.match(candidate[0], /disabled=""/);
+  assert.match(candidate[0], /data-value=""/);
+  assert.doesNotMatch(html, /role="option"/);
   // 手填完整 ref 的输入框仍然在：目录是辅助，不是唯一入口。
   assert.match(html, /data-testid="voice-settings-model"/);
 });

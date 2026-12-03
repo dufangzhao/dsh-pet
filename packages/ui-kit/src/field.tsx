@@ -2,6 +2,7 @@ import { useId, type JSX, type ReactNode } from 'react';
 
 export interface FieldControl {
   inputId: string;
+  labelId: string;
   /** 描述与错误共用的 id 串；没有内容时为 undefined。 */
   describedBy: string | undefined;
   invalid: boolean;
@@ -26,6 +27,7 @@ export interface FieldProps {
 export function Field({ label, hint, description, error, children }: FieldProps): JSX.Element {
   const id = useId();
   const inputId = `${id}-input`;
+  const labelId = `${id}-label`;
   const descriptionId = `${id}-description`;
   const errorId = `${id}-error`;
 
@@ -37,7 +39,7 @@ export function Field({ label, hint, description, error, children }: FieldProps)
   return (
     <div className="pk-field">
       <span className="pk-field__head">
-        <label className="pk-field__label" htmlFor={inputId}>
+        <label className="pk-field__label" id={labelId} htmlFor={inputId}>
           {label}
         </label>
         {hint === undefined ? null : <span className="pk-field__hint">{hint}</span>}
@@ -47,7 +49,7 @@ export function Field({ label, hint, description, error, children }: FieldProps)
           {description}
         </p>
       )}
-      {children({ inputId, describedBy, invalid: error !== undefined })}
+      {children({ inputId, labelId, describedBy, invalid: error !== undefined })}
       {error === undefined ? null : (
         <p className="pk-field__error" id={errorId} role="alert">
           {error}

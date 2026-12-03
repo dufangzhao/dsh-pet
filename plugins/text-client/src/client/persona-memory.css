@@ -3,25 +3,45 @@
  *
  * 全部规则都挂在 .tc-persona-memory 下面：桌宠窗口不 import 这个文件，
  * 透明窗口不会因为这里多出来的盒模型变成不透明。
+ *
+ * 只用 --pk-* 语义令牌，不写死颜色：深浅两套主题共用同一份规则。
  */
 
 .tc-persona-memory {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 24px;
   min-width: 0;
 }
 
+/* 这里几个盒子都是「宽度 + 内边距」：按 border-box 算，窄窗口下不会多出几个像素。 */
+.tc-persona-memory__block,
+.tc-persona-memory__notice,
+.tc-persona-memory__editor,
+.tc-persona-memory__empty,
+.tc-persona-memory__row,
+.tc-persona-memory__segmented,
+.tc-persona-memory__segment,
+.tc-persona-memory__confirm {
+  box-sizing: border-box;
+}
+
+/* 人格与记忆是两件事：一条极淡的分隔线划开，剩下的交给留白。 */
 .tc-persona-memory__block {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
+}
+
+.tc-persona-memory__block + .tc-persona-memory__block {
+  padding-top: 24px;
+  border-top: 1px solid var(--pk-border);
 }
 
 .tc-persona-memory__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
@@ -31,6 +51,7 @@
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .tc-persona-memory__meta {
@@ -38,6 +59,15 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* 用量徽标：数字仍走 tabular-nums，读起来不跳。 */
+.tc-persona-memory__badge {
+  padding: 2px 8px;
+  border: 1px solid var(--pk-border);
+  border-radius: 999px;
+  background: var(--pk-surface);
+  line-height: 1.6;
 }
 
 .tc-persona-memory__note {
@@ -49,6 +79,11 @@
 
 .tc-persona-memory__note .pk-button {
   margin-left: 8px;
+}
+
+/* 收起标题后单独出现的应用失败：比正文重一点，但不做成整块红色警报条。 */
+.tc-persona-memory__note--alert {
+  color: var(--pk-danger);
 }
 
 .tc-persona-memory__notice {
@@ -64,14 +99,37 @@
   color: var(--pk-danger);
 }
 
+/* ---- 人格字段 ---- */
+
+.tc-persona-memory__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 名字是一行短标识：不跟着整行拉伸，也不挤到正文旁边。 */
+.tc-persona-memory__name {
+  max-width: 340px;
+  font-variant-numeric: tabular-nums;
+}
+
 .tc-persona-memory__persona,
 .tc-persona-memory__value {
   font: inherit;
   line-height: 1.5;
   resize: vertical;
+  transition:
+    background-color var(--pk-transition),
+    border-color var(--pk-transition);
 }
 
-/* 值原样保存：等宽字体让首尾空格看得见，用户才知道自己存了什么。 */
+.tc-persona-memory__persona {
+  min-height: 148px;
+}
+
+/* 值原样保存：等宽字体让首尾空格看得见，用户才知道自己存了什么。
+   行里那一段也用它，长内容换行显示完整，不截断、不加省略号。 */
 .tc-persona-memory__value {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
@@ -79,36 +137,84 @@
   overflow-wrap: anywhere;
 }
 
+/* 悬停与聚焦都给一点点表面变化：不加粗、不位移，只是让当前字段浮起来。 */
+.tc-persona-memory__name:hover:not(:disabled):not([readonly]),
+.tc-persona-memory__persona:hover:not(:disabled):not([readonly]),
+.tc-persona-memory__editor .tc-persona-memory__value:hover:not(:disabled) {
+  border-color: var(--pk-border-strong);
+  background: var(--pk-surface);
+}
+
+.tc-persona-memory__name:focus,
+.tc-persona-memory__persona:focus,
+.tc-persona-memory__editor .tc-persona-memory__value:focus {
+  background: var(--pk-bg);
+}
+
+/* 字符计数是提示，不是数据：对齐数字但不抢标签的注意力。 */
+.tc-persona-memory .pk-field__hint {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 记忆列表 ---- */
+
 .tc-persona-memory__list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
   min-width: 0;
 }
 
+/* 空态用虚线框，和下面那块起草面板区分开：这里还没有任何内容。 */
 .tc-persona-memory__empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 16px;
+  border: 1px dashed var(--pk-border);
+  border-radius: 10px;
   color: var(--pk-muted);
   font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.tc-persona-memory__empty-title {
+  color: var(--pk-text);
+}
+
+.tc-persona-memory__empty-hint {
+  font-size: 12px;
 }
 
 .tc-persona-memory__row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--pk-border);
-  border-radius: 8px;
+  border-radius: 10px;
+  background: var(--pk-bg);
   min-width: 0;
+  transition:
+    border-color var(--pk-transition),
+    background-color var(--pk-transition),
+    box-shadow var(--pk-transition);
+}
+
+.tc-persona-memory__row:hover {
+  border-color: var(--pk-border-strong);
+  box-shadow: var(--pk-shadow-1);
 }
 
 .tc-persona-memory__rowmain {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -119,22 +225,128 @@
   overflow-wrap: anywhere;
 }
 
-/* 值可能很长：换行显示完整内容，不截断、不加省略号。 */
-.tc-persona-memory__value {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
+/* 值可能很长：换行显示完整内容，不截断、不加省略号（字体与换行规则在上面的 __value 里）。
+   来源行是最次要的一行：小一号、带修订号，数字走 tabular-nums。 */
 .tc-persona-memory__origin {
   color: var(--pk-muted);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
+/* 行内动作靠右、不换行；quiet 变体本身已经是次要色，不再额外降透明度，
+   否则文字对比度会掉到主题要求的 4.5:1 以下。 */
 .tc-persona-memory__rowactions {
   display: flex;
   flex: 0 0 auto;
   gap: 4px;
 }
+
+/* ---- 新增/修改面板 ---- */
+
+/* 起草区是一块浅色内嵌卡：和上面的既存列表分开，编辑时不会看串行。 */
+.tc-persona-memory__editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--pk-border);
+  border-radius: 10px;
+  background: var(--pk-surface);
+  min-width: 0;
+}
+
+/* ---- 可见范围：两段式单选 ---- */
+
+.tc-persona-memory__visibility {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tc-persona-memory__legend {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 分段控件：一个胶囊底槽，两段等宽并排；选中段是实心，未选中是透明。
+   等宽比「按文字自适应」更像一个整体，也让两次点击落在同一个位置。 */
+.tc-persona-memory__segmented {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  width: 232px;
+  max-width: 100%;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--pk-border);
+  border-radius: 999px;
+  background: var(--pk-bg);
+}
+
+.tc-persona-memory__segment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--pk-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  min-height: 26px;
+  cursor: pointer;
+  transition:
+    background-color var(--pk-transition),
+    color var(--pk-transition);
+}
+
+/* 原生单选铺满整个分段、只是不画出来：点哪儿都落在它身上，
+   键盘与读屏也照旧按原生 radiogroup 工作。 */
+.tc-persona-memory__segment-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.tc-persona-memory__segment:hover {
+  color: var(--pk-text);
+}
+
+.tc-persona-memory__segment[data-selected='true'] {
+  background: var(--pk-accent);
+  color: var(--pk-accent-on);
+}
+
+.tc-persona-memory__segment:has(.tc-persona-memory__segment-input:focus-visible) {
+  outline: 2px solid var(--pk-ring);
+  outline-offset: 2px;
+}
+
+.tc-persona-memory__segment:has(.tc-persona-memory__segment-input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* 选中段的悬停不换成浅色底：保持实心，避免看起来像被取消。 */
+.tc-persona-memory__segment[data-selected='true']:hover {
+  color: var(--pk-accent-on);
+}
+
+.tc-persona-memory__visibility-hint {
+  margin: 0;
+  color: var(--pk-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---- 动作行 ---- */
 
 .tc-persona-memory__actions {
   display: flex;
@@ -143,9 +355,11 @@
   gap: 8px;
 }
 
+/* 状态说明跟按钮同一行，但退到后面：它是解释，不是第二个动作。 */
 .tc-persona-memory__reason {
   color: var(--pk-muted);
   font-size: 12px;
+  line-height: 1.5;
 }
 
 .tc-persona-memory__confirm {
@@ -173,5 +387,13 @@
 
   .tc-persona-memory__rowactions {
     justify-content: flex-end;
+  }
+
+  .tc-persona-memory__name {
+    max-width: none;
+  }
+
+  .tc-persona-memory__segmented {
+    width: 100%;
   }
 }

@@ -9,10 +9,12 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
+import { COMPANION_DEFAULT_NAME, COMPANION_DEFAULT_PERSONA } from '@pet/contracts';
 
 import { PersonaMemory } from '../src/client/persona-memory.tsx';
 
 const noop = () => {};
+const defaults = { name: COMPANION_DEFAULT_NAME, persona: COMPANION_DEFAULT_PERSONA };
 
 const profile = (overrides = {}) => ({
   agentId: 'agent-1',
@@ -101,6 +103,28 @@ test('人格区显示名字、正文、保存按钮与生效状态', () => {
   assert.ok(html.includes('data-testid="profile-save"'));
   assert.ok(html.includes('data-testid="profile-applied"'));
   assert.match(html, /已生效/);
+});
+
+test('初次读取人格时显示进度并禁用保存', () => {
+  const html = render({ profile: null, loadingProfile: true });
+  assert.match(html, /data-testid="profile-applied">正在读取…</);
+  assert.match(html, /data-testid="profile-reason">正在读取人格…</);
+  assert.doesNotMatch(html, /profile-unsupported/);
+  assert.match(tagOf(html, 'profile-save'), /disabled/);
+});
+
+test('仅在提供默认人格时显示重置按钮，当前值等于默认值时禁用', () => {
+  assert.doesNotMatch(render(), /profile-reset-default/);
+  const custom = render({ defaultProfile: defaults });
+  assert.match(custom, /data-testid="profile-reset-default"[^>]*>重置为默认</);
+  assert.doesNotMatch(tagOf(custom, 'profile-reset-default'), /disabled/);
+  assert.match(
+    tagOf(
+      render({ defaultProfile: defaults, profile: profile(defaults) }),
+      'profile-reset-default',
+    ),
+    /disabled/,
+  );
 });
 
 test('记忆区列出每一行的键、值与来源，并显示上限计数', () => {
@@ -255,4 +279,89 @@ test('同 key 不同 scope 仍是两行，且各自带自己的 scope', () => {
   assert.equal(html.match(/data-testid="memory-row"/g)?.length, 2);
   assert.match(html, /私有值/);
   assert.match(html, /公开值/);
+});
+
+/* ------------------------------- 桌面设置页的标题收起（hideProfileHeader） */
+
+test('默认仍显示人格标题与生效状态：独立使用时这一块要自己交代', () => {
+  const html = render();
+  assert.match(html, /<h3 class="tc-persona-memory__title">人格<\/h3>/);
+  assert.match(html, /data-testid="profile-applied">已生效（修订 3）/);
+});
+
+test('hideProfileHeader 收起标题行，也不再重复生效修订号', () => {
+  const html = render({ hideProfileHeader: true });
+  assert.doesNotMatch(html, /tc-persona-memory__head[^]*?人格<\/h3>/);
+  assert.ok(!html.includes('data-testid="profile-applied"'));
+  assert.ok(!html.includes('已生效（修订 3）'));
+  // 记忆那一侧的标题与用量照旧：收起的只是人格这一行。
+  assert.match(html, /当前记忆/);
+  assert.ok(html.includes('data-testid="memory-usage"'));
+  // 字段与动作一个都不少。
+  assert.ok(html.includes('data-testid="profile-name"'));
+  assert.ok(html.includes('data-testid="profile-save"'));
+});
+
+test('hideProfileHeader 仍如实提示应用失败，不把错误一起藏掉', () => {
+  const html = render({
+    hideProfileHeader: true,
+    profile: profile({
+      management: {
+        application: {
+          appliedRevision: null,
+          error: { code: 'not-ready', messageKey: 'errors.not-ready', retryable: true },
+        },
+        launchOverrides: { name: false, persona: false },
+      },
+    }),
+  });
+  assert.ok(html.includes('data-testid="profile-apply-error"'));
+  assert.match(html, /尚未生效/);
+  // 收起后没有任何一处还在假装「已生效」。
+  assert.ok(!html.includes('已生效'));
+});
+
+/* ------------------------------ 可见范围：分段单选，不是原生下拉 */
+
+test('可见范围是两段式单选，默认「仅自己可见」', () => {
+  const html = render();
+  assert.ok(!html.includes('memory-add-scope'), '原生 select 必须已经拿掉');
+  assert.ok(!html.includes('<select'));
+  assert.match(tagOf(html, 'memory-audience'), /role="radiogroup"/);
+  assert.match(tagOf(html, 'memory-audience'), /aria-labelledby="[^"]+"/);
+  assert.match(html, /data-testid="memory-audience-private"[^>]*checked/);
+  assert.match(html, /data-testid="memory-audience-public"/);
+  assert.doesNotMatch(tagOf(html, 'memory-audience-public'), /checked/);
+  assert.match(html, /仅自己可见/);
+  assert.match(html, /公开可见/);
+  // 文案不再出现旧下拉里的长解释。
+  assert.ok(!html.includes('只有我'));
+  assert.ok(!html.includes('公开（获准的对话可见）'));
+});
+
+test('分段单选的两个值分别是 owner-private 与 public-authorized', () => {
+  const html = render();
+  assert.match(tagOf(html, 'memory-audience-private'), /value="owner-private"/);
+  assert.match(tagOf(html, 'memory-audience-public'), /value="public-authorized"/);
+  // 两个单选同一组，浏览器才会互斥。
+  const name = /name="([^"]+)"/.exec(tagOf(html, 'memory-audience-private'))?.[1];
+  assert.ok(name);
+  assert.match(tagOf(html, 'memory-audience-public'), new RegExp(`name="${name}"`));
+});
+
+test('可见范围下面那句提示跟着当前选择走', () => {
+  assert.match(render(), /data-testid="memory-audience-hint">只在你的私人对话里使用</);
+});
+
+test('只读时两段单选都禁用，但仍然把选择说清楚', () => {
+  const html = render({ live: false });
+  assert.match(tagOf(html, 'memory-audience-private'), /disabled/);
+  assert.match(tagOf(html, 'memory-audience-public'), /disabled/);
+  assert.match(html, /data-testid="memory-audience-hint"/);
+});
+
+test('空记忆的空态把「之后会一直记住」说完整', () => {
+  const html = render({ memory: memory({ facts: [] }) });
+  assert.match(html, /还没有记下任何事。/);
+  assert.match(html, /添加长期记忆后，Agent 会在后续对话中始终记住。/);
 });

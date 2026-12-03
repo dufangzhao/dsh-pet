@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { makeError } from '@pet/contracts';
 
 import {
   parseEnvelope,
@@ -239,6 +240,34 @@ test('a well-formed model view is rebuilt field by field', () => {
   assert.equal(parsed.value.model.connectors[0].credential.source, 'local-client-id');
   assert.equal(parsed.value.model.check.state, 'unconfigured');
   assert.deepEqual(parsed.value.model.applied, null);
+  assert.equal(Object.hasOwn(parsed.value.model, 'diagnosticCheck'), false);
+});
+
+test('a diagnostic check keeps its precise target alongside the applied check', () => {
+  const base = modelView();
+  const diagnosticCheck = {
+    ...base.check,
+    state: 'failed',
+    commandId: 'diagnostic-1',
+    binding: {
+      connectorId: 'pet.model-connection-manual/manual',
+      configRevision: 2,
+      credentialVersion: 'backup-slot',
+      providerId: 'backup',
+      modelId: 'backup-model',
+    },
+    startedAt: 1_700_000_000_000,
+    checkedAt: 1_700_000_000_012,
+    elapsedMs: 12,
+    evidence: 'network',
+    error: makeError('auth-failed'),
+  };
+  for (const check of [diagnosticCheck, null]) {
+    const parsed = parseSnapshot(snapshot({ model: { ...base, diagnosticCheck: check } }));
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.value.model.check, base.check);
+    assert.deepEqual(parsed.value.model.diagnosticCheck, check);
+  }
 });
 
 test('a malformed model member voids the whole snapshot instead of inventing a connection', () => {
@@ -256,6 +285,8 @@ test('a malformed model member voids the whole snapshot instead of inventing a c
     { ...base, check: { ...base.check, state: 'ready' } },
     { ...base, check: { ...base.check, evidence: 'magic' } },
     { ...base, check: { ...base.check, startedAt: 'now' } },
+    { ...base, diagnosticCheck: false },
+    { ...base, diagnosticCheck: { ...base.check, binding: { connectorId: 'backup' } } },
     { ...base, applied: { connectorId: 'x' } },
     { ...base, error: 'boom' },
   ]) {

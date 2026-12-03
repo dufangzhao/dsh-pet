@@ -10,6 +10,7 @@
  */
 /* global document, window */
 import assert from 'node:assert/strict';
+import { pickOption } from './select-option.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -245,8 +246,14 @@ window.__openSettings = () => {
     },
     readCatalog: async () => ({ ok: true, catalog: {
       providerRef: provider.providerRef, bindingId: provider.bindingId,
-      candidates: [{ modelRef: 'xiaomi/mimo-' + 'long-'.repeat(20) + 'asr', label: '长模型名称'.repeat(16),
-        role: 'asr', classification: 'known-name', protocol: 'mimo-native', selectable: true, reason: null }],
+      candidates: [
+        { modelRef: 'xiaomi/mimo-' + 'long-'.repeat(20) + 'asr', label: '长模型名称'.repeat(16),
+          role: 'asr', classification: 'known-name', protocol: 'mimo-native', selectable: true, reason: null },
+        ...Array.from({ length: 6 }, (_, index) => ({
+          modelRef: 'fixture/alternate-asr-' + index, label: '替代模型',
+          role: 'asr', classification: 'known-name', protocol: 'mimo-native', selectable: true, reason: null,
+        })),
+      ],
     } }),
   };
   window.__root = createRoot(document.getElementById('root'));
@@ -1046,7 +1053,7 @@ await step('设置的 feature/provider/key 各自保留其他脏草稿与捕获�
   await page.evaluate(() => window.__openSettings());
   await page.waitForSelector('[data-testid="voice-settings-model"]');
   await page.fill('[data-testid="voice-settings-model"]', 'xiaomi/mimo-edited-asr');
-  await page.selectOption('[data-testid="voice-settings-mode"]', 'review');
+  await pickOption(page.getByTestId('voice-settings-mode'), 'review');
   await page.click('[data-testid="voice-settings-save-mode"]');
   await page.waitForFunction(
     () =>
@@ -1066,12 +1073,12 @@ await step('设置的 feature/provider/key 各自保留其他脏草稿与捕获�
     await page.inputValue('[data-testid="voice-settings-model"]'),
     'xiaomi/mimo-edited-asr',
   );
-  await page.selectOption('[data-testid="voice-settings-mode"]', 'send');
+  await pickOption(page.getByTestId('voice-settings-mode'), 'send');
   await page.click('[data-testid="voice-settings-save"]');
   await page.waitForFunction(
     () => window.__settingsView.providers[0].settings.modelRef === 'xiaomi/mimo-edited-asr',
   );
-  assert.equal(await page.inputValue('[data-testid="voice-settings-mode"]'), 'send');
+  assert.equal(await page.getByTestId('voice-settings-mode').getAttribute('data-value'), 'send');
   await page.fill('[data-testid="voice-settings-model"]', 'xiaomi/mimo-local-asr');
   await page.evaluate(() => {
     const current = window.__settingsView;
@@ -1124,9 +1131,8 @@ await step('设置的 feature/provider/key 各自保留其他脏草稿与捕获�
 
 await step('880×600 长目录 ID 在对话框内，读取/选择/保存均可达', async () => {
   await page.click('[data-testid="voice-settings-read-catalog"]');
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="voice-settings-candidate"]')?.options.length === 2,
-  );
+  const candidate = page.getByTestId('voice-settings-candidate');
+  await page.waitForSelector('[data-testid="voice-settings-candidate"]:enabled');
   const widths = await page.evaluate(() => {
     const dialog = document.querySelector('dialog[open]');
     return [
@@ -1136,7 +1142,35 @@ await step('880×600 长目录 ID 在对话框内，读取/选择/保存均可�
     ].map((node) => ({ client: node.clientWidth, scroll: node.scrollWidth }));
   });
   for (const value of widths) assert.ok(value.scroll <= value.client + 1, JSON.stringify(widths));
-  await page.selectOption('[data-testid="voice-settings-candidate"]', { index: 1 });
+  const modelRef = 'xiaomi/mimo-' + 'long-'.repeat(20) + 'asr';
+  const search = page.getByRole('combobox', { name: '搜索选项' });
+  await candidate.press('ArrowDown');
+  assert.equal(await page.locator(':focus').getAttribute('aria-label'), '搜索选项');
+  await search.fill('absent');
+  await page.getByText('没有匹配的选项').waitFor();
+  await search.fill('MIMO-LONG');
+  const option = page.getByRole('listbox', { name: '从目录选择' }).getByRole('option');
+  assert.equal(await option.count(), 1);
+  assert.match(await option.innerText(), /长模型名称/);
+  assert.equal(await option.locator('.pk-select__subtitle').innerText(), modelRef);
+  await search.press('Escape');
+  assert.equal(await candidate.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('dialog[open]').count(), 1);
+  await candidate.press('ArrowDown');
+  await search.press('Tab');
+  assert.equal(await candidate.getAttribute('aria-expanded'), 'false');
+  assert.notEqual(
+    await page.locator(':focus').getAttribute('data-testid'),
+    'voice-settings-candidate',
+  );
+  await candidate.press('ArrowDown');
+  await search.fill('MIMO-LONG');
+  await search.press('Enter');
+  assert.equal(await candidate.getAttribute('data-value'), modelRef);
+  assert.equal(
+    await page.locator(':focus').getAttribute('data-testid'),
+    'voice-settings-candidate',
+  );
   await page.click('[data-testid="voice-settings-save"]');
   await page.waitForFunction(() =>
     window.__settingsView.providers[0].settings.modelRef.includes('long-'),
